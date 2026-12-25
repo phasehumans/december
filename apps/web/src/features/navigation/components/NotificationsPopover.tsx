@@ -20,6 +20,7 @@ import {
     openLabelForLink,
     shortTime,
 } from '@/features/notification/lib/notificationLinks'
+import { openAppLink } from '@/features/notification/lib/openSession'
 import { ListArt } from '@/features/sessions/components/ListParts'
 import {
     MenuRow,
@@ -275,7 +276,7 @@ export const NotificationsPopover: React.FC<NotificationsPopoverProps> = ({
     const openLink = (link: string) => {
         if (isAppLink(link)) {
             onClose()
-            navigate(link)
+            openAppLink(link, navigate)
         } else {
             window.open(link, '_blank', 'noopener,noreferrer')
         }

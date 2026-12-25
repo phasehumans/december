@@ -467,7 +467,7 @@ describe('the list', () => {
         expect(document.querySelector('[data-live="true"]')).toBeNull()
     })
 
-    test('PU4-B: a finished plan folds to "Done · 3 steps", a click opens it', () => {
+    test('a finished plan says "Done · 3 steps" and stays open, a click folds it', () => {
         listed = []
         useAppStore.setState({
             messages: [
@@ -481,9 +481,9 @@ describe('the list', () => {
         renderTab()
         const row = screen.getByTestId('artifacts-plan-row')
         expect(row.textContent).toContain('Done · 3 steps')
-        expect(row.getAttribute('aria-expanded')).toBe('false')
-        fireEvent.click(row)
         expect(row.getAttribute('aria-expanded')).toBe('true')
+        fireEvent.click(row)
+        expect(row.getAttribute('aria-expanded')).toBe('false')
     })
 
     test('the plan row first, open on the checklist, then rows newest first', async () => {

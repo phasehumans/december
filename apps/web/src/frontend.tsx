@@ -20,7 +20,9 @@ import { AppErrorBoundary } from './features/errors/components/AppErrorBoundary'
 import { InviteAccept } from './features/profile/components/InviteAccept'
 import { isTeamsEnabled } from './features/profile/lib/teams'
 import { getWebUrl } from './shared/config/env'
+import { watchInstallPrompt } from './shared/lib/installApp'
 import { seedParentEntry } from './shared/lib/seedParentEntry'
+import { startServiceWorker } from './shared/lib/serviceWorker'
 import { QueryProvider } from './shared/providers/query-provider'
 import { takeSiteRedirectMark } from './shared/utils/site-redirect'
 
@@ -57,6 +59,10 @@ const DeviceActivateRedirect: React.FC = () => {
 
 // phones: a session or settings link opened on its own gets its list behind it (B3-A)
 seedParentEntry()
+
+// Chrome sends its install prompt early, before the menu that uses it
+watchInstallPrompt()
+startServiceWorker()
 
 const elem = document.getElementById('root')!
 const app = (

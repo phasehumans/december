@@ -512,7 +512,10 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
                     {messagesList}
                 </div>
 
-                <div className="shrink-0 bg-[#141414] pt-2 px-2.5 pb-2.5">{promptInput}</div>
+                {/* R1-A: the box stays over the iPhone home bar when December is installed */}
+                <div className="shrink-0 bg-[#141414] pt-2 px-2.5 pb-[max(10px,env(safe-area-inset-bottom))]">
+                    {promptInput}
+                </div>
             </div>
         )
     }

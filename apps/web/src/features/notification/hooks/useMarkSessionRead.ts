@@ -3,13 +3,9 @@ import React from 'react'
 import { useLocation } from 'react-router-dom'
 
 import { notificationAPI } from '../api/notification'
+import { openSessionId } from '../lib/openSession'
 
-// /sessions/<id>, and the older /session/<id> that some inbox links still have
-const SESSION_PATH = /^\/sessions?\/([^/?#]+)\/?$/
-
-/** the session of a web path, or null */
-export const sessionIdFromPath = (pathname: string): string | null =>
-    pathname.match(SESSION_PATH)?.[1] ?? null
+import { useAppStore } from '@/app/store'
 
 /**
  * N6: while a session is open, its inbox items are read. Runs when the open session
@@ -18,7 +14,8 @@ export const sessionIdFromPath = (pathname: string): string | null =>
 export const useMarkSessionRead = (isAuthenticated: boolean) => {
     const queryClient = useQueryClient()
     const { pathname } = useLocation()
-    const sessionId = isAuthenticated ? sessionIdFromPath(pathname) : null
+    const activeId = useAppStore((s) => s.activeProjectId)
+    const sessionId = isAuthenticated ? openSessionId(pathname, activeId) : null
 
     React.useEffect(() => {
         if (!sessionId) return

@@ -7,6 +7,7 @@ import {
     pickCatalogModel,
     readFailure,
     rememberContextWindow,
+    isNonThinkingModel,
     supportsModelThinking,
 } from '@december/providers'
 import {
@@ -165,6 +166,30 @@ export function hideUnansweredUserMessage(messages: AgentMessage[]): void {
 }
 
 /**
+ * A failed turn keeps its prompt, so the same prompt can come a second time (the user sends
+ * it again, or presses Retry). The first copy is hidden: the model reads the prompt once.
+ */
+export function hideRepeatedPrompt(messages: AgentMessage[], content: string): void {
+    for (let i = messages.length - 1; i >= 0; i--) {
+        const m = messages[i]
+        if (!m || m.isUI) continue
+        if (m.role === 'user' && m.content === content) m.isUI = true
+        return
+    }
+}
+
+/** the stream timed out, closed early or ended with nothing in it */
+const isDroppedStream = (message: string): boolean => {
+    const msg = message.toLowerCase()
+    return (
+        msg.includes('timed out') ||
+        msg.includes('etimedout') ||
+        msg.includes('connection may have closed') ||
+        msg.includes('without returning any content')
+    )
+}
+
+/**
  * The longest silence while a tool input is written. Some providers send a big value (the
  * content of a file) only when it is whole, so nothing arrives for minutes.
  */
@@ -192,7 +217,8 @@ export function getModelStreamTimeouts(
             thinkingLevel !== 'off' &&
             thinkingLevel !== 'fast' &&
             thinkingLevel !== 'low') ||
-        supportsModelThinking(modelName)
+        // most new models think before they answer: a name no rule knows gets the long wait
+        !isNonThinkingModel(modelName)
 
     // a reasoning model can think for a long time before its first word, and between
     // two summary lines of its thinking
@@ -360,6 +386,10 @@ export async function* runAgentLoop(
     )
 
     if (userInput) {
+        hideRepeatedPrompt(
+            agent.messages,
+            typeof userInput === 'string' ? userInput : userInput.content
+        )
         agent.repeatGuard.reset()
         if (typeof userInput === 'string') {
             agent.addMessage({ role: 'user', content: userInput })
@@ -758,7 +788,9 @@ async function* withStreamTimeout<T>(
     generator: AsyncGenerator<T, void, unknown>,
     timeouts: { firstTokenTimeoutMs: number; interTokenTimeoutMs: number } | number,
     providerName: string,
-    onHeartbeat?: () => void
+    onHeartbeat?: () => void,
+    /** stops the request that timed out, so it does not run next to its retry */
+    cancel?: () => void
 ): AsyncGenerator<T, void, unknown> {
     const firstTimeoutMs = typeof timeouts === 'number' ? timeouts : timeouts.firstTokenTimeoutMs
     const interTimeoutMs = typeof timeouts === 'number' ? timeouts : timeouts.interTokenTimeoutMs
@@ -787,6 +819,8 @@ async function* withStreamTimeout<T>(
                         `Request to ${providerName} timed out after ${Math.round((Date.now() - silentSince) / 1000)}s without response.`
                     )
                 )
+                // after the reject: the turn fails with the timeout, not with this abort
+                cancel?.()
             }, timeoutMs)
         })
 
@@ -1075,12 +1109,14 @@ async function streamAssistantResponse(
                     })
                 }
 
+                // each try has its own signal: a timeout stops this request, not the turn
+                const tryController = new AbortController()
                 const generator = agent.llm.stream(
                     dialogueMessages,
                     toolsArray,
                     agent.systemPrompt,
                     providerModelOptions,
-                    callSignal
+                    AbortSignal.any([callSignal, tryController.signal])
                 )
 
                 const activeModelName =
@@ -1093,7 +1129,8 @@ async function streamAssistantResponse(
                     generator,
                     streamTimeouts,
                     providerName,
-                    () => agent.onModelAlive?.()
+                    () => agent.onModelAlive?.(),
+                    () => tryController.abort()
                 )
 
                 const activeToolCalls = new Map<
@@ -1309,11 +1346,7 @@ async function streamAssistantResponse(
                             msg.includes('rate_limit') ||
                             msg.includes('too many requests'))
 
-                    const isTimeoutOrDrop =
-                        msg.includes('timed out') ||
-                        msg.includes('etimedout') ||
-                        msg.includes('connection may have closed') ||
-                        msg.includes('without returning any content')
+                    const isTimeoutOrDrop = isDroppedStream(msg)
 
                     // ST4-B: a slow or dropped stream is tried 3 times in all, with the same
                     // backoff as the retry (2 s, then 4 s)
@@ -1546,6 +1579,10 @@ async function streamAssistantResponse(
             failure.offline = !(await agent.hasInternet())
         }
         const failureText = describeFailure(failure, facts.surface || 'terminal')
+        // the same request can work later (a timeout, a busy provider, a rate limit, a lost
+        // connection), so "try again" must find the prompt. Any other failure hides it: a
+        // prompt the provider refused would fail every later request too
+        const canSendAgain = failure.retryable || isDroppedStream(errorMsg)
         // an error that is not a provider answer keeps its own text
         if (failure.kind !== 'unknown') {
             errorMsg = [failureText.title, failureText.said].filter(Boolean).join('\n')
@@ -1570,8 +1607,7 @@ async function streamAssistantResponse(
             ...(failure.kind !== 'unknown' ? { failure } : {}),
         })
 
-        // after a lost connection the prompt stays, so the user can go on from it
-        if (!assistantMessage && failure.kind !== 'network') {
+        if (!assistantMessage && !canSendAgain) {
             hideUnansweredUserMessage(agent.messages)
         }
 

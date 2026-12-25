@@ -29,8 +29,8 @@ export const MODEL_CONTEXT_WINDOWS: Record<string, number> = { ...catalogWindows
 /** The context window assumed when nothing says what a model's window is. */
 export const DEFAULT_CONTEXT_WINDOW = 500_000
 
-export function supportsModelThinking(model?: string): boolean {
-    if (!model) return false
+/** the id in lower case, with no provider prefix */
+const bareModelId = (model: string): string => {
     let lower = model.toLowerCase().replace(/\s+/g, '-')
     if (lower.startsWith('openai/')) {
         lower = lower.slice('openai/'.length)
@@ -44,13 +44,21 @@ export function supportsModelThinking(model?: string): boolean {
     if (lower.startsWith('deepseek/')) {
         lower = lower.slice('deepseek/'.length)
     }
+    return lower
+}
 
-    // Claude: the levels of the model, the same list the prompt box shows
+/**
+ * True for a model that is known to answer without thinking first. A model no rule knows is
+ * not one: supportsModelThinking is false for it too, but nobody knows that it does not think.
+ */
+export function isNonThinkingModel(model?: string): boolean {
+    if (!model) return false
+    const lower = bareModelId(model)
+
     if (lower.startsWith('claude')) {
-        return reasoningLevelsFor({ provider: 'anthropic', model: lower }).length > 0
+        return reasoningLevelsFor({ provider: 'anthropic', model: lower }).length === 0
     }
 
-    // Explicit non-thinking models first
     if (
         lower.includes('claude-3-5') ||
         lower.includes('claude-3.5') ||
@@ -58,7 +66,7 @@ export function supportsModelThinking(model?: string): boolean {
         lower.includes('claude-3-haiku') ||
         lower.includes('claude-2')
     ) {
-        return false
+        return true
     }
 
     if (
@@ -68,7 +76,7 @@ export function supportsModelThinking(model?: string): boolean {
         lower.startsWith('gpt-4') ||
         lower.startsWith('gpt-3.5')
     ) {
-        return false
+        return true
     }
 
     if (
@@ -78,7 +86,7 @@ export function supportsModelThinking(model?: string): boolean {
         lower === 'gemini-flash' ||
         (lower.includes('gemini-2.0-flash') && !lower.includes('thinking'))
     ) {
-        return false
+        return true
     }
 
     if (
@@ -98,8 +106,24 @@ export function supportsModelThinking(model?: string): boolean {
             !lower.includes('reasoning') &&
             !lower.includes('reasoner')
         ) {
-            return false
+            return true
         }
+    }
+
+    return false
+}
+
+export function supportsModelThinking(model?: string): boolean {
+    if (!model || isNonThinkingModel(model)) return false
+    const lower = bareModelId(model)
+
+    // Claude and Gemini: the levels of the model, the same list the prompt box shows
+    if (lower.startsWith('claude')) return true
+    if (lower.includes('gemini')) {
+        return (
+            reasoningLevelsFor({ model: lower }).length > 0 ||
+            /^gemini-(flash|pro)(-lite)?-latest$/.test(lower)
+        )
     }
 
     // Known thinking / reasoning models. GPT-5 and gpt-oss take a reasoning effort
@@ -129,14 +153,6 @@ export function supportsModelThinking(model?: string): boolean {
         lower.includes('claude-fable-5') ||
         lower.includes('sonnet-5') ||
         lower.includes('opus-5')
-    ) {
-        return true
-    }
-
-    if (
-        lower.includes('gemini-2.5') ||
-        lower.includes('gemini-3') ||
-        /^gemini-(flash|pro)(-lite)?-latest$/.test(lower)
     ) {
         return true
     }

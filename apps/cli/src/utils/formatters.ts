@@ -115,7 +115,7 @@ export function getToolSummary(name: string, inputStr: string): string {
                 return `CodeIntel(${query})`.trim()
             }
             case 'run_skill': {
-                const skill = args.name || args.skill || ''
+                const skill = args.skillName || args.name || args.skill || ''
                 return `Skill(${skill})`.trim()
             }
             case 'enter_worktree':

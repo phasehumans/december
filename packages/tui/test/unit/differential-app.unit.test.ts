@@ -1200,7 +1200,7 @@ describe('DifferentialApp Interactive Engine (Renderer)', () => {
         app.handleKey('\r')
         expect(app.state.activeOverlay).toBe('auth')
         expect(app.state.authViewMode).toBe('subscription')
-        expect(app.state.authProviders.length).toBe(5)
+        expect(app.state.authProviders.length).toBe(4)
 
         // Esc returns to login menu
         app.handleKey('\x1b')
@@ -1876,8 +1876,8 @@ describe('DifferentialApp Interactive Engine (Renderer)', () => {
             height: 24,
             switchItems: [
                 {
-                    label: 'Anthropic (Claude) (Subscription)',
-                    value: 'subscription:claude',
+                    label: 'GitHub (Copilot) (Subscription)',
+                    value: 'subscription:copilot',
                     isActive: true,
                 },
             ],
@@ -1893,16 +1893,16 @@ describe('DifferentialApp Interactive Engine (Renderer)', () => {
         app.handleKey('\r')
         expect(app.state.activeOverlay).toBe('auth')
         expect(app.state.authViewMode).toBe('subscription')
-        app.handleKey('\x1b[B') // Down to Claude (index 1)
-        expect(app.state.authProviderSelectedIndex).toBe(1) // Claude
+        app.handleKey('\x1b[B') // Down to Copilot (index 1)
+        expect(app.state.authProviderSelectedIndex).toBe(1) // Copilot
 
         // Press 'd' triggers disconnect confirmation
         app.handleKey('d')
-        expect(app.state.authConfirmDeleteValue).toBe('subscription:claude')
+        expect(app.state.authConfirmDeleteValue).toBe('subscription:copilot')
 
         // Press 'y' confirms disconnect
         app.handleKey('y')
-        expect(deleted).toBe('subscription:claude')
+        expect(deleted).toBe('subscription:copilot')
         expect(app.state.switchItems.length).toBe(0)
         expect(app.state.authConfirmDeleteValue).toBeNull()
 
@@ -1917,8 +1917,8 @@ describe('DifferentialApp Interactive Engine (Renderer)', () => {
             height: 24,
             switchItems: [
                 {
-                    label: 'Anthropic (Claude) (Subscription)',
-                    value: 'subscription:claude',
+                    label: 'GitHub (Copilot) (Subscription)',
+                    value: 'subscription:copilot',
                     account: 'dev@example.com',
                 },
             ],
@@ -1931,17 +1931,17 @@ describe('DifferentialApp Interactive Engine (Renderer)', () => {
         // Open subscription menu
         app.state.activeOverlay = 'auth'
         app.state.authViewMode = 'subscription'
-        app.state.authProviderSelectedIndex = 1 // Claude
+        app.state.authProviderSelectedIndex = 1 // Copilot
 
         // Press Enter on already configured subscription
         app.handleKey('\r')
         expect(app.state.authViewMode as string).toBe('confirm_switch_subscription')
-        expect(app.state.authConfirmTarget?.value).toBe('claude')
+        expect(app.state.authConfirmTarget?.value).toBe('copilot')
         expect(app.state.authConfirmTarget?.account).toBe('dev@example.com')
 
         // Press Enter (or n) keeps current and switches to it
         app.handleKey('\r')
-        expect(switched).toBe('subscription:claude')
+        expect(switched).toBe('subscription:copilot')
         expect(app.state.activeOverlay as string).toBe('none')
 
         app.stop()
@@ -1954,8 +1954,8 @@ describe('DifferentialApp Interactive Engine (Renderer)', () => {
             height: 24,
             switchItems: [
                 {
-                    label: 'Anthropic (Claude)',
-                    value: 'subscription:claude',
+                    label: 'GitHub (Copilot)',
+                    value: 'subscription:copilot',
                     account: 'dev@example.com',
                 },
             ],
@@ -1965,12 +1965,12 @@ describe('DifferentialApp Interactive Engine (Renderer)', () => {
         // Open subscription menu
         app.state.activeOverlay = 'auth'
         app.state.authViewMode = 'subscription'
-        app.state.authProviderSelectedIndex = 1 // Claude
+        app.state.authProviderSelectedIndex = 1 // Copilot
 
         // Press Enter on already configured subscription
         app.handleKey('\r')
         expect(app.state.authViewMode as string).toBe('confirm_switch_subscription')
-        expect(app.state.authConfirmTarget?.value).toBe('claude')
+        expect(app.state.authConfirmTarget?.value).toBe('copilot')
 
         // Press Esc -> should return to subscription view, keeping auth overlay
         app.handleKey('\x1b')

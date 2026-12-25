@@ -1,9 +1,9 @@
 export interface SubscriptionTokenBundle {
-    provider: 'claude' | 'codex' | 'copilot' | 'gemini' | 'antigravity' | string
+    provider: 'codex' | 'copilot' | 'gemini' | 'antigravity' | string
     accessToken: string
     refreshToken?: string
     expiresAt?: number // timestamp in ms
-    subscriptionType?: string // e.g. 'claude_pro', 'claude_max', 'chatgpt_plus', 'copilot', 'gemini_advanced'
+    subscriptionType?: string // e.g. 'chatgpt_plus', 'copilot', 'gemini_advanced'
     email?: string
     accountName?: string
     tokenType?: string

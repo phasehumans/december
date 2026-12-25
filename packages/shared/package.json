@@ -26,7 +26,8 @@
         "./pull-request-notice": "./src/pull-request-notice.ts",
         "./run-waiting": "./src/run-waiting.ts",
         "./repository-setup": "./src/repository-setup.ts",
-        "./machine": "./src/machine.ts"
+        "./machine": "./src/machine.ts",
+        "./plugin-files": "./src/plugin-files.generated.ts"
     },
     "private": true,
     "scripts": {

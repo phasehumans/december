@@ -27,7 +27,7 @@ The reader is a developer who wants to do one thing and leave. Every sentence he
 | your own machine          | the user's own laptop or desktop, so "computer" keeps one meaning  |
 | Computer tab              | the watch-only live view of the computer's screen                  |
 | your own keys             | bring-your-own API keys (write "BYOK" only after the full phrase)  |
-| plan                      | a Claude Code or Codex subscription the user already pays for      |
+| plan                      | a Codex or GitHub Copilot subscription the user already pays for   |
 | skill, MCP server, plugin | as defined on their docs pages                                     |
 
 Internal architecture terms (Brain, Hands, Lease, Mailbox) live in `GLOSSARY.md` and stay out of public pages.

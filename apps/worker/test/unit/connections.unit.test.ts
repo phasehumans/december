@@ -4,7 +4,6 @@ import { afterEach, describe, it, expect, mock } from 'bun:test'
 
 import {
     buildMcpConfigs,
-    buildSkillRules,
     connectAgentMcpServers,
     connectUserMcpServers,
     disconnectAgentMcpServers,
@@ -30,93 +29,6 @@ const skill = (name: string, extra: Partial<SkillRow> = {}): SkillRow => ({
 })
 
 // issue 632 section 2: the user's saved skills and mcp servers in a cloud run
-describe('saved skills in the rules of a cloud run (#632)', () => {
-    it('has no section when the user has no skill the agent may run', () => {
-        expect(buildSkillRules([])).toBe('')
-        expect(
-            buildSkillRules([
-                skill('only-when-picked', { runs: 'user' }),
-                skill('turned-off', { enabled: false }),
-            ])
-        ).toBe('')
-    })
-
-    it('writes each skill in full under a skills heading', () => {
-        const rules = buildSkillRules([
-            skill('deploy', { description: 'ship to production', body: 'run the deploy script' }),
-            skill('review', { description: 'review a change', body: '  read the diff first\n' }),
-        ])
-        expect(rules).toBe(
-            [
-                '## Skills',
-                'The user saved these skills. When a task matches a skill, follow its steps.',
-                '',
-                '### deploy',
-                'ship to production',
-                '',
-                'run the deploy script',
-                '',
-                '### review',
-                'review a change',
-                '',
-                'read the diff first',
-            ].join('\n')
-        )
-    })
-
-    it('leaves out skills that are off or that only the user may run', () => {
-        const rules = buildSkillRules([
-            skill('deploy'),
-            skill('only-when-picked', { runs: 'user' }),
-            skill('turned-off', { enabled: false }),
-        ])
-        expect(rules).toContain('### deploy')
-        expect(rules).not.toContain('only-when-picked')
-        expect(rules).not.toContain('turned-off')
-    })
-
-    it('past about 8000 characters a skill is listed by name and description only', () => {
-        const rules = buildSkillRules([
-            skill('first', { body: 'a'.repeat(3000) }),
-            skill('big', { description: 'the  long\nrunbook', body: 'b'.repeat(6000) }),
-            skill('last', { body: 'c'.repeat(500) }),
-        ])
-
-        // the first skill fits, the big one does not, and the small one after it still fits
-        expect(rules).toContain(`### first\nwhat first does\n\n${'a'.repeat(3000)}`)
-        expect(rules).toContain(`### last\nwhat last does\n\n${'c'.repeat(500)}`)
-        expect(rules).not.toContain('bbbb')
-        expect(rules).not.toContain('### big')
-        expect(rules).toContain('- big: the long runbook')
-        expect(rules.length).toBeLessThan(8000)
-        // the short list comes after the skills written in full
-        expect(rules.indexOf('- big:')).toBeGreaterThan(rules.indexOf('### last'))
-    })
-
-    it('one skill over the limit is still listed by name', () => {
-        const rules = buildSkillRules([skill('huge', { body: 'x'.repeat(20_000) })])
-        expect(rules).toContain('- huge: what huge does')
-        expect(rules).not.toContain('xxxx')
-    })
-
-    it('stays bounded for 100 skills with long descriptions', () => {
-        const rules = buildSkillRules(
-            Array.from({ length: 100 }, (_, index) =>
-                skill(`skill-${index}`, {
-                    description: 'd'.repeat(300),
-                    body: 'y'.repeat(20_000),
-                })
-            )
-        )
-        expect(rules.length).toBeLessThanOrEqual(16_200)
-        expect(rules).not.toContain('yyyy')
-        const listed = rules.split('\n').filter((line) => line.startsWith('- skill-')).length
-        const more = Number(rules.match(/and (\d+) more\.$/)?.[1])
-        expect(listed).toBeGreaterThan(40)
-        expect(listed + more).toBe(100)
-    })
-})
-
 describe('skills picked for a message (#632)', () => {
     const saved = [
         skill('deploy', { description: 'ship to production', body: 'run the deploy script' }),

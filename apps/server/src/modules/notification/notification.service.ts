@@ -280,6 +280,7 @@ const notifyEvent = async (data: NotifyEvent) => {
                   body: words.message,
                   url,
                   tag: `${kind}-${sessionId ?? userId}`,
+                  waiting: await notificationRepository.countUnreadWaiting(userId),
               },
               urgency: kind === 'SESSION_FINISHED' ? 'normal' : 'high',
           })

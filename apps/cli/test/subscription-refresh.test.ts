@@ -39,41 +39,41 @@ describe('Subscription Token Refresh & Resolver Daemon (Unit)', () => {
 
     it('returns token unchanged if not expiring soon (> 5 minutes remaining)', async () => {
         const bundle: SubscriptionTokenBundle = {
-            provider: 'claude',
-            accessToken: 'sk-ant-valid-token',
-            refreshToken: 'sk-ant-refresh-token',
+            provider: 'codex',
+            accessToken: 'codex-valid-token',
+            refreshToken: 'codex-refresh-token',
             expiresAt: Date.now() + 60 * 60 * 1000, // 1 hour left
-            subscriptionType: 'claude_pro',
+            subscriptionType: 'chatgpt_plus',
         }
 
-        const resolved = await resolveSubscriptionToken('claude', bundle)
-        expect(resolved.accessToken).toBe('sk-ant-valid-token')
+        const resolved = await resolveSubscriptionToken('codex', bundle)
+        expect(resolved.accessToken).toBe('codex-valid-token')
         expect(resolved.expiresAt).toBe(bundle.expiresAt)
     })
 
     it('triggers automatic refresh if token expires within 5 minutes', async () => {
         const bundle: SubscriptionTokenBundle = {
-            provider: 'claude',
-            accessToken: 'sk-ant-expiring-token',
-            refreshToken: 'sk-ant-refresh-token',
+            provider: 'codex',
+            accessToken: 'codex-expiring-token',
+            refreshToken: 'codex-refresh-token',
             expiresAt: Date.now() + 2 * 60 * 1000, // 2 minutes left (less than 5 min)
-            subscriptionType: 'claude_pro',
+            subscriptionType: 'chatgpt_plus',
         }
 
         globalThis.fetch = vi.fn().mockResolvedValue(
             new Response(
                 JSON.stringify({
-                    access_token: 'sk-ant-refreshed-token-123',
-                    refresh_token: 'sk-ant-new-refresh-token-456',
+                    access_token: 'codex-refreshed-token-123',
+                    refresh_token: 'codex-new-refresh-token-456',
                     expires_in: 3600,
                 }),
                 { status: 200, headers: { 'content-type': 'application/json' } }
             )
         ) as any
 
-        const resolved = await resolveSubscriptionToken('claude', bundle)
-        expect(resolved.accessToken).toBe('sk-ant-refreshed-token-123')
-        expect(resolved.refreshToken).toBe('sk-ant-new-refresh-token-456')
+        const resolved = await resolveSubscriptionToken('codex', bundle)
+        expect(resolved.accessToken).toBe('codex-refreshed-token-123')
+        expect(resolved.refreshToken).toBe('codex-new-refresh-token-456')
         expect(resolved.expiresAt).toBeGreaterThan(Date.now() + 3000 * 1000)
     })
 
@@ -138,12 +138,12 @@ describe('Subscription Token Refresh & Resolver Daemon (Unit)', () => {
 
         const config = await loadConfig()
         config.subscriptions = {
-            claude: {
-                provider: 'claude',
+            codex: {
+                provider: 'codex',
                 accessToken: 'old-access-token',
                 refreshToken: 'valid-refresh-token',
                 expiresAt: Date.now() + 3600 * 1000, // Not expired, but force refresh should still work
-                subscriptionType: 'claude_pro',
+                subscriptionType: 'chatgpt_plus',
             },
         }
         await saveConfig(config)
@@ -159,21 +159,21 @@ describe('Subscription Token Refresh & Resolver Daemon (Unit)', () => {
             )
         ) as any
 
-        const refreshed = await forceRefreshSubscription('claude')
+        const refreshed = await forceRefreshSubscription('codex')
         expect(refreshed).not.toBeNull()
         expect(refreshed?.accessToken).toBe('forced-refreshed-token')
 
         const updatedConfig = await loadConfig()
-        expect(updatedConfig.subscriptions?.claude?.accessToken).toBe('forced-refreshed-token')
+        expect(updatedConfig.subscriptions?.codex?.accessToken).toBe('forced-refreshed-token')
     })
 
     it('triggers automatic refresh if expiresAt is undefined and updatedAt is older than 50 minutes', async () => {
         const bundle: SubscriptionTokenBundle = {
-            provider: 'claude',
+            provider: 'codex',
             accessToken: 'stale-token-no-expiry',
             refreshToken: 'refresh-token-123',
             updatedAt: Date.now() - 55 * 60 * 1000, // 55 minutes old
-            subscriptionType: 'claude_pro',
+            subscriptionType: 'chatgpt_plus',
         }
 
         globalThis.fetch = vi.fn().mockResolvedValue(
@@ -187,7 +187,7 @@ describe('Subscription Token Refresh & Resolver Daemon (Unit)', () => {
             )
         ) as any
 
-        const resolved = await resolveSubscriptionToken('claude', bundle)
+        const resolved = await resolveSubscriptionToken('codex', bundle)
         expect(resolved.accessToken).toBe('refreshed-after-50min')
     })
 })

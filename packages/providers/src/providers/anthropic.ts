@@ -163,40 +163,23 @@ export function anthropicProvider(
         resolvedBaseURL = undefined
     }
 
-    const isExplicitOAuth = Boolean(
-        defaultHeaders &&
-        (defaultHeaders['anthropic-beta']?.includes('oauth') ||
-            defaultHeaders['anthropic-beta']?.includes('claude-code'))
+    // an api that speaks Anthropic's protocol and takes a bearer token (Thinking Machines), or
+    // a gateway token from the environment. Claude plan tokens are not supported: Anthropic
+    // allows them only in its own apps
+    const isExplicitBearer = Boolean(defaultHeaders?.['anthropic-beta']?.includes('oauth'))
+    const isEnvBearer = Boolean(
+        !resolvedApiKey && !process.env.ANTHROPIC_API_KEY && process.env.ANTHROPIC_AUTH_TOKEN
     )
-
-    const isTokenOAuth = Boolean(
-        resolvedApiKey &&
-        (resolvedApiKey.startsWith('sk-ant-oat') || resolvedApiKey.startsWith('Bearer '))
-    )
-
-    const isEnvOAuth = Boolean(
-        !resolvedApiKey &&
-        !process.env.ANTHROPIC_API_KEY &&
-        (process.env.ANTHROPIC_AUTH_TOKEN || process.env.CLAUDE_CODE_OAUTH_TOKEN)
-    )
-
-    const isOAuth = isExplicitOAuth || isTokenOAuth || isEnvOAuth
+    const usesBearer = isExplicitBearer || isEnvBearer
 
     const client =
         (isCustomClient ? (customClientOrDefaultHeaders as Anthropic) : customClient) ||
         new Anthropic({
             baseURL: resolvedBaseURL,
-            apiKey: isOAuth ? null : resolvedApiKey || process.env.ANTHROPIC_API_KEY,
-            authToken: isOAuth
-                ? resolvedApiKey ||
-                  process.env.ANTHROPIC_AUTH_TOKEN ||
-                  process.env.CLAUDE_CODE_OAUTH_TOKEN
-                : undefined,
+            apiKey: usesBearer ? null : resolvedApiKey || process.env.ANTHROPIC_API_KEY,
+            authToken: usesBearer ? resolvedApiKey || process.env.ANTHROPIC_AUTH_TOKEN : undefined,
             fetch: pingAwareFetch,
-            defaultHeaders: {
-                ...(isOAuth ? { 'anthropic-beta': 'claude-code-20250219,oauth-2024-06-20' } : {}),
-                ...(defaultHeaders || {}),
-            },
+            defaultHeaders: defaultHeaders || {},
         })
 
     // a thinking block is signed with everything before it. when that history changes
@@ -218,7 +201,7 @@ export function anthropicProvider(
     // may refuse the field
     const streamsToolInput = isAnthropicApi(endpoint)
     const hasApiKey = Boolean((client as any).apiKey) && !(client as any).authToken
-    const searchesTheWeb = !isOAuth && hasApiKey && Boolean(endpoint) && isAnthropicApi(endpoint)
+    const searchesTheWeb = !usesBearer && hasApiKey && Boolean(endpoint) && isAnthropicApi(endpoint)
     // tokens of web searches since the last answer (see createSearchUsageLedger)
     const searchUsage = createSearchUsageLedger()
 

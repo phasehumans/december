@@ -101,7 +101,14 @@ export type NotifyEventMessage = {
 
 export type SendPushToUser = {
     userId: string
-    payload: { title: string; body: string; url: string; tag: string }
+    payload: {
+        title: string
+        body: string
+        url: string
+        tag: string
+        /** sessions that wait for the user: the number on the installed app's icon */
+        waiting?: number
+    }
     urgency?: 'normal' | 'high'
 }
 

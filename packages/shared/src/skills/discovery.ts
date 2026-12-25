@@ -4,7 +4,8 @@ import path from 'node:path'
 
 import { getDecemberDir, readExtensionPreferences } from '../extensions/preferences'
 
-import { parseSkillFile } from './parser'
+import { CORE_SKILLS } from './core-skills.generated'
+import { parseSkillContent, parseSkillFile } from './parser'
 
 import type { DiscoveredSkill, SkillOrigin, SkillsConfigFile } from './types'
 
@@ -20,6 +21,26 @@ export interface SkillDiscoveryOptions {
 export interface SkillDiscoveryError {
     path: string
     message: string
+}
+
+/**
+ * The skills that come with December (the `december` plugin of phasehumans/skills). Their text
+ * is in the bundle, so the published cli and a cloud run have them with no files on the disk.
+ */
+export function coreSkills(): DiscoveredSkill[] {
+    return CORE_SKILLS.map((content) => {
+        const { metadata, body } = parseSkillContent(content)
+        return {
+            name: metadata.name,
+            metadata,
+            directoryPath: '',
+            entryFilePath: '',
+            content: body,
+            origin: 'builtin' as const,
+            scripts: [],
+            references: [],
+        }
+    })
 }
 
 export class SkillDiscoveryEngine {
@@ -195,16 +216,7 @@ export class SkillDiscoveryEngine {
             this.homeDir.includes('/tmp/') ||
             this.homeDir.includes('\\tmp\\')
         if (!isMockHome) {
-            const candidateBuiltinDirs = [
-                path.resolve(__dirname, '../../../agent/builtin/skills'),
-                path.resolve(__dirname, '../../../../packages/agent/builtin/skills'),
-                path.resolve(this.workspaceDir, 'packages/agent/builtin/skills'),
-            ]
-            for (const dir of candidateBuiltinDirs) {
-                if (fs.existsSync(dir)) {
-                    this.scanDirectoryForSkills(dir, 'builtin', map)
-                }
-            }
+            for (const skill of coreSkills()) map.set(skill.name, skill)
         }
     }
 

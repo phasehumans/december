@@ -2,7 +2,13 @@ import fs from 'node:fs/promises'
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
-import { getProviderConfig, getAuthStatus, saveConfig, loadConfig } from '../src/config'
+import {
+    getProviderConfig,
+    getAuthStatus,
+    hadSavedClaudePlan,
+    saveConfig,
+    loadConfig,
+} from '../src/config'
 
 describe('Subscription Config & Priority Resolution Hierarchy (Unit)', () => {
     let originalEnv: NodeJS.ProcessEnv
@@ -49,10 +55,10 @@ describe('Subscription Config & Priority Resolution Hierarchy (Unit)', () => {
             return JSON.stringify({
                 authPriority: 'byok',
                 subscriptions: {
-                    claude: {
-                        provider: 'claude',
-                        accessToken: 'sk-ant-oauth-token',
-                        subscriptionType: 'claude_pro',
+                    copilot: {
+                        provider: 'copilot',
+                        accessToken: 'tid=copilot-token',
+                        subscriptionType: 'copilot',
                     },
                 },
                 activeProvider: 'anthropic',
@@ -113,7 +119,7 @@ describe('Subscription Config & Priority Resolution Hierarchy (Unit)', () => {
             if (String(filePath).includes('settings.json')) throw new Error('ENOENT')
             return JSON.stringify({
                 subscriptions: {
-                    claude: { provider: 'claude', accessToken: 'tok1' },
+                    codex: { provider: 'codex', accessToken: 'tok1' },
                     copilot: { provider: 'copilot', accessToken: 'tok2' },
                 },
                 providers: { openai: 'sk-openai' },
@@ -125,7 +131,7 @@ describe('Subscription Config & Priority Resolution Hierarchy (Unit)', () => {
         expect(status.hasSubscription).toBe(true)
         expect(status.hasByok).toBe(true)
         expect(status.hasDecember).toBe(false)
-        expect(status.subscriptions).toEqual(['claude', 'copilot'])
+        expect(status.subscriptions).toEqual(['codex', 'copilot'])
     })
 
     it('saves config with restricted 0600 file permissions for security', async () => {
@@ -135,7 +141,7 @@ describe('Subscription Config & Priority Resolution Hierarchy (Unit)', () => {
 
         await saveConfig({
             subscriptions: {
-                claude: { provider: 'claude', accessToken: 'sk-secret' },
+                codex: { provider: 'codex', accessToken: 'sk-secret' },
             },
             providers: {},
         })
@@ -200,5 +206,72 @@ describe('Subscription Config & Priority Resolution Hierarchy (Unit)', () => {
         expect(providerConfig?.authMethod).toBe('subscription')
         expect(providerConfig?.provider).toBe('gemini')
         expect(providerConfig?.apiKey).toBe('ya29.alias-token')
+    })
+
+    describe('a Claude plan saved by an older version', () => {
+        const plan = { provider: 'claude', accessToken: 'sk-ant-oat01-plan' }
+        const readsAs = (config: Record<string, unknown>) =>
+            vi.spyOn(fs, 'readFile').mockImplementation(async (filePath: any) => {
+                if (String(filePath).includes('settings.json')) throw new Error('ENOENT')
+                return JSON.stringify(config)
+            })
+
+        it('is dropped, and the Anthropic key of the user is used', async () => {
+            readsAs({
+                authPriority: 'subscription',
+                activeProvider: 'claude',
+                subscriptions: { claude: plan },
+                providers: { openai: 'sk-openai', anthropic: 'sk-ant-api03-key' },
+            })
+            expect((await loadConfig()).subscriptions).toBeUndefined()
+            expect(hadSavedClaudePlan()).toBe(true)
+            const provider = await getProviderConfig()
+            expect(provider?.provider).toBe('anthropic')
+            expect(provider?.authMethod).toBe('byok')
+            expect(provider?.apiKey).toBe('sk-ant-api03-key')
+        })
+
+        it('leaves another plan, or December credits, to pay', async () => {
+            readsAs({
+                authPriority: 'subscription',
+                activeProvider: 'claude',
+                subscriptions: {
+                    claude: plan,
+                    codex: { provider: 'codex', accessToken: 'codex-token' },
+                },
+                providers: {},
+            })
+            expect((await getProviderConfig())?.provider).toBe('codex')
+
+            readsAs({
+                authPriority: 'subscription',
+                activeProvider: 'claude',
+                subscriptions: { claude: plan },
+                providers: {},
+                decemberToken: 'dec-token',
+            })
+            expect((await getProviderConfig())?.authMethod).toBe('december')
+        })
+
+        it('with nothing else, the user is signed out: the token is never sent', async () => {
+            process.env.CLAUDE_CODE_OAUTH_TOKEN = 'sk-ant-oat01-env'
+            process.env.ANTHROPIC_AUTH_TOKEN = 'sk-ant-oat01-env'
+            readsAs({ activeProvider: 'claude', subscriptions: { claude: plan }, providers: {} })
+            expect(await getProviderConfig()).toBeUndefined()
+        })
+
+        it('does not touch what the user picked when the plan was not in use', async () => {
+            readsAs({
+                authPriority: 'byok',
+                activeProvider: 'openai',
+                activeModel: 'gpt-5.5',
+                subscriptions: { claude: plan },
+                providers: { openai: 'sk-openai' },
+            })
+            const config = await loadConfig()
+            expect(config.activeProvider).toBe('openai')
+            expect(config.activeModel).toBe('gpt-5.5')
+            expect(config.authPriority).toBe('byok')
+        })
     })
 })

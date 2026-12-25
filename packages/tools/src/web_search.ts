@@ -200,8 +200,23 @@ const searchDuckDuckGo = async (query: string, signal: AbortSignal): Promise<Web
         const result = hit({ title, url: link, snippet })
         if (title && result) results.push(result)
     })
+    // a robot check comes with HTTP 202 and no results: it is a block, not an empty answer
+    if (results.length === 0 && (res.status === 202 || $('.anomaly-modal__modal').length > 0)) {
+        throw new Error('it asked for a robot check and did not search')
+    }
     return results
 }
+
+/** what the model does after a failed search, so it does not send the same search again */
+const FAILED_HINT =
+    'The search did not run, so this does not say that there are no results. Do not search again in this turn. ' +
+    'If you know the URL, read it with web_fetch. If not, tell the user that web search does not work now.'
+
+/** only the terminal reads these keys: a cloud session has no environment of the user */
+const keyHint = (context: ToolExecuteContext) =>
+    context.operations?.env?.get?.('HOME') || context.operations?.env?.get?.('USERPROFILE')
+        ? ` To make it work, the user can set ${SEARCH_APIS.map((api) => api.envVar).join(', ')} (one is enough) and start December again.`
+        : ''
 
 const PROVIDER_SEARCH_NAMES: Record<string, string> = {
     anthropic: 'Claude web search',
@@ -315,6 +330,6 @@ export const WebSearchTool: Tool<WebSearchInput> = {
         const nothingFound = failures.every((failure) => failure.endsWith('found nothing'))
         return nothingFound
             ? `No search results found for "${query}".`
-            : `Web search failed for "${query}": ${failures.join('; ')}.`
+            : `Web search failed for "${query}": ${failures.join('; ')}.\n${FAILED_HINT}${keyHint(context)}`
     },
 }

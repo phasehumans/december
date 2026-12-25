@@ -5,6 +5,7 @@ import path from 'node:path'
 
 import { normalizeReasoningLevel } from '@december/shared'
 
+import { dropClaudePlan } from './auth/subscriptions/claude-plan'
 import { formatSubscriptionIdentity } from './auth/subscriptions/formatters'
 import {
     ensureValidModelForProvider,
@@ -283,6 +284,10 @@ function deepMergeSettings(base: any, overrides: any): any {
     return result
 }
 
+/** true after a config with a saved Claude plan was read: the start then tells the user once */
+let savedClaudePlanFound = false
+export const hadSavedClaudePlan = (): boolean => savedClaudePlanFound
+
 export async function loadConfig(): Promise<DecemberConfig> {
     try {
         const configFile = getConfigFile()
@@ -344,6 +349,8 @@ export async function loadConfig(): Promise<DecemberConfig> {
         ) {
             config.providers = {}
         }
+
+        if (dropClaudePlan(config)) savedClaudePlanFound = true
 
         // self-heal: if providers or subscriptions exist but activeProvider is missing, select the first available
         if (!config.activeProvider) {
@@ -491,14 +498,8 @@ function resolveSubscriptionBundle(
         return { provider: activeProvider, bundle: config.subscriptions[activeProvider] }
     }
 
-    // Check alias maps (e.g. anthropic <-> claude, openai <-> codex, google <-> gemini <-> antigravity)
+    // Check alias maps (e.g. openai <-> codex, google <-> gemini <-> antigravity)
     if (activeProvider) {
-        if (
-            (activeProvider === 'anthropic' || activeProvider === 'claude') &&
-            config.subscriptions['claude']
-        ) {
-            return { provider: 'claude', bundle: config.subscriptions['claude'] }
-        }
         if (
             (activeProvider === 'openai' ||
                 activeProvider === 'codex' ||
@@ -629,8 +630,6 @@ export async function getProviderConfig(
 
     // 6. Check if local subscription can be auto-detected from environment variables
     if (
-        process.env.CLAUDE_CODE_OAUTH_TOKEN ||
-        process.env.ANTHROPIC_AUTH_TOKEN ||
         process.env.COPILOT_TOKEN ||
         process.env.GITHUB_COPILOT_TOKEN ||
         process.env.OPENAI_OAUTH_TOKEN ||
@@ -1002,7 +1001,6 @@ export function getConfiguredProviders(config: DecemberConfig): ConfiguredProvid
             if (config.activeProvider === subKey) return true
             if (!config.activeProvider && Object.keys(config.subscriptions || {})[0] === subKey)
                 return true
-            if (config.activeProvider === 'anthropic' && subKey === 'claude') return true
             if (config.activeProvider === 'openai' && subKey === 'codex') return true
             if (config.activeProvider === 'google' && subKey === 'gemini') return true
         }
@@ -1140,13 +1138,6 @@ export function resolveSwitchTarget(
 
     // Option A Disambiguation: Check subscriptions first
     if (config.subscriptions) {
-        if (['claude', 'anthropic'].includes(q) && config.subscriptions['claude']) {
-            return {
-                provider: 'claude',
-                authPriority: 'subscription',
-                model: getTargetModelForProvider(config, 'claude'),
-            }
-        }
         if (
             ['copilot', 'github', 'github_copilot'].includes(q) &&
             config.subscriptions['copilot']

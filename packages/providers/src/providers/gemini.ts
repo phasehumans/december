@@ -80,6 +80,47 @@ export function isGeminiApi(client: unknown): boolean {
     }
 }
 
+/** Gemini 4 and later take a thinking level. The models before it take a token budget */
+const takesThinkingLevel = (model: string): boolean =>
+    /gemini-(?:[4-9](?!\d)|\d{2}|helium)/.test(model.toLowerCase())
+
+/** the Gemini 4 models with an XHIGH level; the others refuse it */
+const takesExtraHigh = (model: string): boolean =>
+    /gemini-(?:4-(?:neon|hydrogen)|helium)/.test(model.toLowerCase())
+
+/**
+ * The level of the run as Gemini's thinkingLevel (ai.google.dev/gemini-api/docs/thinking,
+ * read 2026-12-25). These models always think, so `off` is the lowest level, and without the
+ * thoughts. No level leaves the default of the model.
+ */
+function geminiThinkingLevel(data: { model: string; level?: string }): {
+    thinkingLevel?: 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH'
+    includeThoughts?: boolean
+} {
+    const { model, level } = data
+    switch (level) {
+        case 'off':
+            return { thinkingLevel: 'LOW' }
+        case 'minimal':
+        case 'fast':
+        case 'low':
+            return { thinkingLevel: 'LOW', includeThoughts: true }
+        case 'medium':
+            return { thinkingLevel: 'MEDIUM', includeThoughts: true }
+        case 'deep':
+        case 'high':
+            return { thinkingLevel: 'HIGH', includeThoughts: true }
+        case 'xhigh':
+        case 'max':
+            return {
+                thinkingLevel: takesExtraHigh(model) ? 'XHIGH' : 'HIGH',
+                includeThoughts: true,
+            }
+        default:
+            return { includeThoughts: true }
+    }
+}
+
 export function geminiProvider(apiKey?: string, customClient?: GoogleGenAI): LLMProvider {
     const client =
         customClient ||
@@ -132,8 +173,15 @@ export function geminiProvider(apiKey?: string, customClient?: GoogleGenAI): LLM
             const supportsThinking = supportsModelThinking(resolvedModel)
 
             const thinkingLevel = modelOptions?.thinkingLevel
-            let thinkingConfig: { thinkingBudget?: number; includeThoughts?: boolean } | undefined
-            if (supportsThinking) {
+            let thinkingConfig:
+                | { thinkingBudget?: number; thinkingLevel?: string; includeThoughts?: boolean }
+                | undefined
+            if (takesThinkingLevel(resolvedModel)) {
+                thinkingConfig = geminiThinkingLevel({
+                    model: resolvedModel,
+                    level: thinkingLevel,
+                })
+            } else if (supportsThinking) {
                 if (thinkingLevel === 'off') {
                     thinkingConfig = { thinkingBudget: 0 }
                 } else if (thinkingLevel === 'xhigh' || thinkingLevel === 'max') {

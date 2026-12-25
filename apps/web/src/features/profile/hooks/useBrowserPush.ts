@@ -2,9 +2,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useState } from 'react'
 
 import { profileAPI } from '@/features/profile/api/profile'
-
-/** the service worker that shows push messages (apps/web/assets/push-sw.js) */
-const SERVICE_WORKER_URL = '/push-sw.js'
+import { canShowAppBadge, setAppBadge } from '@/shared/lib/appBadge'
+import { registerServiceWorker, SERVICE_WORKER_URL } from '@/shared/lib/serviceWorker'
 
 /**
  * 'unsupported': this browser has no push. 'unavailable': the server has no push keys.
@@ -39,6 +38,7 @@ const SIGN_OUT_WAIT_MS = 3000
  * goes on in any case (the server also removes the push of a sign-in that ends).
  */
 export const turnOffBrowserPushOnSignOut = async () => {
+    if (canShowAppBadge()) void setAppBadge(0)
     if (!isSupported()) return
     const turnOff = async () => {
         const subscription = await currentSubscription()
@@ -107,17 +107,18 @@ export const useBrowserPush = () => {
         }
     }, [supported, config, publicKey])
 
-    const turnOn = useCallback(async () => {
-        if (!publicKey) return
+    /** true when this browser gets push after it */
+    const turnOn = useCallback(async (): Promise<boolean> => {
+        if (!publicKey) return false
         setIsPending(true)
         setError(null)
         try {
             const permission = await Notification.requestPermission()
             if (permission !== 'granted') {
                 setState(permission === 'denied' ? 'blocked' : 'off')
-                return
+                return false
             }
-            await navigator.serviceWorker.register(SERVICE_WORKER_URL)
+            await registerServiceWorker()
             const registration = await navigator.serviceWorker.ready
             const subscription = await registration.pushManager.subscribe({
                 userVisibleOnly: true,
@@ -126,9 +127,11 @@ export const useBrowserPush = () => {
             await profileAPI.subscribePush(subscription.toJSON())
             setState('on')
             void queryClient.invalidateQueries({ queryKey: ['profile'] })
+            return true
         } catch (err) {
             console.error('[push] could not turn push on', err)
             setError('Could not turn on push')
+            return false
         } finally {
             setIsPending(false)
         }

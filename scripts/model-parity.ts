@@ -61,7 +61,7 @@ const ENV_VARS: Record<string, string> = {
     huggingface: 'HF_TOKEN',
 }
 
-const SUBSCRIPTIONS = new Set(['claude', 'codex', 'copilot', 'gemini', 'antigravity', 'amazon-q'])
+const SUBSCRIPTIONS = new Set(['codex', 'copilot', 'gemini', 'antigravity', 'amazon-q'])
 
 /** catalog rules for --apply */
 const APPLY_RULES = {

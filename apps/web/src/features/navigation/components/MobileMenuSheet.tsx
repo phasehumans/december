@@ -8,11 +8,13 @@ import {
     MailOpen,
     MoreHorizontal,
     Settings,
+    Smartphone,
     Trash2,
 } from 'lucide-react'
 import React from 'react'
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 
+import { InstallSteps } from './InstallSteps'
 import { SearchModal } from './SearchModal'
 
 import type { InboxFilter, Notification } from '@/features/notification/api/notification'
@@ -24,6 +26,7 @@ import { PanelErrorBoundary } from '@/features/errors/components/PanelErrorBound
 import { notificationAPI } from '@/features/notification/api/notification'
 import { useInbox } from '@/features/notification/hooks/useInbox'
 import { openLabelForLink, shortTime } from '@/features/notification/lib/notificationLinks'
+import { openAppLink } from '@/features/notification/lib/openSession'
 import { profileAPI } from '@/features/profile/api/profile'
 import {
     FROM_SETTINGS_SHEET,
@@ -55,6 +58,7 @@ import {
     useBottomSheet,
 } from '@/shared/components/ui/BottomSheet'
 import { Icons } from '@/shared/components/ui/Icons'
+import { openInstallPrompt, useInstallWay } from '@/shared/lib/installApp'
 import { unreadRefetchInterval } from '@/shared/lib/liveSocket'
 import { formatRelativeTime } from '@/shared/lib/relativeTime'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
@@ -64,7 +68,7 @@ import { cn } from '@/shared/lib/utils'
 // with the inbox bell. settings, the inbox and one notification slide in as levels of the
 // same sheet. holding a Recent row opens its options as a level too (P3-b).
 
-type Level = 'menu' | 'settings' | 'inbox' | 'note' | 'session' | 'supercrew'
+type Level = 'menu' | 'settings' | 'inbox' | 'note' | 'session' | 'supercrew' | 'install'
 
 type SessionActions = ReturnType<typeof useSessionActions>
 
@@ -182,6 +186,7 @@ const MenuLevel: React.FC<
         onOpenInbox: () => void
         onOpenSettings: () => void
         onOpenSuperCrew: () => void
+        onOpenInstall: () => void
         onHoldSession: (held: HeldSession) => void
         actions: SessionActions
     }
@@ -195,6 +200,7 @@ const MenuLevel: React.FC<
     onOpenSearch,
     onOpenSettings,
     onOpenSuperCrew,
+    onOpenInstall,
     onHoldSession,
     actions,
 }) => {
@@ -204,6 +210,7 @@ const MenuLevel: React.FC<
     const activeProjectId = useAppStore((s) => s.activeProjectId)
     const setIsSuperCrewOpen = useAppStore((s) => s.setIsSuperCrewOpen)
     const { data: sessionsData, isLoading, isError, refetch } = useSessions()
+    const installWay = useInstallWay()
 
     // session urls are /sessions/<slug>, so only the bare list page counts as Sessions
     const isSessionsActive =
@@ -342,6 +349,16 @@ const MenuLevel: React.FC<
                 active={isSettingsActive}
                 onClick={onOpenSettings}
             />
+            {/* W2-A: gone once December is installed, or where the browser cannot install it */}
+            {isAuthenticated && installWay && (
+                <SheetRow
+                    icon={<Smartphone className="w-[17px] h-[17px]" strokeWidth={1.8} />}
+                    label="Install app"
+                    onClick={() =>
+                        installWay === 'steps' ? onOpenInstall() : void openInstallPrompt()
+                    }
+                />
+            )}
 
             {isAuthenticated && (isLoading || isError || recent.length > 0 || actions.undo) && (
                 <>
@@ -652,7 +669,7 @@ const InboxList: React.FC<{
             return
         }
         if (!n.isRead) onToggleRead(n)
-        if (link.startsWith('/')) closeThen(() => navigate(link))
+        if (link.startsWith('/')) closeThen(() => openAppLink(link, navigate))
         else window.open(link, '_blank', 'noopener,noreferrer')
     }
     return (
@@ -708,7 +725,7 @@ const NoteDetail: React.FC<{ note: Notification }> = ({ note }) => {
     const open = () => {
         const link = note.link
         if (!link) return
-        if (link.startsWith('/')) closeThen(() => navigate(link))
+        if (link.startsWith('/')) closeThen(() => openAppLink(link, navigate))
         else window.open(link, '_blank', 'noopener,noreferrer')
     }
     return (
@@ -855,7 +872,10 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
         }
         // opened from the bell or a settings page, back closes the sheet; from the menu it
         // goes back to the menu
-        if ((level === 'inbox' || level === 'settings') && start === 'menu') {
+        if (
+            (level === 'inbox' || level === 'settings' || level === 'install') &&
+            start === 'menu'
+        ) {
             setLevel('menu')
             return true
         }
@@ -882,6 +902,7 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
                 onOpenInbox={() => setLevel('inbox')}
                 onOpenSettings={() => setLevel('settings')}
                 onOpenSuperCrew={() => setLevel('supercrew')}
+                onOpenInstall={() => setLevel('install')}
                 onHoldSession={(next) => {
                     setHeld(next)
                     setLevel('session')
@@ -916,6 +937,14 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
                 onSendFeedback={() => setIsFeedbackOpen(true)}
             />
         )
+    } else if (level === 'install') {
+        header = (
+            <SheetHeader
+                title="Install app"
+                onBack={start === 'menu' ? () => setLevel('menu') : undefined}
+            />
+        )
+        body = <InstallSteps />
     } else if (level === 'supercrew') {
         header = (
             <SuperCrewSheetHeader

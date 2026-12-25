@@ -70,6 +70,8 @@ export interface PluginSkill {
     body: string
     /** the folder under skills/, where the skill's other files are */
     dir: string
+    /** `disable-model-invocation: true`: the agent does not start it by itself */
+    userOnly?: boolean
 }
 
 export type PluginMcpConfig =

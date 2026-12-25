@@ -33,6 +33,7 @@ import {
     matchesQuery,
 } from './ConnectionsUi'
 import {
+    CatalogLink,
     FlatGrid,
     FlatRow,
     InstallPluginModal,
@@ -322,6 +323,7 @@ const PluginsList: React.FC = () => {
                         <SettingsSectionHeading
                             title="Marketplace"
                             description="Picked by December."
+                            action={<CatalogLink />}
                         />
                         <ListBox>
                             {marketplaceLoading ? (

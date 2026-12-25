@@ -2,7 +2,7 @@
  * The user's installed plugins in a cloud run (connections page, plugins). A plugin is
  * the cli's plugin format: its files go into the sandbox at
  * /home/user/.december/plugins/<name> (the same place the cli installs user plugins), its
- * skills go into the rules like saved skills, and its mcp servers connect for the run. A
+ * skills join the saved skills, and its mcp servers connect for the run. A
  * server that runs a command runs in the sandbox, never on the worker.
  */
 import { gunzipSync } from 'node:zlib'
@@ -86,7 +86,8 @@ export const pluginSkillRows = (data: {
                 body: dir
                     ? `${body}\n\nThe files of this skill are in ${root}/skills/${dir}.`
                     : body,
-                runs: 'agent',
+                // disable-model-invocation: only the user starts it
+                runs: raw.userOnly === true ? 'user' : 'agent',
                 enabled: true,
             })
         }

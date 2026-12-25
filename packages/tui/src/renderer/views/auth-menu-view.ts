@@ -94,7 +94,7 @@ export interface AuthMenuViewProps {
 export const MAIN_MENU_OPTIONS = [
     {
         label: 'Use your own Subscription',
-        description: 'Connect an AI subscription (Claude, Copilot, Antigravity, ChatGPT)',
+        description: 'Connect an AI subscription (Copilot, Antigravity, ChatGPT)',
         value: 'subscription',
     },
     {

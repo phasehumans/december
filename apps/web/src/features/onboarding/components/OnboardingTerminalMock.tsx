@@ -101,7 +101,7 @@ export const OnboardingTerminalMock: React.FC<OnboardingTerminalMockProps> = ({
                         <span style={{ color: c.dim }}> v{cliVersion}</span>
                     </p>
                     <p style={{ color: c.dim }}>team@trydecember.com</p>
-                    <p style={{ color: c.dim }}>Claude Sonnet 5.5 · Claude Subscription</p>
+                    <p style={{ color: c.dim }}>Claude Sonnet 5.5 · Claude API</p>
                     <p style={{ color: c.dim }}>~/code/december (main)</p>
                     <Blank />
 

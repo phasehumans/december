@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft } from 'lucide-react'
 import React from 'react'
 
 import { ArtifactMenu } from './artifacts/ArtifactMenu'
@@ -172,38 +172,27 @@ const PlanLine: React.FC<{ plan: PlanProgress }> = ({ plan }) => (
 
 /**
  * The plan as its own block on top of the tab (PU1-B, review CaB4w3o48ULcjs1vjC6vMb): "Plan"
- * and "2 of 4", a line of one segment per step, then the steps. A finished plan folds to
- * "Done · 4 steps" (PU4-B); a click on the title opens or folds it
+ * and "2 of 4", a line of one segment per step, then the steps. A finished plan says
+ * "Done · 4 steps" and its steps stay open; a click on the title folds or opens it
  */
 const PlanBlock: React.FC<{ plan: PlanProgress; isWorking: boolean }> = ({ plan, isWorking }) => {
-    // null: follow the plan (open while steps are left, folded once all are done)
-    const [toggled, setToggled] = React.useState<boolean | null>(null)
-    const open = toggled ?? !plan.allDone
+    const [open, setOpen] = React.useState(true)
     return (
         <div data-testid="artifacts-plan" className="min-w-0 px-2.5 pb-3 pt-1.5 font-sans">
             <button
                 type="button"
                 data-testid="artifacts-plan-row"
                 aria-expanded={open}
-                onClick={() => setToggled(!open)}
+                onClick={() => setOpen(!open)}
                 className="flex w-full min-w-0 items-baseline gap-2 rounded-md text-left outline-none cursor-pointer focus-visible:bg-white/[0.04]"
             >
                 <span className="text-[13.5px] font-medium text-[#EDEDEF]">Plan</span>
-                <span className="ml-auto flex shrink-0 items-center gap-1 text-[12px] text-[#8E8D8C] transition-colors hover:text-[#D6D5D4]">
+                <span className="ml-auto shrink-0 text-[12px] text-[#8E8D8C] transition-colors hover:text-[#D6D5D4]">
                     {plan.allDone
                         ? `Done · ${plan.total} ${plan.total === 1 ? 'step' : 'steps'}`
                         : isWorking
                           ? `${plan.done} of ${plan.total}`
                           : `${plan.done} of ${plan.total} · ${plan.total - plan.done} not done`}
-                    {plan.allDone && (
-                        <ChevronRight
-                            aria-hidden="true"
-                            className={cn(
-                                'h-3 w-3 transition-transform duration-200',
-                                open && 'rotate-90'
-                            )}
-                        />
-                    )}
                 </span>
             </button>
             <div className="mt-2">

@@ -11,6 +11,7 @@ export { registerProvider, getProvider, getAllProviders } from './registry.ts'
 export {
     MODEL_CATALOG,
     MODEL_CONTEXT_WINDOWS,
+    isNonThinkingModel,
     supportsModelThinking,
     isFixedReasoningModel,
     getReasoningSupportType,

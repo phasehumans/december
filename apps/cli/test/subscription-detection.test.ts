@@ -4,7 +4,6 @@ import path from 'node:path'
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
-import { claudeAdapter } from '../src/auth/subscriptions/adapters/claude'
 import { codexAdapter } from '../src/auth/subscriptions/adapters/codex'
 import { copilotAdapter } from '../src/auth/subscriptions/adapters/copilot'
 import { geminiAdapter } from '../src/auth/subscriptions/adapters/gemini'
@@ -44,47 +43,6 @@ describe('Subscription Detection & Local Import (Unit)', () => {
         } catch {
             // Intentionally swallowed: test dir cleanup
         }
-    })
-
-    describe('Claude Adapter Detection', () => {
-        it('detects credentials from ~/.claude/.credentials.json', async () => {
-            const mockData = JSON.stringify({
-                claudeAiOauth: {
-                    accessToken: 'sk-ant-oauth-12345',
-                    refreshToken: 'sk-ant-refresh-67890',
-                    expiresAt: Date.now() + 3600 * 1000,
-                    account: { email: 'claude.user@example.com', name: 'Claude User' },
-                    subscriptionType: 'claude_pro',
-                },
-            })
-
-            vi.spyOn(fs, 'readFile').mockImplementation(async (targetPath: any) => {
-                if (String(targetPath).includes('.claude')) {
-                    return mockData
-                }
-                throw new Error('ENOENT')
-            })
-
-            const result = await claudeAdapter.detectLocal()
-            expect(result).not.toBeNull()
-            expect(result?.provider).toBe('claude')
-            expect(result?.accessToken).toBe('sk-ant-oauth-12345')
-            expect(result?.refreshToken).toBe('sk-ant-refresh-67890')
-            expect(result?.email).toBe('claude.user@example.com')
-            expect(result?.subscriptionType).toBe('claude_pro')
-            expect(result?.source).toBe('local_import')
-        })
-
-        it('detects credentials from environment variable CLAUDE_CODE_OAUTH_TOKEN', async () => {
-            process.env.CLAUDE_CODE_OAUTH_TOKEN = 'sk-ant-oauth-env-token'
-            vi.spyOn(fs, 'readFile').mockRejectedValue(new Error('ENOENT'))
-
-            const result = await claudeAdapter.detectLocal()
-            expect(result).not.toBeNull()
-            expect(result?.provider).toBe('claude')
-            expect(result?.accessToken).toBe('sk-ant-oauth-env-token')
-            expect(result?.source).toBe('env')
-        })
     })
 
     describe('Codex Adapter Detection', () => {
@@ -207,7 +165,7 @@ describe('Subscription Detection & Local Import (Unit)', () => {
     })
 
     describe('Subscription Manager Auto-Detection & Import', () => {
-        it('detects all available subscriptions across adapters', async () => {
+        it('detects the plans on this machine, and never a Claude plan', async () => {
             vi.spyOn(fs, 'readFile').mockImplementation(async (targetPath: any) => {
                 const p = String(targetPath)
                 if (p.includes('.claude')) {
@@ -227,9 +185,7 @@ describe('Subscription Detection & Local Import (Unit)', () => {
             })
 
             const subs = await detectAllSubscriptions()
-            expect(Object.keys(subs)).toContain('claude')
-            expect(Object.keys(subs)).toContain('copilot')
-            expect(subs.claude.accessToken).toBe('claude-tok')
+            expect(Object.keys(subs)).toEqual(['copilot'])
             expect(subs.copilot.accessToken).toBe('gho-tok')
         })
 

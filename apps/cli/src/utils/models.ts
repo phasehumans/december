@@ -36,6 +36,8 @@ import {
     resolveWalletModel,
 } from '@december/shared'
 
+import { CLAUDE_PLAN_MESSAGE, isClaudePlanToken } from '../auth/subscriptions/claude-plan'
+
 import { getDecemberServerUrl } from './december-credits'
 import { fetchOllamaTags } from './ollama'
 
@@ -610,6 +612,9 @@ export async function checkProviderKey(
     fetchFn: typeof fetch = fetch
 ): Promise<KeyCheckResult> {
     const normalized = (provider || '').toLowerCase().trim()
+    if (normalized === 'anthropic' && !baseUrl && isClaudePlanToken(apiKey)) {
+        return { status: 'rejected', message: CLAUDE_PLAN_MESSAGE }
+    }
     const keep = liveCacheKey(normalized, apiKey, baseUrl)
     // a fresh check: never answer from a cached list
     liveModelCache.delete(keep)

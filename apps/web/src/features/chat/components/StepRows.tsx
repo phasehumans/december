@@ -216,6 +216,10 @@ const verbs = (
         case 'agent':
             return { live: 'Agent', done: 'Agent', target: agentRole(input), mono: false }
         default: {
+            if (block.toolName === 'run_skill') {
+                const target = String(input.skillName || '')
+                return { live: 'Using skill', done: 'Used skill', target, mono: false }
+            }
             const name = humanizeToolName(block.toolName || 'tool')
             return { live: name, done: name, target: '', mono: false }
         }

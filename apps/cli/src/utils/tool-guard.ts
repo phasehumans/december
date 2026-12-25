@@ -61,9 +61,12 @@ const isGivenFile = (file: string): boolean => {
     if (path.dirname(file) === path.resolve(os.tmpdir())) {
         return /^december-output-[\w-]+\.log$/.test(path.basename(file))
     }
-    return new SkillDiscoveryEngine()
-        .discoverAllSkills()
-        .some((skill) => isInFolder(file, skill.directoryPath))
+    return (
+        new SkillDiscoveryEngine()
+            .discoverAllSkills()
+            // a skill that comes with December has no folder
+            .some((skill) => skill.directoryPath !== '' && isInFolder(file, skill.directoryPath))
+    )
 }
 
 const isOutside = (

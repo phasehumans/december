@@ -104,7 +104,7 @@ describe('BYOK Provider URLs & Names Audit (Unit)', () => {
     })
 
     it('ensures all subscription providers are defined, valid, and sorted alphabetically', () => {
-        expect(SUBSCRIPTION_PROVIDER_ITEMS.length).toBe(5)
+        expect(SUBSCRIPTION_PROVIDER_ITEMS.length).toBe(4)
 
         const labels = SUBSCRIPTION_PROVIDER_ITEMS.map((item) => item.label)
         const sortedLabels = [...labels].sort((a, b) => a.localeCompare(b))
@@ -112,7 +112,6 @@ describe('BYOK Provider URLs & Names Audit (Unit)', () => {
 
         expect(SUBSCRIPTION_PROVIDER_ITEMS.map((item) => item.value)).toEqual([
             'amazon-q',
-            'claude',
             'copilot',
             'gemini',
             'codex',

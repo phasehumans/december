@@ -16,6 +16,7 @@ import {
     readPluginMcpServers,
     readPluginSkills,
     selectPluginFiles,
+    selectRemoteSkills,
     sourceLabel,
     stagePluginFiles,
     toMarketplaceListing,
@@ -330,10 +331,48 @@ describe('names, encoding and the catalog', () => {
     })
 
     it('installs a catalog entry like the cli: plugin.json and mcp.json', () => {
-        const entry = BUILT_IN_MARKETPLACE.plugins[0]!
+        const entry = findCatalogEntry('puppeteer')!
         const plugin = catalogPlugin(entry)
         expect(plugin.files.map((f) => f.path)).toEqual(['plugin.json', 'mcp.json'])
         expect(Object.keys(plugin.mcpServers)).toEqual(Object.keys(entry.mcpServers))
+    })
+
+    it('installs the skills of an entry with their files and licences', () => {
+        const plugin = catalogPlugin(findCatalogEntry('stripe')!)
+        const paths = plugin.files.map((f) => f.path)
+        expect(paths).toContain('skills/stripe-best-practices/references/payments.md')
+        expect(paths).toContain('licenses/stripe-ai.txt')
+        const skill = plugin.skills.find((s) => s.name === 'stripe-best-practices')!
+        // a folded description, read whole
+        expect(skill.description).toMatch(/\. Use when \w+/)
+    })
+
+    it('has every skill that the marketplace promises, and says which ones the user starts', () => {
+        for (const entry of BUILT_IN_MARKETPLACE.plugins) {
+            if (entry.remote) continue
+            const plugin = catalogPlugin(entry)
+            const promised = (entry.skills ?? []).map((s) => [s.name, Boolean(s.userOnly)]).sort()
+            const found = plugin.skills.map((s) => [s.name, Boolean(s.userOnly)]).sort()
+            expect(found, entry.name).toEqual(promised)
+        }
+    })
+
+    it('takes the skill folders of a linked entry from the archive, and nothing else', () => {
+        const entry = findCatalogEntry('pdf')!
+        const text = '---\nname: pdf\ndescription: reads pdf\n---\nsteps'
+        const entries = [
+            file('skills/pdf/SKILL.md', text),
+            file('skills/pdf/scripts/fill.py', 'x', 0o755),
+            file('skills/other/SKILL.md', text),
+        ]
+        const plugin = catalogPlugin(entry, selectRemoteSkills(entries, entry.remote!.skills))
+        expect(plugin.files.map((f) => f.path)).toEqual([
+            'plugin.json',
+            'skills/pdf/SKILL.md',
+            'skills/pdf/scripts/fill.py',
+        ])
+        expect(entry.remote!.sha).toMatch(/^[0-9a-f]{40}$/)
+        expect(() => selectRemoteSkills([], entry.remote!.skills)).toThrow('There is no folder')
     })
 
     it('installs a hosted entry with its address and headers, ${NAME} left for the run to fill', () => {

@@ -2,9 +2,9 @@ import { useQueryClient } from '@tanstack/react-query'
 import React from 'react'
 
 import { notificationAPI, type Notification } from '../api/notification'
+import { openSessionId, sessionIdFromPath } from '../lib/openSession'
 
-import { sessionIdFromPath } from './useMarkSessionRead'
-
+import { useAppStore } from '@/app/store'
 import { acquireLiveSocket, releaseLiveSocket } from '@/shared/lib/liveSocket'
 
 type LiveNotificationEvent = {
@@ -30,7 +30,10 @@ export const useNotificationLive = (isAuthenticated: boolean) => {
             const next = event?.notification
             if (!next) return
             // already looking at that session: it is on screen, so no toast, and read (N6)
-            const openSession = sessionIdFromPath(window.location.pathname)
+            const openSession = openSessionId(
+                window.location.pathname,
+                useAppStore.getState().activeProjectId
+            )
             if (openSession && next.link && sessionIdFromPath(next.link) === openSession) {
                 notificationAPI
                     .markSessionRead(openSession)

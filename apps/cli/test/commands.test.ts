@@ -111,7 +111,7 @@ describe('CLI Standalone Commands', () => {
             await handleLinkCommand({})
             expect(loggedOutput).toContain('Link an AI Subscription')
             expect(loggedOutput).toContain('copilot')
-            expect(loggedOutput).toContain('claude')
+            expect(loggedOutput).not.toContain('claude')
             expect(loggedOutput).toContain('chatgpt')
             expect(loggedOutput).toContain('gemini')
         } finally {

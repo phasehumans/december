@@ -91,7 +91,7 @@ export const OnboardingStartStep: React.FC<OnboardingStartStepProps> = ({
                 <div className="flex flex-col flex-1 gap-2.5 p-3.5">
                     <span className="text-[13.5px] font-medium text-white">December CLI</span>
                     <p className="text-xs text-[#8F8E8D] leading-relaxed">
-                        Runs in any terminal. Can use your ChatGPT or Claude plan.
+                        Runs in any terminal. Can use your ChatGPT or Copilot plan.
                     </p>
                     <CopyBox text={CLI_INSTALL_COMMAND} label="Copy install command" />
                 </div>

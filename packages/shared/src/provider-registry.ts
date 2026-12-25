@@ -124,6 +124,7 @@ export const PROVIDER_REGISTRY: readonly ProviderRegistryEntry[] = [
     {
         id: 'anthropic',
         name: 'Anthropic',
+        aliases: ['claude'],
         kind: 'byok',
         protocol: 'anthropic',
         baseURL: 'https://api.anthropic.com',
@@ -999,14 +1000,6 @@ export const PROVIDER_REGISTRY: readonly ProviderRegistryEntry[] = [
         kind: 'subscription',
         protocol: 'openai',
         keyUrl: '',
-        cloud: false,
-    },
-    {
-        id: 'claude',
-        name: 'Anthropic (Claude)',
-        kind: 'subscription',
-        protocol: 'anthropic',
-        keyUrl: 'https://platform.claude.com/settings/keys',
         cloud: false,
     },
     {

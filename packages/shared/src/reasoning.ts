@@ -3,7 +3,7 @@ import { OFFICIAL_MODEL_RATES } from './usage-rates'
 /**
  * How much the model reasons for a run. The user picks it in the prompt box, next to the
  * model. Each provider maps it to its own setting (Anthropic effort, OpenAI reasoning
- * effort, Gemini thinking budget). `off` is used only inside the agent (titles, side
+ * effort, Gemini thinking level or budget). `off` is used only inside the agent (titles, side
  * questions); the prompt box never offers it.
  */
 export type ReasoningLevel = 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -52,7 +52,8 @@ const claudeVersion = (id: string): number | null => {
 // families with a reasoning control, for the providers other than Anthropic
 // the models of other providers whose level the agent sends (supportsModelThinking in
 // @december/providers). a model with a fixed reasoning (r1, qwq) has no level to pick
-const REASONING_MODEL = /(^o\d|gpt-5|gpt-oss|gemini-(?:2\.5|[3-9])|thinking|deepseek-v4|glm-5)/
+const REASONING_MODEL =
+    /(^o\d|gpt-5|gpt-oss|gemini-(?:2\.5|[3-9]|\d{2}|helium)|thinking|deepseek-v4|glm-5)/
 
 /**
  * The levels a model takes, lowest first. Empty for a model with no reasoning control:

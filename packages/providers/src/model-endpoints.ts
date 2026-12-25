@@ -155,20 +155,10 @@ function buildModelsRequest(
     if (normalized === 'anthropic' || normalized === 'claude') {
         const base = baseUrl ? stripSlash(baseUrl) : 'https://api.anthropic.com'
         const url = base.endsWith('/v1') ? `${base}/models` : `${base}/v1/models`
-        const isOAuth =
-            normalized === 'claude' ||
-            apiKey.startsWith('sk-ant-oat') ||
-            apiKey.startsWith('Bearer ')
-        const authHeaders: Record<string, string> = isOAuth
-            ? {
-                  ...bearerAuth(apiKey),
-                  'anthropic-beta': 'claude-code-20250219,oauth-2024-06-20',
-              }
-            : { 'x-api-key': apiKey }
         return {
             url: `${url}?limit=1000`,
             method: 'GET',
-            headers: { ...headers, 'anthropic-version': '2023-06-01', ...authHeaders },
+            headers: { ...headers, 'anthropic-version': '2023-06-01', 'x-api-key': apiKey },
             parser: 'anthropic',
         }
     }
