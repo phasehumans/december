@@ -18,6 +18,7 @@ import {
 import { createAgentTracer } from './telemetry/tracer.factory'
 import { toUsageEvent, UsageSink } from './usage-sink'
 import { hasInternet } from './utils/network-wait'
+import { RepeatGuard } from './utils/repeat-guard'
 
 import type { SessionRepository } from './harness/session-repository'
 import type { PlatformAdapter } from './platform-adapter'
@@ -192,6 +193,8 @@ export class Agent {
     public parallelReads = false
     /** #700: stops a call that would undo what someone else did; the terminal sets it */
     public fileGuard?: FileGuard
+    /** #678: tells the model when it opens one file again and again with no change */
+    public readonly repeatGuard = new RepeatGuard()
     /** the running turn may only read (/plan, ask mode) */
     public isReadOnlyRun = false
     /** permission questions are asked one at a time, also when reads run together */

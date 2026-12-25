@@ -230,6 +230,53 @@ describe('UNIX Pipe and Quiet Print Mode (Integration)', () => {
         expect(stderrText).toContain('[Tool Executing: read_file]')
     })
 
+    // `--json --yes` is how packages/evals starts the cli
+    it.each([
+        { flags: ['--print'], runs: false },
+        { flags: [], runs: false },
+        { flags: ['--json', '--yes'], runs: true },
+    ])('a destructive command with flags $flags: runs $runs (#707)', async ({ flags, runs }) => {
+        const buildDir = path.join(tempDir, 'build')
+        fs.mkdirSync(buildDir, { recursive: true })
+        const chunk = (delta: object, finish_reason: string | null = null) =>
+            `data: ${JSON.stringify({ id: 'c', object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason }] })}\n\n`
+        const requests: any[] = []
+        serverHandler = async (req: Request) => {
+            if (new URL(req.url).pathname !== '/v1/chat/completions') {
+                return new Response('Not Found', { status: 404 })
+            }
+            requests.push(await req.json())
+            const call = {
+                id: 'call_1',
+                type: 'function',
+                function: { name: 'bash', arguments: '{"command":"rm -rf ./build"}' },
+            }
+            const body =
+                requests.length === 1
+                    ? chunk({ tool_calls: [call] }) + chunk({}, 'tool_calls')
+                    : chunk({ content: 'done' }) + chunk({}, 'stop')
+            return new Response(`${body}data: [DONE]\n\n`, {
+                headers: { 'content-type': 'text/event-stream' },
+            })
+        }
+
+        const cliPath = path.resolve(__dirname, '../../src/index.ts')
+        const proc = Bun.spawn([process.execPath, cliPath, ...flags, 'clean the build'], {
+            cwd: tempDir,
+            env: { ...process.env, NODE_ENV: 'test', DECEMBER_CONFIG_DIR: tempConfigDir },
+            stdin: 'ignore',
+            stdout: 'pipe',
+            stderr: 'pipe',
+        })
+        await new Response(proc.stdout).text()
+
+        expect(await proc.exited).toBe(0)
+        expect(fs.existsSync(buildDir)).toBe(!runs)
+        const result = requests[1].messages.find((message: any) => message.role === 'tool').content
+        if (runs) expect(result).toContain('Command executed successfully')
+        else expect(result).toContain('nobody can answer in this run')
+    })
+
     it('exits with non-zero exit code when --print is used without prompt or stdin input', async () => {
         const cliPath = path.resolve(__dirname, '../../src/index.ts')
         const proc = Bun.spawn([process.execPath, cliPath, '--print'], {

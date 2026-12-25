@@ -321,11 +321,11 @@ Options:
   -h, --help                        Show CLI help and exit
   -v, --version                     Show CLI version and exit
   -r, --resume                      Resume the most recent session
-  -y, --yes                         Auto-approve tool permissions (non-interactive mode)
+  -y, --yes                         Approve every tool call of a one-prompt run, also destructive commands
   --inline                          Run in classic inline mode (standard terminal scrollback)
   --json                            Output structured JSON events
   --rpc                             Run in headless RPC mode streaming NDJSON over stdio (default headless)
-  --print                           Print raw output text to stdout instead of NDJSON RPC stream
+  --print                           Print raw output text to stdout instead of NDJSON RPC stream (refuses destructive commands)
   --fix                             Automatically fix detected PATH collisions and stale links
   -m, --model <model>               Override target LLM model
   -p, --provider <provider>         Override target LLM provider
