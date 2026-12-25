@@ -63,6 +63,11 @@ export interface Message {
     statusSetAt?: number
     /** the start of a cloud run: computer, clone, branch (S3). live only, never saved */
     setupSteps?: SetupStep[]
+    /**
+     * when the agent of a run this tab streams started (its first turn): null while its
+     * computer still starts. live only, never saved
+     */
+    agentStartedAt?: number | null
     /** an answer this tab made for a run it streams (not read from the server) */
     local?: boolean
     /** S2-A: the number of the last run event a saved reply holds */

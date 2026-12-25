@@ -88,7 +88,7 @@ import {
     setupFailedNote,
 } from './repo-setup'
 import { forgetSnapshot, markSnapshotUsed, refreshSnapshot, usableSnapshot } from './repo-snapshot'
-import { failedRunEvents, runKillableCommand, stoppableRun } from './run-stop'
+import { failedRunEvents, runKillableCommand, stoppableRun, untilStopped } from './run-stop'
 import { createCloudBeforeStop } from './run-stop-checks'
 import { runTiming } from './run-timing'
 import { CONNECT_RETRY_WAITS_MS, retryUnlessGone } from './sandbox-connect'
@@ -356,6 +356,7 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
         withoutRun = false,
         keepsWork = false,
         isStopped = () => false,
+        stopSignal,
     } = data
     const delays = backoffDelays || [1000, 3000, 7000]
     let lastError: any = null
@@ -733,41 +734,46 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                             `Cloning ${repoLabel}${targetBranch ? ` on ${targetBranch}` : ''}`
                         )
                         // S3: a failed clone stops the run with a card (RepoCloneError)
-                        const { cloned, kept } = await runTiming.step(
-                            sessionId,
-                            'repository',
-                            async () => {
-                                if (freshBranch) {
-                                    const fresh = { branch: freshBranch, lockfilesChanged: false }
-                                    return { cloned: fresh, kept: fresh }
-                                }
-                                // F8, F9: the repository came with the computer: only its
-                                // newest commits are read
-                                const updated = hasRepo
-                                    ? await updateRepo({
-                                          sandbox,
-                                          cloneUrl,
-                                          branch: targetBranch,
-                                          envs: authEnvs,
-                                          token: effectiveToken,
-                                      })
-                                    : null
-                                if (updated) return { cloned: updated, kept: updated }
-                                if (hasRepo) await emptyWorkspace(sandbox)
-                                const fresh = await cloneRepo({
-                                    sandbox,
-                                    cloneUrl,
-                                    repoLabel,
-                                    branch: targetBranch,
-                                    envs: githubRun
-                                        ? gitAuthEnv({ provider: gitProvider })
-                                        : authEnvs,
-                                    token: effectiveToken,
-                                    shallow: !githubRun,
-                                })
-                                return { cloned: fresh, kept: null }
+                        const readRepository = async () => {
+                            if (freshBranch) {
+                                const fresh = { branch: freshBranch, lockfilesChanged: false }
+                                return { cloned: fresh, kept: fresh }
                             }
-                        )
+                            // F8, F9: the repository came with the computer: only its
+                            // newest commits are read
+                            const updated = hasRepo
+                                ? await updateRepo({
+                                      sandbox,
+                                      cloneUrl,
+                                      branch: targetBranch,
+                                      envs: authEnvs,
+                                      token: effectiveToken,
+                                  })
+                                : null
+                            if (updated) return { cloned: updated, kept: updated }
+                            if (hasRepo) await emptyWorkspace(sandbox)
+                            const fresh = await cloneRepo({
+                                sandbox,
+                                cloneUrl,
+                                repoLabel,
+                                branch: targetBranch,
+                                envs: githubRun ? gitAuthEnv({ provider: gitProvider }) : authEnvs,
+                                token: effectiveToken,
+                                shallow: !githubRun,
+                            })
+                            return { cloned: fresh, kept: null }
+                        }
+                        // a stop does not wait for the clone (#670): the computer goes below,
+                        // so no later run gets a half-made workspace
+                        const repository = await untilStopped({
+                            signal: stopSignal,
+                            run: () => runTiming.step(sessionId, 'repository', readRepository),
+                        })
+                        if (!repository) {
+                            await setupStep('clone', 'failed', `Stopped cloning ${repoLabel}`)
+                            throw new SandboxWaitStoppedError()
+                        }
+                        const { cloned, kept } = repository.value
                         await runTiming.step(sessionId, 'git identity', () => identityReady)
                         await setupStep(
                             'clone',
@@ -913,16 +919,22 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                     }
                 }
             } catch (repoError) {
-                // a failed clone ends the run with its own card; the rest stays optional
-                if (repoError instanceof RepoCloneError) {
+                // a failed clone ends the run with its own card; the rest stays optional. a stop
+                // during the clone ends it too: the new computer was never saved on the session,
+                // so the next run starts a fresh one
+                const isStop = repoError instanceof SandboxWaitStoppedError
+                if (isStop || repoError instanceof RepoCloneError) {
                     await sandbox.kill().catch((killError: unknown) => {
                         console.warn(
-                            `[E2BSandboxService] could not stop the sandbox of a failed clone (${sessionId}):`,
+                            `[E2BSandboxService] could not stop the sandbox of a clone that did not end (${sessionId}):`,
                             killError
                         )
                     })
                     activeSandboxes.delete(sessionId)
                     activeSandboxes.delete(sandboxId)
+                    if (isStop) {
+                        void TerminalBridgeService.destroyPtySession({ sessionId, status: 'none' })
+                    }
                     throw repoError
                 }
                 // Intentionally swallowed: optional repo initialization fallback
@@ -975,6 +987,8 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
         } catch (err: any) {
             // L1: the E2B account is full. no retry here: the caller makes room or waits
             if (isE2bFull(err)) throw new SandboxBusyError(err?.message)
+            // the user stopped the run during the clone: no retry and no card
+            if (err instanceof SandboxWaitStoppedError) throw err
             // S3: a clone that failed is not a sandbox that failed: no retry, its own card
             if (err instanceof RepoCloneError) {
                 await setupStep('clone', 'failed', err.message.split('. ')[0])
@@ -1233,7 +1247,9 @@ const computerMoveDeps = (data: {
 }
 
 const resumeSandbox = async (data: ResumeSandboxInput): Promise<ProvisionSandboxResult> => {
-    const { sessionId, snapshotId, userId, secrets } = data
+    const { sessionId, snapshotId, userId, secrets, isStopped, stopSignal } = data
+    // a new computer, when there is none to resume
+    const startNew = () => provisionSandbox({ sessionId, userId, secrets, isStopped, stopSignal })
     console.log(`[E2BSandboxService] Resuming sandbox for session ${sessionId}`)
 
     try {
@@ -1332,16 +1348,22 @@ const resumeSandbox = async (data: ResumeSandboxInput): Promise<ProvisionSandbox
             return { sandboxId: sandbox.sandboxId, isMock: false }
         }
 
-        return provisionSandbox({ sessionId, userId, secrets })
+        return startNew()
     } catch (e: any) {
         // L1: the E2B account is full. the sandbox stays paused; the caller makes room or waits
         if (isE2bFull(e)) throw new SandboxBusyError(e?.message)
         console.error(`[E2BSandboxService] Error resuming sandbox ${sessionId}:`, e)
         // the sandbox is gone (killed, or past E2B's paused retention): start a new one.
         // any other failure keeps it: a new empty sandbox would hide the session's files
-        if (isSandboxGone(e)) return provisionSandbox({ sessionId, userId, secrets })
+        if (isSandboxGone(e)) return startNew()
         // the run ends here with the error in the chat, like a sandbox that did not start.
-        // the sandbox stays paused with its files, and the next prompt resumes it
+        // the sandbox stays paused with its files, and the next prompt resumes it: a session
+        // left as starting would get a new empty sandbox then
+        await releaseSandboxSlot({ sessionId, sandboxStatus: 'PAUSED' })
+        await emitSessionEvent({
+            sessionId,
+            event: { type: 'SandboxStatus', sandboxStatus: 'PAUSED' },
+        })
         await emitRunFailure({
             sessionId,
             error: {
@@ -1383,8 +1405,20 @@ const acquireSessionSandbox = async (
         try {
             return await startSessionSandbox({ ...data, previous })
         } catch (error) {
-            if (!isE2bFull(error)) throw error
+            // a stop during the clone: the computer is gone, and its place is free again
+            const isStop = error instanceof SandboxWaitStoppedError
+            if (!isStop && !isE2bFull(error)) throw error
             await releaseSandboxSlot({ sessionId, sandboxStatus: previous?.sandboxStatus ?? null })
+            if (isStop) {
+                await emitSessionEvent({
+                    sessionId,
+                    event: {
+                        type: 'SandboxStatus',
+                        sandboxStatus: previous?.sandboxStatus ?? 'STOPPED',
+                    },
+                })
+                throw error
+            }
             const isUserLimit = error instanceof SandboxBusyError && error.scope === 'user'
             // E2B said no while our count had room (no E2B_MAX_RUNNING, or other envs on
             // the key): pause one idle computer of any user once, then try again at once
@@ -1458,10 +1492,10 @@ const acquireSessionSandbox = async (
     }
 }
 
-/** a stop came while the run waited for a free computer: the run ends as stopped */
+/** a stop came while the run waited for a free computer or cloned: the run ends as stopped */
 export class SandboxWaitStoppedError extends Error {
     constructor() {
-        super('stopped while waiting for a free computer')
+        super('stopped before the computer was ready')
         this.name = 'SandboxWaitStoppedError'
     }
 }
@@ -1514,7 +1548,7 @@ const startSessionSandbox = async (
         previous: { vmId: string | null; sandboxStatus: string | null } | null
     }
 ): Promise<ProvisionSandboxResult> => {
-    const { sessionId, userId, secrets, previous, isStopped } = data
+    const { sessionId, userId, secrets, previous, isStopped, stopSignal } = data
 
     if (userId) {
         const { toPause } = await reserveSandboxSlot({ userId, sessionId })
@@ -1566,14 +1600,31 @@ const startSessionSandbox = async (
             // marked stopped, but its sandbox is still on E2B: it has the session's files
             (previous?.sandboxStatus === 'STOPPED' &&
                 (await sandboxStillThere({ sandboxId: vmId }))))
-    if (canResume) {
-        runTiming.setSource(sessionId, 'resumed')
-        return runTiming.step(sessionId, 'resume', () =>
-            resumeSandbox({ sessionId, snapshotId: vmId, userId, secrets })
-        )
-    }
+    if (canResume) runTiming.setSource(sessionId, 'resumed')
 
-    return provisionSandbox({ sessionId, userId, secrets, isStopped })
+    // the Computer tab and the chat of a session that was paused or stopped read its state
+    // again: it starts now, and it runs once this returns
+    await emitSessionEvent({
+        sessionId,
+        event: { type: 'SandboxStatus', sandboxStatus: 'STARTING' },
+    })
+    const started = canResume
+        ? await runTiming.step(sessionId, 'resume', () =>
+              resumeSandbox({
+                  sessionId,
+                  snapshotId: vmId,
+                  userId,
+                  secrets,
+                  isStopped,
+                  stopSignal,
+              })
+          )
+        : await provisionSandbox({ sessionId, userId, secrets, isStopped, stopSignal })
+    await emitSessionEvent({
+        sessionId,
+        event: { type: 'SandboxStatus', sandboxStatus: 'RUNNING' },
+    })
+    return started
 }
 
 /**
@@ -1947,6 +1998,9 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
     // itself go into the rules, the mcp servers connect when the run starts
     // F2: these reads do not need each other, so they run together
     const runWorkspaceDir = workspaceDir || '/workspace'
+    // #670: a stop during the setup does not wait for the slow steps in the computer. what is
+    // left here are short reads, then the stream below ends the run as every stopped run ends
+    const stopSignal = data.stop?.signal
     const [connections, account, repoRules, pullRequestTool, suggestSetupTool, contextRow] =
         await runTiming.step(sessionId, 'run context', () =>
             Promise.all([
@@ -1955,10 +2009,14 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
                 // the repository's own AGENTS.md / CLAUDE.md, read in the sandbox: the worker's
                 // disk is not the repository, so the harness does not look there
                 // (localDiscovery: false)
-                projectRules.loadSandboxProjectRules({
-                    fs: adapter.fs,
-                    workspaceDir: runWorkspaceDir,
-                }),
+                untilStopped({
+                    signal: stopSignal,
+                    run: () =>
+                        projectRules.loadSandboxProjectRules({
+                            fs: adapter.fs,
+                            workspaceDir: runWorkspaceDir,
+                        }),
+                }).then((read) => read?.value ?? []),
                 // a pull request only when the user asks for one: this tool saves the ask
                 loadOpenPullRequestTool(sessionId),
                 // the first run of a repository suggests its commands (#692)
@@ -2094,19 +2152,23 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
     const environment =
         savedEnvironment ??
         (await runTiming.step(sessionId, 'environment', () =>
-            probeSandboxEnvironment({
-                workspaceDir: runWorkspaceDir,
-                exec: (command) =>
-                    executeCommand({
-                        sandboxId: effectiveSandboxId,
-                        sessionId,
-                        command,
-                        label: '(environment probe)',
-                        cwd: '/',
-                        timeoutMs: ENVIRONMENT_PROBE_TIMEOUT_MS,
-                        signal: data.stop?.signal,
+            untilStopped({
+                signal: stopSignal,
+                run: () =>
+                    probeSandboxEnvironment({
+                        workspaceDir: runWorkspaceDir,
+                        exec: (command) =>
+                            executeCommand({
+                                sandboxId: effectiveSandboxId,
+                                sessionId,
+                                command,
+                                label: '(environment probe)',
+                                cwd: '/',
+                                timeoutMs: ENVIRONMENT_PROBE_TIMEOUT_MS,
+                                signal: stopSignal,
+                            }),
                     }),
-            })
+            }).then((probed) => probed?.value ?? null)
         ))
     const repository = toSessionRepoFullName(contextRow)
     if (environment?.isGitRepo && repository) environment.repository = repository
@@ -2414,6 +2476,9 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
         return outcome === 'refunded' ? [] : [freePlanUsedEvent()]
     }
 
+    // the steps of the setup that started: after a stop they end before the run does
+    let setupSteps: Promise<unknown>[] = []
+
     const streamGenerator = (async function* () {
         try {
             console.log(
@@ -2434,6 +2499,7 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
                               sandbox: activeSandbox,
                               plugins: runPlugins,
                               loadFiles: (id) => loadPluginFiles({ userId, id }),
+                              signal: stopSignal,
                           }).catch((error: unknown) => {
                               console.warn(
                                   `[AGENT EXECUTION] plugins skipped for '${sessionId}':`,
@@ -2456,6 +2522,7 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
                               )
                           }),
                 ])
+                if (stopSignal?.aborted) return
                 // the mcp servers of the plugins: a command server runs in the sandbox
                 await connectPluginMcpServers({
                     agent,
@@ -2474,34 +2541,45 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
                     )
                 })
             }
-            const [turnAttachments] = await Promise.all([
-                // the files sent with this message (#634) go into the sandbox, outside the
-                // repository. an image goes as a path, and a model that reads images looks at
-                // it with view_image (U1-A)
-                jobAttachments && jobAttachments.length > 0
-                    ? writeTurnAttachments({
-                          sandbox: activeSandbox,
-                          folder: userMessageSequence ?? 'prompt',
-                          attachments: jobAttachments,
-                      })
-                    : [],
-                // the files before this turn, for /rewind
-                runTiming.step(sessionId, 'checkpoint', () =>
-                    createTurnCheckpoint({ sandbox: activeSandbox, sequence: userMessageSequence })
-                ),
-                runTiming.step(sessionId, 'tools', connectTools),
-            ])
-            const turnPrompt = await buildTurnPrompt({
-                prompt,
-                planFirst: Boolean(planFirst),
-                sandbox: activeSandbox,
-                attachments: turnAttachments,
-                viewImages: Boolean(viewImageTool),
-                skills: pickTurnSkills({
-                    skills: runSkills,
-                    names: pickedSkillNames ?? [],
-                }),
-            })
+            const prepareTurn = async () => {
+                const attachmentsReady =
+                    // the files sent with this message (#634) go into the sandbox, outside the
+                    // repository. an image goes as a path, and a model that reads images looks
+                    // at it with view_image (U1-A)
+                    jobAttachments && jobAttachments.length > 0
+                        ? writeTurnAttachments({
+                              sandbox: activeSandbox,
+                              folder: userMessageSequence ?? 'prompt',
+                              attachments: jobAttachments,
+                          })
+                        : Promise.resolve([])
+                setupSteps = [
+                    attachmentsReady,
+                    // the files before this turn, for /rewind
+                    runTiming.step(sessionId, 'checkpoint', () =>
+                        createTurnCheckpoint({
+                            sandbox: activeSandbox,
+                            sequence: userMessageSequence,
+                        })
+                    ),
+                    runTiming.step(sessionId, 'tools', connectTools),
+                ]
+                await Promise.all(setupSteps)
+                return buildTurnPrompt({
+                    prompt,
+                    planFirst: Boolean(planFirst),
+                    sandbox: activeSandbox,
+                    attachments: await attachmentsReady,
+                    viewImages: Boolean(viewImageTool),
+                    skills: pickTurnSkills({
+                        skills: runSkills,
+                        names: pickedSkillNames ?? [],
+                    }),
+                })
+            }
+            // null: the run was stopped, and stoppableRun below never starts the agent
+            const prepared = await untilStopped({ signal: stopSignal, run: prepareTurn })
+            const turnPrompt = prepared?.value ?? prompt
             // the loop starts at its first read. with a stop watch (#637), a stop ends the
             // run at once, and a stop that came before this point never starts the agent
             // a sandbox that replaced another: the agent learns that the old files are gone
@@ -2604,6 +2682,10 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
             yield { data: JSON.stringify({ type: 'AgentEnd' }) }
         } finally {
             activeAdapters.delete(adapter)
+            // the chat already says stopped. the run mark waits here for the steps in flight, so
+            // the next run (its checkpoint, its plugins) never works next to them in the sandbox
+            // and no mcp connection opens after the close below. each step has a time limit
+            await Promise.allSettled(setupSteps)
             // the step pictures go out behind the agent: the last ones arrive before the end
             await computerTool?.drainSteps()
             if (freeTimer) clearTimeout(freeTimer)

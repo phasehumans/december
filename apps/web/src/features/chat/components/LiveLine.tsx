@@ -49,6 +49,10 @@ interface LiveLineProps {
     statusSetAt?: number
     /** epoch ms the turn started: the time counts from here */
     turnStartedAt: number
+    /** epoch ms the agent started; null while its computer still starts */
+    agentStartedAt?: number | null
+    /** what the computer does before the agent starts, when it is known */
+    startStep?: string
 }
 
 /**
@@ -61,6 +65,8 @@ export const LiveLine: React.FC<LiveLineProps> = ({
     statusMessage,
     statusSetAt,
     turnStartedAt,
+    agentStartedAt,
+    startStep,
 }) => {
     const trackerRef = React.useRef<ActivityTracker | null>(null)
     if (!trackerRef.current) trackerRef.current = new ActivityTracker()
@@ -93,12 +99,13 @@ export const LiveLine: React.FC<LiveLineProps> = ({
 
     const now = Date.now()
     const view = trackerRef.current.view(
-        { blocks, statusMessage, statusSetAt },
+        { blocks, statusMessage, statusSetAt, awaitsAgent: agentStartedAt === null, startStep },
         {
             now,
             turnStartedAt: Math.min(turnStartedAt, now),
             lastActivityAt: lastActivityRef.current,
             firstTokenAt: firstTokenRef.current,
+            agentStartedAt: agentStartedAt ?? undefined,
         }
     )
 

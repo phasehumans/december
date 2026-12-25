@@ -5,6 +5,8 @@
  * database, the sandbox or the network.
  */
 
+import { pausesAfterStop } from '@december/shared'
+
 const STOPPED_RUN_WAIT_MS = 90_000
 const STOPPED_RUN_POLL_MS = 500
 
@@ -37,6 +39,31 @@ export const waitForStoppedRun = async (data: {
         if (Date.now() >= deadline) return owner
         await new Promise((resolve) => setTimeout(resolve, pollMs))
     }
+}
+
+/**
+ * True when the pause of a sandbox may go on, after the wait for the backup of a stopped run.
+ * The pause of the Stop button names its run. Any other pause (the Computer tab, the admin
+ * page) waits only while a stopped run closes: a run that works is not waited for here.
+ * False when another run holds the session by then.
+ */
+export const waitToPause = async (data: {
+    afterStop: boolean
+    stoppedRunId: string | null
+    readMarkOwner: () => Promise<string | null>
+    isRunClosing: () => Promise<boolean>
+    timeoutMs?: number
+    pollMs?: number
+}): Promise<boolean> => {
+    const { afterStop, readMarkOwner, isRunClosing, timeoutMs, pollMs } = data
+    let stoppedRunId = data.stoppedRunId
+    if (!afterStop) {
+        // read before the check: the owner is then the run that closes, never the next one
+        stoppedRunId = await readMarkOwner()
+        if (!(await isRunClosing())) return true
+    }
+    const markOwner = await waitForStoppedRun({ stoppedRunId, readMarkOwner, timeoutMs, pollMs })
+    return pausesAfterStop({ markOwner, stoppedRunId })
 }
 
 /**

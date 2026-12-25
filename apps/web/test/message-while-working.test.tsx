@@ -67,13 +67,14 @@ const renderSession = () => {
     })
     client.setQueryData(['byok'], { providers: [], credentials: [] })
     client.setQueryData(['connections', 'prompt-box'], { skills: [], plugins: [], mcps: [] })
-    return render(
+    render(
         <QueryClientProvider client={client}>
             <MemoryRouter>
                 <Session />
             </MemoryRouter>
         </QueryClientProvider>
     )
+    return client
 }
 
 const box = () => document.querySelector('textarea') as HTMLTextAreaElement
@@ -242,6 +243,44 @@ describe('a new message while December works', () => {
 
         fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
         expect(server.stops).toEqual([{ sessionId: SESSION }])
+    })
+
+    // #677: a slow start is the computer's, not the provider's
+    test('the live line waits for the computer until the agent starts', async () => {
+        const client = renderSession()
+        const live = () => document.querySelector('[data-live-line]')?.textContent ?? ''
+        send('build the page')
+        await waitFor(() => expect(server.prompts).toHaveLength(1))
+
+        // a paused computer wakes: no step comes, the session says that it starts
+        act(() => {
+            client.setQueryData(['session', SESSION], { id: SESSION, sandboxStatus: 'STARTING' })
+        })
+        await waitFor(() => expect(live()).toContain('Starting computer…'))
+
+        const step = (name: string, state: string, label: string) =>
+            server.agent({ type: 'SetupStep', sessionId: SESSION, step: name, state, label })
+        step('computer', 'running', 'Waiting for a free computer')
+        expect(live()).toContain('Waiting for a free computer…')
+        step('computer', 'done', 'Started computer')
+        step('clone', 'running', 'Cloning acme/web on main')
+        expect(live()).toContain('Cloning acme/web on main…')
+
+        // two minutes later the agent starts: the wait for the model counts from here
+        act(() => {
+            useAppStore.setState({
+                messages: useAppStore.getState().messages.map((message) => ({
+                    ...message,
+                    createdAt: new Date(Date.now() - 120_000).toISOString(),
+                })),
+            })
+        })
+        expect(live()).toContain('Cloning acme/web on main…2m')
+        expect(live()).not.toContain('provider')
+        step('clone', 'done', 'Cloned acme/web on main')
+        server.agent({ type: 'TurnStart' })
+        expect(live()).toContain('Thinking…2m')
+        expect(live()).not.toContain('provider')
     })
 
     test('queue: a message sent during a run waits, and goes out when the run ends', async () => {

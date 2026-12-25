@@ -12,6 +12,7 @@ import {
     stoppedRunEnd,
     stoppedRunEvents,
     stoppedToolResult,
+    untilStopped,
     watchRunStop,
 } from '../../src/run-stop'
 
@@ -799,6 +800,42 @@ describe('stop of a running agent (#637)', () => {
             ])
             expect(interrupts.count()).toBe(0)
         })
+    })
+})
+
+describe('untilStopped: a step of the setup (#670)', () => {
+    it('gives the result of the step, with and without a stop watch', async () => {
+        const run = async () => undefined
+        expect(await untilStopped({ run })).toEqual({ value: undefined })
+        expect(await untilStopped({ run, signal: new AbortController().signal })).toEqual({
+            value: undefined,
+        })
+    })
+
+    it('a stop ends the wait, and a late error of the step reaches nobody', async () => {
+        const stop = new AbortController()
+        let fail = (_error: Error) => {}
+        const waiting = untilStopped({
+            run: () => new Promise((_resolve, reject) => (fail = reject)),
+            signal: stop.signal,
+        })
+        stop.abort()
+        expect(await waiting).toBeNull()
+        fail(new Error('the sandbox is gone'))
+        await new Promise((resolve) => setTimeout(resolve, 5))
+    })
+
+    it('does not start a step of a stopped run, and passes on an error before the stop', async () => {
+        const stop = new AbortController()
+        await expect(
+            untilStopped({ run: async () => Promise.reject(new Error('no')), signal: stop.signal })
+        ).rejects.toThrow('no')
+        stop.abort()
+        let started = false
+        expect(
+            await untilStopped({ run: async () => (started = true), signal: stop.signal })
+        ).toBeNull()
+        expect(started).toBe(false)
     })
 })
 

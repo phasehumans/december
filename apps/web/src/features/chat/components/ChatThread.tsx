@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import { ArrowDown } from 'lucide-react'
 import React from 'react'
 
@@ -26,9 +27,12 @@ import {
     planProgress,
 } from '@/features/chat/lib/agentPlan'
 import { useChatDraft } from '@/features/chat/lib/chatDraft'
+import { runningSetupLabel } from '@/features/chat/lib/setupSteps'
 import { groupChatRows, pullRequestAnchorKey } from '@/features/chat/lib/turnItems'
 import { generationAPI } from '@/features/generation/api/generation'
+import { machineStatusOf } from '@/features/preview/lib/machineStatus'
 import { lastPlanFinisherId } from '@/features/preview/lib/pullRequestState'
+import { sessionAPI } from '@/features/sessions/api/session'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
 import { cn } from '@/shared/lib/utils'
 
@@ -312,6 +316,18 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
         lastPromptAt ??
         runStartRef.current
 
+    // what the computer does before the agent starts: its step, or a paused one that wakes.
+    // the workspace reads the session (useSessionMachine); the chat only looks at it here
+    const { data: isComputerStarting = false } = useQuery({
+        queryKey: ['session', projectId],
+        queryFn: () => (projectId ? sessionAPI.getSession(projectId) : null),
+        enabled: false,
+        select: (session) => machineStatusOf(session) === 'starting',
+    })
+    const startStep =
+        runningSetupLabel(liveMessage?.setupSteps) ??
+        (isComputerStarting ? 'Starting computer' : undefined)
+
     // PR2-C: the session's pull request as a card after the turn it opened in; while that
     // turn still runs, or when no turn fits, at the end of the chat
     const chatPullRequest = useChatPullRequest(projectId)
@@ -424,6 +440,8 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
                     statusMessage={streamsHere ? liveMessage?.statusMessage : undefined}
                     statusSetAt={streamsHere ? liveMessage?.statusSetAt : undefined}
                     turnStartedAt={turnStartedAt}
+                    agentStartedAt={streamsHere ? liveMessage?.agentStartedAt : undefined}
+                    startStep={startStep}
                 />
             )}
             {!showSkeleton && !pullRequestAfterRow && pullRequestCard}

@@ -38,6 +38,10 @@ export const upsertSetupStep = (steps: SetupStep[], next: SetupStep): SetupStep[
     return [...rest, next].sort((a, b) => STEP_ORDER.indexOf(a.step) - STEP_ORDER.indexOf(b.step))
 }
 
+/** the label of the step that runs now, or undefined when none does */
+export const runningSetupLabel = (steps: SetupStep[] | undefined): string | undefined =>
+    steps?.find((item) => item.state === 'running')?.label
+
 /** "4 s": the time of a step, at least 1 s */
 export const formatStepMs = (ms: number): string => `${Math.max(1, Math.round(ms / 1000))} s`
 

@@ -214,6 +214,23 @@ describe('installPluginsInSandbox', () => {
         expect(ready).toEqual(['release'])
     })
 
+    it('finishes the plugin in flight when the run is stopped, and writes no other (#670)', async () => {
+        const { sandbox, files } = fakeSandbox()
+        const stop = new AbortController()
+        const ready = await installPluginsInSandbox({
+            sandbox,
+            plugins: [plugin, { ...plugin, id: 'p2', name: 'second' }],
+            loadFiles: async () => {
+                stop.abort()
+                return blob
+            },
+            signal: stop.signal,
+        })
+        // the marker is written last: the plugin that is there is whole
+        expect(ready).toEqual(['release'])
+        expect([...files.keys()].some((path) => path.includes('/second/'))).toBe(false)
+    })
+
     it('never writes a plugin with an unsafe name, and does nothing without a sandbox', async () => {
         const { sandbox, files } = fakeSandbox()
         await installPluginsInSandbox({
