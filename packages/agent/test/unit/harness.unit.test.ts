@@ -311,7 +311,9 @@ description: |
         })
         const prompt = given.getAgent().systemPrompt
         expect(prompt).toContain('Platform: Ubuntu 24.04 (linux)')
-        expect(prompt).toContain('Search: rg is not installed. Use grep -rn.')
+        expect(prompt).toContain(
+            'Search: rg is not installed. Use grep -rnE. Write [0-9], not \\d.'
+        )
     })
 
     test('climbs ancestor directories to root collecting rules with root-most rules ordered first', () => {
