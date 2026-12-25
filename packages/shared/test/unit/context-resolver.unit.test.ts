@@ -98,11 +98,127 @@ describe('resolveContextMentions', () => {
         expect(result.expandedPrompt).toContain('</git_context>')
     })
 
-    it('resolves @problems and @diagnostics into problems context block', async () => {
-        const result = await resolveContextMentions('check @problems and fix them', tmpDir)
-        expect(result.hasMentions).toBe(true)
-        expect(result.expandedPrompt).toContain('<problems_context>')
-        expect(result.expandedPrompt).toContain('[Active Diagnostics]:')
-        expect(result.expandedPrompt).toContain('</problems_context>')
+    describe('binary files (#706)', () => {
+        const png = Buffer.concat([
+            Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]),
+            Buffer.from('IHDR'),
+            Buffer.alloc(250_000, 0xe7),
+        ])
+
+        it('names a picture in one line and never puts its bytes in the prompt', async () => {
+            await fs.writeFile(path.join(tmpDir, 'readme.png'), png)
+            const result = await resolveContextMentions('what is in @readme.png ?', tmpDir)
+            expect(result.expandedPrompt).toBe(
+                `what is in @readme.png ?\n\n<context_file path="readme.png">\nBinary file (${png.length} bytes), content not shown.\n</context_file>`
+            )
+        })
+
+        it('does the same for a line range, for bytes with no NUL, and for a NUL far into the file', async () => {
+            await fs.writeFile(path.join(tmpDir, 'a.png'), png)
+            await fs.writeFile(path.join(tmpDir, 'b.bin'), Buffer.alloc(500, 0xe7))
+            await fs.writeFile(
+                path.join(tmpDir, 'c.pdf'),
+                Buffer.concat([Buffer.from('%PDF-1.7 text\n'.repeat(9000)), Buffer.from([0, 1, 2])])
+            )
+            const result = await resolveContextMentions('@a.png:1-3 @b.bin @c.pdf', tmpDir)
+            expect(result.contextBlocks).toHaveLength(3)
+            for (const block of result.contextBlocks) expect(block).toContain('Binary file (')
+            expect(result.expandedPrompt.length).toBeLessThan(500)
+        })
+
+        it('keeps text that is not ascii, has color codes, is empty or has one bad byte', async () => {
+            await fs.writeFile(path.join(tmpDir, 'hi.md'), 'नमस्ते 🐎 \x1b[31mred\x1b[0m')
+            await fs.writeFile(path.join(tmpDir, 'empty.txt'), '')
+            await fs.writeFile(
+                path.join(tmpDir, 'latin1.txt'),
+                Buffer.from('a caf\xe9 in latin-1 text', 'latin1')
+            )
+            const result = await resolveContextMentions('@hi.md @empty.txt @latin1.txt', tmpDir)
+            expect(result.expandedPrompt).toContain('नमस्ते 🐎')
+            expect(result.expandedPrompt).toContain(
+                '<context_file path="empty.txt">\n\n</context_file>'
+            )
+            expect(result.expandedPrompt).toContain('in latin-1 text')
+            expect(result.expandedPrompt).not.toContain('Binary file')
+        })
+    })
+
+    describe('the size of a mention (#706)', () => {
+        const LIMIT = 50 * 1024
+
+        it('cuts one long line by bytes and never splits a character', async () => {
+            // 4 bytes and 2 utf-16 units each: a cut at any other place breaks the text
+            await fs.writeFile(path.join(tmpDir, 'long.txt'), `a${'🐎'.repeat(40_000)}`)
+            const { contextBlocks } = await resolveContextMentions('@long.txt', tmpDir)
+            const block = contextBlocks[0]!
+            expect(Buffer.byteLength(block)).toBeLessThan(LIMIT + 200)
+            expect(block).not.toContain('\ufffd')
+            expect(block.isWellFormed()).toBe(true)
+            expect(block).toMatch(/🐎\n\n<\.\.\. \d+ bytes omitted \.\.\.>/)
+        })
+
+        it('cuts a file of few but long lines at a line end, and a line range too', async () => {
+            const lines = Array.from({ length: 500 }, (_, i) => `row${i} ${'x'.repeat(400)}`)
+            await fs.writeFile(path.join(tmpDir, 'data.csv'), lines.join('\n'))
+            const result = await resolveContextMentions('@data.csv @data.csv:1-500', tmpDir)
+            expect(result.contextBlocks).toHaveLength(2)
+            for (const block of result.contextBlocks) {
+                expect(Buffer.byteLength(block)).toBeLessThan(LIMIT + 200)
+                expect(block).toMatch(/x{400}\n\n<\.\.\. \d+ bytes omitted \.\.\.>/)
+            }
+        })
+
+        it('still cuts by lines when the lines are short', async () => {
+            await fs.writeFile(path.join(tmpDir, 'short.txt'), 'x\n'.repeat(1499) + 'end')
+            const { expandedPrompt } = await resolveContextMentions('@short.txt', tmpDir)
+            expect(expandedPrompt).toContain('<... 500 lines omitted ...>')
+        })
+
+        it('cuts a large git diff, and does not call it "no diffs"', async () => {
+            const { execSync } = await import('node:child_process')
+            const file = path.join(tmpDir, 'big.txt')
+            await fs.writeFile(file, 'old\n')
+            execSync(
+                'git init && git add . && git -c user.name=t -c user.email=t@t.t commit --no-verify -m init',
+                { cwd: tmpDir, stdio: 'ignore' }
+            )
+            await fs.writeFile(file, 'a new line of text\n'.repeat(80_000))
+            const { expandedPrompt } = await resolveContextMentions('review @diff', tmpDir)
+            expect(expandedPrompt).toContain('+a new line of text')
+            expect(expandedPrompt).toContain('bytes omitted')
+            expect(Buffer.byteLength(expandedPrompt)).toBeLessThan(LIMIT + 300)
+        })
+    })
+
+    describe('@problems (#706)', () => {
+        const NO_CHECK = 'No check ran, so it is not known if there are errors.'
+
+        it('says that no check ran when the host has none, and never that there are no errors', async () => {
+            const result = await resolveContextMentions('check @problems and fix them', tmpDir)
+            expect(result.hasMentions).toBe(true)
+            expect(result.expandedPrompt).toContain(
+                `<problems_context>\n[Active Diagnostics]: ${NO_CHECK}`
+            )
+            expect(result.expandedPrompt).toContain('</problems_context>')
+            expect(result.expandedPrompt).not.toMatch(/no .*errors? (detected|found)/i)
+        })
+
+        it('gives the result of the check of the host, in the byte limit', async () => {
+            const result = await resolveContextMentions('fix @diagnostics', tmpDir, {
+                checkProblems: async () => `a.ts:1:1 error TS2322\n${'e'.repeat(200_000)}`,
+            })
+            expect(result.expandedPrompt).toContain('a.ts:1:1 error TS2322')
+            expect(Buffer.byteLength(result.expandedPrompt)).toBeLessThan(51 * 1024 + 200)
+        })
+
+        it('a check that fails or says nothing is no check', async () => {
+            for (const checkProblems of [
+                async () => '',
+                async () => Promise.reject(new Error('server died')),
+            ]) {
+                const result = await resolveContextMentions('@problems', tmpDir, { checkProblems })
+                expect(result.expandedPrompt).toContain(NO_CHECK)
+            }
+        })
     })
 })
