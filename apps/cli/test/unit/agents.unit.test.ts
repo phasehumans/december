@@ -255,6 +255,9 @@ describe('cloud sessions', () => {
             repo: 'december',
         })
         expect(cloudRow({ item: { ...item, prState: 'weird' } }, undefined).prState).toBeUndefined()
+        // the credits used, for the preview header; an older server sends none
+        expect(cloudRow({ item: { ...item, costInCents: 82 } }, undefined).costCents).toBe(82)
+        expect(fresh.costCents).toBeUndefined()
         expect(cloudRow({ item }, Date.parse('2026-12-20T11:30:00Z')).state).toBe('idle')
         expect(cloudRow({ item: { ...item, vmStatus: 'RUNNING' } }, undefined).state).toBe(
             'working'

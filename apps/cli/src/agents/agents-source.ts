@@ -117,6 +117,7 @@ export function cloudRow(state: CloudSessionState, seenAt: number | undefined): 
         state: rowState,
         live: isWorkingVmStatus(item.vmStatus),
         activity: state.activity,
+        costCents: item.costInCents ?? undefined,
         waiting:
             rowState === 'waiting'
                 ? (state.waiting ?? {
