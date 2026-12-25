@@ -7,6 +7,7 @@ import {
 } from '@december/shared'
 
 import { envInt } from './env-number'
+import { isRunClosing, noRunClosingWhere, RUN_CLOSING_SELECT } from './run-closing'
 import { isE2bFull, SandboxBusyError } from './sandbox-busy'
 
 export { isE2bFull, SandboxBusyError }
@@ -50,6 +51,8 @@ const IDLE_OTHERS_WHERE = (now: number, excludeIds: string[]) => ({
     sandboxStatus: 'RUNNING' as const,
     vmStatus: { notIn: AGENT_WORKING },
     vmLastActivityAt: { lt: new Date(now - ACTIVE_WINDOW_MS) },
+    // a stopped run that still pushes its work (#670)
+    ...noRunClosingWhere(now),
 })
 
 /**
@@ -147,14 +150,24 @@ export const reserveSandboxSlot = async (
                     },
                 ],
             },
-            select: { id: true, vmId: true, vmStatus: true, sandboxStatus: true },
+            select: {
+                id: true,
+                vmId: true,
+                vmStatus: true,
+                sandboxStatus: true,
+                ...RUN_CLOSING_SELECT,
+            },
             orderBy: [{ vmLastActivityAt: { sort: 'asc', nulls: 'first' } }, { updatedAt: 'asc' }],
         })
 
         const overBy = live.length - maxRunning + 1
-        // a sandbox that is still starting, or whose agent works, is not paused
+        // a sandbox that is still starting, or whose agent works, is not paused. nor is one
+        // whose stopped run still pushes its work (#670)
         const idle = live.filter(
-            (s) => s.sandboxStatus === 'RUNNING' && !AGENT_WORKING.includes(s.vmStatus as 'RUNNING')
+            (s) =>
+                s.sandboxStatus === 'RUNNING' &&
+                !AGENT_WORKING.includes(s.vmStatus as 'RUNNING') &&
+                !isRunClosing(s)
         )
         const victims = overBy > 0 ? idle.slice(0, overBy) : []
 
@@ -189,7 +202,13 @@ export const reserveSandboxSlot = async (
                         sessionId,
                         ...victims.map((victim) => victim.id),
                     ]),
-                    select: { id: true, vmId: true, vmStatus: true, sandboxStatus: true },
+                    select: {
+                        id: true,
+                        vmId: true,
+                        vmStatus: true,
+                        sandboxStatus: true,
+                        ...RUN_CLOSING_SELECT,
+                    },
                     orderBy: [{ vmLastActivityAt: 'asc' }],
                     take: need,
                 })
@@ -353,6 +372,7 @@ export class IdleSandboxSweeper {
                     vmStatus: true,
                     vmLastActivityAt: true,
                     updatedAt: true,
+                    ...RUN_CLOSING_SELECT,
                     user: { select: { idleStopMinutes: true } },
                 },
                 // the longest idle first, so the pauses come before the extends
@@ -361,7 +381,8 @@ export class IdleSandboxSweeper {
             })
 
             for (const session of sessions) {
-                const agentWorking = AGENT_WORKING.includes(session.vmStatus as 'RUNNING')
+                const agentWorking =
+                    AGENT_WORKING.includes(session.vmStatus as 'RUNNING') || isRunClosing(session)
                 const idleStopMinutes = session.user.idleStopMinutes
                 const lastActivityAt = session.vmLastActivityAt ?? session.updatedAt
                 const action = decideIdleSandbox({

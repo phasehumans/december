@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 
-import { backUpBeforeStop, waitForStoppedRun } from '../../src/work-backup'
+import { backUpBeforeStop, waitForStoppedRun, waitToPause } from '../../src/work-backup'
 
 describe('waitForStoppedRun', () => {
     it('waits while the stopped run still holds the session, then gives the new owner', async () => {
@@ -41,6 +41,46 @@ describe('waitForStoppedRun', () => {
 
         expect(owner).toBe('run-1')
         expect(Date.now() - started).toBeLessThan(2000)
+    })
+})
+
+describe('waitToPause', () => {
+    /** the owners of the run mark, one for each read; the last one stays */
+    const owners = (...list: Array<string | null>) => {
+        let reads = 0
+        return async () => list[Math.min(reads++, list.length - 1)] ?? null
+    }
+    const pause = (data: Partial<Parameters<typeof waitToPause>[0]>) =>
+        waitToPause({
+            afterStop: false,
+            stoppedRunId: null,
+            readMarkOwner: owners(null),
+            isRunClosing: async () => false,
+            pollMs: 1,
+            ...data,
+        })
+
+    it('the pause of the Stop button waits for its run, and leaves a new run alone', async () => {
+        const stop = { afterStop: true, stoppedRunId: 'run-1' }
+        expect(await pause({ ...stop, readMarkOwner: owners('run-1', null) })).toBe(true)
+        expect(await pause({ ...stop, readMarkOwner: owners('run-1', 'run-2') })).toBe(false)
+    })
+
+    it('another pause waits only while a stopped run pushes its work (#670)', async () => {
+        let reads = 0
+        const works = async () => {
+            reads += 1
+            return 'run-1'
+        }
+        // an admin pauses a computer whose agent works: at once, as before
+        expect(await pause({ readMarkOwner: works })).toBe(true)
+        expect(reads).toBe(1)
+
+        const closing = { isRunClosing: async () => true }
+        expect(await pause({ ...closing, readMarkOwner: owners('run-1', 'run-1', null) })).toBe(
+            true
+        )
+        expect(await pause({ ...closing, readMarkOwner: owners('run-1', 'run-2') })).toBe(false)
     })
 })
 

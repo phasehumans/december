@@ -151,8 +151,10 @@ export const installPluginsInSandbox = async (data: {
     sandbox: any
     plugins: Array<Pick<PluginRow, 'id' | 'name' | 'commitSha' | 'updatedAt'>>
     loadFiles: (id: string) => Promise<Uint8Array | null>
+    /** the stop of the run: the plugin in flight is finished, the next ones are not written */
+    signal?: AbortSignal
 }): Promise<string[]> => {
-    const { sandbox, plugins, loadFiles } = data
+    const { sandbox, plugins, loadFiles, signal } = data
     if (
         typeof sandbox?.files?.write !== 'function' ||
         typeof sandbox?.commands?.run !== 'function'
@@ -176,6 +178,7 @@ export const installPluginsInSandbox = async (data: {
 
     const ready: string[] = []
     for (const plugin of safe) {
+        if (signal?.aborted) break
         const root = pluginRoot(plugin.name)
         const marker = markerOf(plugin)
         try {
