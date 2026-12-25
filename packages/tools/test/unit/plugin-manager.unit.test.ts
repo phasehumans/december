@@ -396,8 +396,10 @@ describe('PluginManager (Unit)', () => {
         const plugin = await manager.installPlugin('sentry')
         expect(plugin.components.skills.map((s) => s.name)).toEqual(['fix-sentry-issue'])
         expect(plugin.components.mcpServers).toEqual([])
-        const script = path.join(plugin.dirPath, 'skills/fix-sentry-issue/scripts/sentry.mjs')
-        expect((await fs.stat(script)).mode & 0o111).toBeGreaterThan(0)
+        const script = path.join(plugin.dirPath, 'skills/fix-sentry-issue/scripts/sentry.mts')
+        const { mode } = await fs.stat(script)
+        // windows has no mark for a file that can run
+        if (process.platform !== 'win32') expect(mode & 0o111).toBeGreaterThan(0)
 
         const files = await manager.installPlugin('frontend')
         const pdf = await fs.readFile(

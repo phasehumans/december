@@ -89,7 +89,7 @@ const catalogSkills = (plugin: string): CatalogSkill[] =>
 /** a plugin folder as an entry of the marketplace */
 const catalogEntry = (name: string): Omit<BuiltInMarketplaceEntry, 'env'> => {
     const dir = path.join(pluginsDir, name)
-    const manifest = readJson(path.join(dir, '.claude-plugin', 'plugin.json'))
+    const manifest = readJson(path.join(dir, '.december-plugin', 'plugin.json'))
     const december = readJson(path.join(dir, 'december.json'))
     const mcpFile = path.join(dir, '.mcp.json')
     const servers = fs.existsSync(mcpFile) ? readJson(mcpFile).mcpServers : {}

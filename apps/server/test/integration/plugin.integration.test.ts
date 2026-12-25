@@ -1,6 +1,7 @@
 import { gunzipSync } from 'node:zlib'
 
 import { prisma } from '@december/database'
+import { BUILT_IN_MARKETPLACE } from '@december/shared'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import request from 'supertest'
 
@@ -257,12 +258,13 @@ describe('Connections: plugins', () => {
                 mcpServers: [
                     {
                         name: 'github',
-                        transport: 'stdio',
-                        target: 'npx -y @modelcontextprotocol/server-github',
+                        transport: 'http',
+                        target: 'https://api.githubcopilot.com/mcp/',
                     },
                 ],
                 env: ['GITHUB_PERSONAL_ACCESS_TOKEN'],
-                fileCount: 2,
+                skills: [{ name: 'triage-issues' }],
+                fileCount: 3,
             })
             const full = await as(ownerToken).post('/', { source: 'context7@december-official' })
             expect(full.status).toBe(201)
@@ -476,11 +478,15 @@ describe('Connections: plugins', () => {
                     .updateAvailable
             ).toBe(true)
 
+            const catalogVersion = BUILT_IN_MARKETPLACE.plugins.find(
+                (p) => p.name === 'github'
+            )?.version
+            expect(catalogVersion).toBeTruthy()
             const res = await as(ownerToken).post('/github/update')
             expect(res.status).toBe(200)
             expect(res.body.data).toMatchObject({
                 changed: true,
-                plugin: { version: '1.0.0', updateAvailable: false },
+                plugin: { version: catalogVersion, updateAvailable: false },
             })
         })
 

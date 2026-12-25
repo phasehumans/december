@@ -275,7 +275,7 @@ export const CATALOG_PLUGINS: Omit<BuiltInMarketplaceEntry, 'env'>[] = [
         "description": "Channels, messages and threads",
         "category": "Work & chat",
         "author": "Model Context Protocol",
-        "version": "1.1.0",
+        "version": "1.2.0",
         "docs": "https://www.npmjs.com/package/@modelcontextprotocol/server-slack",
         "keyUrl": "https://api.slack.com/apps",
         "secrets": [
@@ -303,14 +303,7 @@ export const CATALOG_PLUGINS: Omit<BuiltInMarketplaceEntry, 'env'>[] = [
                     "@modelcontextprotocol/server-slack"
                 ]
             }
-        },
-        "skills": [
-            {
-                "name": "slack-gif-creator",
-                "description": "Knowledge and utilities for creating animated GIFs optimized for Slack. Provides constraints, validation tools, and animation concepts. Use when users request animated GIFs for Slack like \"make me a GIF of X doing Y for Slack.\"",
-                "from": "anthropics/skills"
-            }
-        ]
+        }
     },
     {
         "name": "linear",
@@ -2637,21 +2630,16 @@ export const CATALOG_PLUGINS: Omit<BuiltInMarketplaceEntry, 'env'>[] = [
     {
         "name": "builders",
         "title": "Builders",
-        "description": "Make skills and MCP servers",
+        "description": "Make skills and improve them",
         "category": "Skills",
         "author": "December",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "docs": "https://trydecember.com/docs/skills/",
         "mcpServers": {},
         "skills": [
             {
                 "name": "create-skill",
                 "description": "Writes a new skill, or improves one that does not work well. Use when the user wants to create, edit, test or fix a skill or a SKILL.md, or wants an agent to always do a task in a certain way."
-            },
-            {
-                "name": "mcp-builder",
-                "description": "Guide for creating high-quality MCP (Model Context Protocol) servers that enable LLMs to interact with external services through well-designed tools. Use when building MCP servers to integrate external APIs or services, whether in Python (FastMCP) or Node/TypeScript (MCP SDK).",
-                "from": "anthropics/skills"
             },
             {
                 "name": "retro",
@@ -2723,7 +2711,7 @@ export const CATALOG_PLUGINS: Omit<BuiltInMarketplaceEntry, 'env'>[] = [
         "description": "Design, browser tests, accessibility",
         "category": "Skills",
         "author": "December",
-        "version": "1.0.0",
+        "version": "1.0.1",
         "docs": "https://trydecember.com/docs/skills/",
         "mcpServers": {},
         "skills": [
@@ -3078,7 +3066,7 @@ export const CATALOG_PLUGINS: Omit<BuiltInMarketplaceEntry, 'env'>[] = [
         "description": "Issues, stack traces and fixes",
         "category": "Monitoring",
         "author": "December",
-        "version": "1.0.0",
+        "version": "1.0.1",
         "docs": "https://docs.sentry.io/api/",
         "keyUrl": "https://sentry.io/settings/account/api/auth-tokens/",
         "secrets": [
@@ -3169,6 +3157,52 @@ export const CATALOG_PLUGINS: Omit<BuiltInMarketplaceEntry, 'env'>[] = [
             "sha": "719bc4d770751e89b8937629f83a2f87bcdef070",
             "skills": [
                 "skills/xlsx"
+            ]
+        }
+    },
+    {
+        "name": "mcp-builder",
+        "title": "MCP builder",
+        "description": "Plan, write and test an MCP server",
+        "category": "Skills",
+        "author": "Anthropic",
+        "version": "1.0.0",
+        "docs": "https://github.com/anthropics/skills",
+        "mcpServers": {},
+        "skills": [
+            {
+                "name": "mcp-builder",
+                "description": "Guide for creating high-quality MCP (Model Context Protocol) servers that enable LLMs to interact with external services through well-designed tools. Use when building MCP servers to integrate external APIs or services, whether in Python (FastMCP) or Node/TypeScript (MCP SDK)."
+            }
+        ],
+        "remote": {
+            "repo": "anthropics/skills",
+            "sha": "719bc4d770751e89b8937629f83a2f87bcdef070",
+            "skills": [
+                "skills/mcp-builder"
+            ]
+        }
+    },
+    {
+        "name": "slack-gif-creator",
+        "title": "Slack GIF creator",
+        "description": "Make animated GIFs for Slack",
+        "category": "Work & chat",
+        "author": "Anthropic",
+        "version": "1.0.0",
+        "docs": "https://github.com/anthropics/skills",
+        "mcpServers": {},
+        "skills": [
+            {
+                "name": "slack-gif-creator",
+                "description": "Knowledge and utilities for creating animated GIFs optimized for Slack. Provides constraints, validation tools, and animation concepts. Use when users request animated GIFs for Slack like \"make me a GIF of X doing Y for Slack.\""
+            }
+        ],
+        "remote": {
+            "repo": "anthropics/skills",
+            "sha": "719bc4d770751e89b8937629f83a2f87bcdef070",
+            "skills": [
+                "skills/slack-gif-creator"
             ]
         }
     }

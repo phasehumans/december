@@ -11,7 +11,22 @@ A skill is a folder with a `SKILL.md` file. The file tells December how to do on
 
 Each skill becomes a slash command. For example, a skill named `db-migrate` becomes `/db-migrate`. You can also type `/skill:db-migrate`.
 
-When you run a skill, December gives the task to a subagent. A subagent is a separate agent with its own context. This keeps your main conversation short.
+December reads the name and the description of each skill. When a task matches a description, December opens the skill and follows its steps in your conversation.
+
+## Built-in skills
+
+December comes with these skills:
+
+- `/plan`: Make a plan before December edits files.
+- `/debug`: Find the cause of a bug, then fix it.
+- `/tdd`: Write a test that fails, then make it pass.
+- `/code-review`: Look for bugs in your changes.
+- `/verify`: Run the change and check that it works.
+- `/pr-ready`: Prepare your changes for a pull request.
+
+If you make a skill with the same name, December uses your skill. In the CLI, `/plan` is a command of its own. To run a skill with that name, type `/skill:plan`.
+
+Our skills are in the [phasehumans/skills](https://github.com/phasehumans/skills) repository. The repository also has the plugins of the marketplace. To add one, read [Plugins](/docs/plugins/).
 
 ## Run a skill
 
@@ -74,6 +89,8 @@ December does not show a skill that is off to the agent. Press Space again to tu
 
 In December Cloud, your skills are in **Settings > Connections > Skills**. They work in every session of your account.
 
+A session also has the built-in skills, the skills of your plugins, and the skills in its repository. You do not need to import the skills of a repository to use them in that repository.
+
 To add a skill:
 
 1. Open **Settings > Connections > Skills** and select **New skill**.
@@ -129,3 +146,9 @@ When you change the database schema:
 - `description` (required): What the skill does. December shows it in `/plugin` and `december plugin info`.
 - `argument-hint`: The arguments that the skill expects, for example `[migration-name]`.
 - `allowed-tools`: A list of the tools that the skill can use, for example `[bash, read_file]`. December ignores a value that is not a list.
+- `disable-model-invocation`: Set it to `true` if only you can start the skill. December does not start it alone.
+- `context`: Set it to `fork` to run the skill in a subagent. A subagent is a separate agent with its own context.
+
+### Use the text after the slash command
+
+Write `$ARGUMENTS` in the file where the text after the skill name goes. For example, `/db-migrate add-status` puts `add-status` in that place. `$1` is the first word, and `$2` is the second word.
