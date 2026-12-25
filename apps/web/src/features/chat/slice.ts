@@ -28,6 +28,8 @@ export interface ChatSlice {
     /** a step of the run's start (S3): a later event of the same step replaces it */
     setAssistantSetupStep: (messageId: string, step: SetupStep) => void
     markAgentStarted: (messageId: string) => void
+    /** the model thinks with nothing to show: the live line must not call it silent */
+    markModelAlive: (messageId: string) => void
     appendThinkingChunk: (messageId: string, chunk: string) => void
     appendStreamChunk: (messageId: string, chunk: string) => void
     addToolCallBlock: (
@@ -173,6 +175,12 @@ export const createChatSlice: StateCreator<ChatSlice> = (set, get) => ({
         get().updateAssistantMessage(messageId, (message) =>
             message.agentStartedAt === null ? { ...message, agentStartedAt: Date.now() } : message
         )
+    },
+    markModelAlive: (messageId) => {
+        get().updateAssistantMessage(messageId, (message) => ({
+            ...message,
+            modelAliveAt: Date.now(),
+        }))
     },
     appendThinkingChunk: (messageId, chunk) => {
         get().updateAssistantMessage(messageId, (message) => {

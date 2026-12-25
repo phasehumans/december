@@ -51,7 +51,7 @@ export const SHORTCUTS: ShortcutItem[] = [
         actions: ['killToStart', 'killToEnd'],
     },
     { key: 'ctrl+y', desc: 'Quick copy last assistant response', actions: ['copyLastResponse'] },
-    { key: 'shift + drag', desc: 'Select text with the mouse (iTerm2: option + drag)' },
+    { key: 'drag / shift + drag', desc: 'Select and copy text / terminal selection' },
     {
         key: 'ctrl+p / ctrl+n',
         desc: 'Previous / next prompt history',
@@ -60,6 +60,11 @@ export const SHORTCUTS: ShortcutItem[] = [
     { key: 'ctrl+r', desc: 'Search old prompts', actions: ['searchPrompts'] },
     { key: 'ctrl+s', desc: 'Put the prompt aside / bring it back', actions: ['stashPrompt'] },
     { key: 'ctrl+g', desc: 'Write the prompt in your editor', actions: ['editPrompt'] },
+    {
+        key: 'ctrl+v / alt+v',
+        desc: 'Paste a picture from the clipboard',
+        actions: ['pastePicture'],
+    },
     { key: 'ctrl+f', desc: 'Show every step in full', actions: ['openSteps'] },
     { key: '↑ / ↓', desc: 'Scroll chat up / down (when prompt empty)' },
     { key: 'k / j', desc: 'Navigate up / down in menus and overlays' },

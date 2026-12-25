@@ -214,6 +214,8 @@ export interface DecemberConfig {
     notify?: 'off' | 'bell' | 'desktop'
     /** A6-A: grey next-prompt suggestions in the prompt box; unset means on */
     promptSuggestions?: boolean
+    /** #706: at this cost in dollars a session asks before the next model call; unset means off */
+    sessionCostLimit?: number
     /** H2-A: how much of the model's thoughts the chat shows; unset means short */
     showThinking?: 'short' | 'full' | 'off'
     mcpServers?: Record<string, any>

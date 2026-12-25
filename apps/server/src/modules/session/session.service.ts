@@ -90,6 +90,10 @@ import {
     toHeldRunParts,
     toWalletTurnModel,
     toPullRequestState,
+    toPullRequestChecks,
+    toChecksDetail,
+    applyCheckEvent,
+    applyHeadCommit,
     toSessionFacets,
     webLinkOrNull,
     PULL_REQUEST_REFRESH_TIMING,
@@ -237,6 +241,8 @@ import type {
     GetPullRequests,
     RefreshStalePullRequests,
     ApplyPullRequestEvent,
+    ApplyPullRequestChecks,
+    AnnounceChecksChange,
     NotifyPullRequestEnded,
     PauseAtLimit,
     AnswerLimitQuestion,
@@ -340,6 +346,8 @@ const getUserSessions = async (data: GetUserSessions) => {
                 // only what the worker saved when it opened the pull request; unknown stays null
                 prNumber,
                 prState: prNumber ? toPullRequestState(session.prState) : null,
+                // the checks on its newest commit: pending, passing, failing, or null (#672)
+                prChecks: toPullRequestChecks(session),
                 prTitle: prNumber ? (session.prTitle ?? null) : null,
                 prUrl: prNumber ? (session.prUrl ?? null) : null,
                 prBranch: prNumber ? (session.prBranch ?? null) : null,
@@ -1003,6 +1011,9 @@ const getSession = async (data: GetSession) => {
         // pushedBranch: the task branch a run pushed (the Changes tab line links it)
         session: {
             ...session,
+            // the checks of the pull request it has now (#672), without what they are made from
+            prChecks: toPullRequestChecks(session),
+            prChecksDetail: undefined,
             config,
             pushedBranch: readPushedBranch(saved?.config),
             // a free-plan session (R1-A): the web keeps its plan strip after the run
@@ -1162,6 +1173,12 @@ const runningPullRequestRefreshes = new Map<string, Promise<void>>()
 
 const toDateOrNull = (value: string | null | undefined): Date | null =>
     value ? new Date(value) : null
+
+/** the time of a host event in epoch ms; now when the event has none */
+const toEventTime = (value: string | null | undefined): number => {
+    const time = value ? Date.parse(value) : NaN
+    return Number.isFinite(time) ? time : Date.now()
+}
 
 /**
  * N2: a pull request a December session opened was merged or closed. One inbox item per
@@ -1363,6 +1380,14 @@ const getPullRequests = async (data: GetPullRequests) => {
     }
 }
 
+/** the checks state of these sessions changed: their lists read again, open ones at once */
+const announceChecksChange = async (data: AnnounceChecksChange) => {
+    const { sessions } = data
+    const userIds = [...new Set(sessions.map((session) => session.userId))]
+    await Promise.all(userIds.map((userId) => invalidateUserRecentSessions(userId)))
+    await Promise.all(sessions.map((session) => announceSessionStatus({ sessionId: session.id })))
+}
+
 /**
  * A pull request changed on the host (the GitHub App webhook): every session that opened
  * it gets the new state, and the lists of their users are cleared.
@@ -1382,6 +1407,7 @@ const applyPullRequestEvent = async (data: ApplyPullRequestEvent) => {
         mergedAt,
         closedAt,
         updatedAt,
+        headSha,
     } = data
 
     // escaped: else "my_repo" also matches the pull request of "myXrepo"
@@ -1459,6 +1485,20 @@ const applyPullRequestEvent = async (data: ApplyPullRequestEvent) => {
     const userIds = [...new Set(sessions.map((session) => session.userId))]
     await Promise.all(userIds.map((userId) => invalidateUserRecentSessions(userId)))
 
+    // a new head commit: the checks of the commit before say nothing about it (#672)
+    if (headSha && sessions.length > 0) {
+        const head = { number, sha: headSha, at: toEventTime(updatedAt) }
+        const cleared = await sessionRepository.updatePullRequestChecks(
+            { id: { in: sessions.map((session) => session.id) }, prNumber: number },
+            (row) =>
+                // a new pull request of the session since the read: not this one
+                row.prNumber === number
+                    ? applyHeadCommit(toChecksDetail(row.prChecksDetail, number), head)
+                    : null
+        )
+        await announceChecksChange({ sessions: cleared })
+    }
+
     // an older pull request of a session that merged or closed gets its notice too
     await notifyPullRequestEnded({
         sessions: [...sessions, ...olderRows],
@@ -1469,6 +1509,51 @@ const applyPullRequestEvent = async (data: ApplyPullRequestEvent) => {
         title,
     })
     return { updated: sessions.length + olderRows.length }
+}
+
+/**
+ * A check suite started or finished on the head commit of pull requests (#672): each session
+ * whose newest pull request is one of them keeps the state of its checks. A pull request
+ * that no session opened changes nothing. An event of a commit that is no longer the head
+ * changes nothing (applyCheckEvent).
+ */
+const applyPullRequestChecks = async (data: ApplyPullRequestChecks) => {
+    const { gitProvider, repoId, repoOwner, repoName, numbers, headSha, suiteId, state, at } = data
+    const time = toEventTime(at)
+
+    // matched like the pull request state (applyPullRequestEvent): by the repository id
+    // when the row saved one, else by owner and name, escaped
+    const byName: Prisma.SessionWhereInput = {
+        githubRepoOwner: { equals: escapeLike(repoOwner), mode: 'insensitive' },
+        githubRepoName: { equals: escapeLike(repoName), mode: 'insensitive' },
+    }
+    const changed = await Promise.all(
+        numbers.map((number) =>
+            sessionRepository.updatePullRequestChecks(
+                {
+                    gitProvider,
+                    prNumber: number,
+                    ...(repoId
+                        ? { OR: [{ githubRepoId: repoId }, { githubRepoId: null, ...byName }] }
+                        : { githubRepoId: null, ...byName }),
+                },
+                (row) =>
+                    // a new pull request of the session since the read: not this one
+                    row.prNumber === number
+                        ? applyCheckEvent(toChecksDetail(row.prChecksDetail, number), {
+                              number,
+                              headSha,
+                              suiteId,
+                              state,
+                              at: time,
+                          })
+                        : null
+            )
+        )
+    )
+    const sessions = changed.flat()
+    await announceChecksChange({ sessions })
+    return { updated: sessions.length }
 }
 
 // under the recent list key, so every write that clears the list clears the counts too
@@ -3577,6 +3662,7 @@ export const sessionService = {
     resolveOwnKeyTurnModel,
     getPullRequests,
     applyPullRequestEvent,
+    applyPullRequestChecks,
     updateSessionTags,
     deleteSession,
     deleteAllSessions,

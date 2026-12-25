@@ -1,13 +1,20 @@
 import { createSign } from 'node:crypto'
 
+import Anthropic from '@anthropic-ai/sdk'
 import { GoogleGenAI } from '@google/genai'
 
+import { readProviderError } from '../errors.ts'
+
+import { pingAwareFetch } from './anthropic-pings.ts'
+import { anthropicProvider, resolveAnthropicModel } from './anthropic.ts'
 import { geminiProvider } from './gemini.ts'
 
 import type { LLMProvider } from '../types.ts'
 
 export const VERTEX_DEFAULT_LOCATION = 'us-central1'
-const VERTEX_LOCATION_RE = /^(global|[a-z]+-[a-z]+\d+)$/
+/** the multi-region locations of Vertex: requests stay in the United States or in the European Union */
+const VERTEX_MULTI_REGIONS = new Set(['us', 'eu'])
+const VERTEX_LOCATION_RE = /^(global|us|eu|[a-z]+-[a-z]+\d+)$/
 const VERTEX_PROJECT_RE = /^[a-z][a-z0-9-]{4,61}[a-z0-9]$/
 
 export interface VertexServiceAccount {
@@ -20,6 +27,8 @@ export interface VertexServiceAccount {
 export interface VertexCredential {
     project: string
     location: string
+    /** true when the key and the environment name no location: `location` is the default region */
+    locationIsDefault?: boolean
     credentials: VertexServiceAccount
 }
 
@@ -76,12 +85,17 @@ export function parseVertexCredential(raw?: string): VertexCredential {
     ).trim()
     if (!VERTEX_LOCATION_RE.test(location)) {
         throw new Error(
-            'Google Vertex location must be a valid region (e.g. us-central1 or global).'
+            'Google Vertex location must be a valid region (e.g. us-central1), global, us or eu.'
         )
     }
     return {
         project,
         location,
+        locationIsDefault: !(
+            prefixLocation ||
+            parsed.location ||
+            process.env.GOOGLE_VERTEX_LOCATION
+        ),
         credentials: {
             client_email: email,
             private_key: privateKey,
@@ -142,12 +156,136 @@ export async function getVertexAccessToken(
     return json.access_token
 }
 
+/**
+ * The host of a location. "global" has the host with no region. The multi-region locations
+ * "us" and "eu" have their own host form. A region has its name in front of the host.
+ */
+export function vertexHost(location: string): string {
+    if (location === 'global') return 'aiplatform.googleapis.com'
+    if (VERTEX_MULTI_REGIONS.has(location)) return `aiplatform.${location}.rep.googleapis.com`
+    return `${location}-aiplatform.googleapis.com`
+}
+
 export function vertexModelsURL(location: string): string {
-    const host =
-        location === 'global'
-            ? 'aiplatform.googleapis.com'
-            : `${location}-aiplatform.googleapis.com`
-    return `https://${host}/v1beta1/publishers/google/models`
+    return `https://${vertexHost(location)}/v1beta1/publishers/google/models`
+}
+
+/** the api version of Claude on Vertex. Vertex takes it in the body, not in a header */
+export const VERTEX_ANTHROPIC_VERSION = 'vertex-2023-10-16'
+
+/** a Claude id is a request for a Claude model of the project. Every other id is a Gemini request */
+const isClaudeModel = (model?: string): boolean =>
+    /^(anthropic\/)?claude/i.test((model || '').trim())
+
+/**
+ * The location of Claude requests: the one of the key. A key with no location goes to
+ * "global", because a region serves only Claude Sonnet 4.6 and older models.
+ */
+const vertexClaudeLocation = (cred: VertexCredential): string =>
+    cred.locationIsDefault ? 'global' : cred.location
+
+/** the address of the Claude models of the project. The model id and the method follow it */
+export function vertexClaudeBaseURL(cred: VertexCredential): string {
+    const location = vertexClaudeLocation(cred)
+    return `https://${vertexHost(location)}/v1/projects/${cred.project}/locations/${location}/publishers/anthropic/models`
+}
+
+/**
+ * The model id in the address. The model list names the newer models with "@default", and
+ * Vertex documents the plain id for them. An id with a date ("@20251001") stays as it is.
+ */
+const vertexClaudeModelId = (model: string): string =>
+    encodeURIComponent(model.replace(/@default$/, '')).replace(/%40/g, '@')
+
+/**
+ * Sends a request of the Anthropic SDK to Vertex. Vertex takes the Messages format with three
+ * changes: the model is in the address, the api version is in the body, and the sign-in is
+ * the Google token of the service account. Only these headers go out, so nothing that the
+ * SDK reads from the environment reaches Google.
+ */
+const vertexClaudeFetch =
+    (cred: VertexCredential, base: string) =>
+    async (_input: unknown, init?: RequestInit): Promise<Response> => {
+        const { model, ...body } = JSON.parse(String(init?.body ?? '{}'))
+        const method = body.stream ? 'streamRawPredict' : 'rawPredict'
+        const headers = new Headers({
+            'content-type': 'application/json',
+            authorization: `Bearer ${await getVertexAccessToken(cred)}`,
+        })
+        // Vertex reads one anthropic-beta header
+        const beta = new Headers(init?.headers).get('anthropic-beta')
+        if (beta) headers.set('anthropic-beta', beta)
+        return pingAwareFetch(`${base}/${vertexClaudeModelId(String(model))}:${method}`, {
+            ...init,
+            headers,
+            body: JSON.stringify({ anthropic_version: VERTEX_ANTHROPIC_VERSION, ...body }),
+        })
+    }
+
+/**
+ * A project runs a Claude model only after the model is enabled in Model Garden. Until then
+ * Vertex answers 403 or 404. The user gets one short text that says what to do, in place of
+ * the answer of the api.
+ */
+const readableVertexClaudeError = (data: {
+    error: unknown
+    cred: VertexCredential
+    model: string
+}): unknown => {
+    const { error, cred, model } = data
+    const { status, message } = readProviderError(error)
+    if (status !== 403 && status !== 404) return error
+    // a model that needs data sharing says so in its answer: that text is the next step
+    if (/requires data sharing/i.test(message)) return error
+    const text = [
+        `The model ${model} is not enabled for your account.`,
+        `Enable it in Vertex AI Model Garden for the project ${cred.project}.`,
+    ]
+    if (status === 403) {
+        text.push('The service account also needs the role roles/aiplatform.user.')
+    } else if (VERTEX_MULTI_REGIONS.has(vertexClaudeLocation(cred))) {
+        text.push(
+            `The location "${vertexClaudeLocation(cred)}" runs only Claude models of version 4.7 and newer.`
+        )
+    } else if (vertexClaudeLocation(cred) !== 'global') {
+        text.push('Claude models newer than Sonnet 4.6 also need "location": "global" in the key.')
+    }
+    // with no `cause`: the reader of a failure takes the words of a cause for the answer
+    return Object.assign(new Error(text.join(' ')), { status })
+}
+
+/**
+ * Claude on Vertex: the Anthropic provider of this package, with the address and the
+ * sign-in of Vertex. Thinking, tool calls, usage and cache fields are read the same way.
+ */
+function vertexClaudeProvider(cred: VertexCredential): LLMProvider {
+    const base = vertexClaudeBaseURL(cred)
+    // every option is set: the SDK reads a key, a token and a base url from the environment
+    // for each one that is not. The token is a placeholder, the fetch sets the real one
+    const client = new Anthropic({
+        baseURL: base,
+        apiKey: null,
+        authToken: 'vertex-service-account',
+        fetch: vertexClaudeFetch(cred, base),
+        defaultHeaders: {},
+    })
+    const claude = anthropicProvider(base, undefined, client)
+    return {
+        ...claude,
+        async *stream(messages, tools, systemPrompt, modelOptions, signal) {
+            // the token first: a failed Google sign-in must not read as a connection error
+            await getVertexAccessToken(cred)
+            try {
+                yield* claude.stream(messages, tools, systemPrompt, modelOptions, signal)
+            } catch (error) {
+                throw readableVertexClaudeError({
+                    error,
+                    cred,
+                    model: resolveAnthropicModel(modelOptions?.model).replace(/@default$/, ''),
+                })
+            }
+        },
+    }
 }
 
 export function vertexProvider(rawCredential?: string): LLMProvider {
@@ -158,8 +296,18 @@ export function vertexProvider(rawCredential?: string): LLMProvider {
         location: parsed.location,
         googleAuthOptions: { credentials: parsed.credentials },
     })
+    const gemini = geminiProvider('vertex-oauth', client)
+    // made on the first Claude request: a key that only runs Gemini never needs it
+    let claude: LLMProvider | undefined
     return {
-        ...geminiProvider('vertex-oauth', client),
+        ...gemini,
         id: 'vertex',
+        stream(messages, tools, systemPrompt, modelOptions, signal) {
+            if (!isClaudeModel(modelOptions?.model)) {
+                return gemini.stream(messages, tools, systemPrompt, modelOptions, signal)
+            }
+            claude ??= vertexClaudeProvider(parsed)
+            return claude.stream(messages, tools, systemPrompt, modelOptions, signal)
+        },
     }
 }

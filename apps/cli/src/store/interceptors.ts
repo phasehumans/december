@@ -12,11 +12,13 @@ import {
 } from '@december/tools'
 
 import { loadConfig } from '../config'
+import { browserRunner } from '../utils/browser/browser-runner'
 import {
     addPermissionRule,
     cleanupLegacyAllowRules,
     findAllowRule,
     getPermissionTarget,
+    hasExactAllowRule,
 } from '../utils/permission-rules'
 import { guardToolCall } from '../utils/tool-guard'
 
@@ -147,8 +149,11 @@ export function setupAgentInterceptors(agent: Agent, storeStateOrApp: any) {
             workspaceDir: agent.workspaceDir,
             pathGuard: config.pathGuard,
             nonWorkspaceAccess: config.nonWorkspaceAccess,
+            browserPage: browserRunner.pageLabel(),
         })
         if (blocked) return { block: true, error: blocked }
+        // the value of a typed `$NAME` goes only to the site that the question names
+        if (classification.secretEnvName) browserRunner.expectSecretPage(toolCall.input.page)
 
         // 2. Tier 1 (Safe Read & Inspect): Safe operations bypass UI prompts entirely, even in always-ask mode
         if (classification.tier === 'safe') {
@@ -173,10 +178,7 @@ export function setupAgentInterceptors(agent: Agent, storeStateOrApp: any) {
         }
 
         // "always" on a secret file covers this same call only, not a rule with a wildcard
-        if (
-            classification.tier === 'modifying' &&
-            findAllowRule(toolCall, process.cwd()) === cmdString
-        ) {
+        if (classification.tier === 'modifying' && hasExactAllowRule(cmdString, process.cwd())) {
             return { block: false }
         }
 

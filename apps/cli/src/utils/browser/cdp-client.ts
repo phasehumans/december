@@ -3,6 +3,8 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
+import { pageLabelOf } from './typed-secret'
+
 export interface CdpOptions {
     chromePath: string
     headless?: boolean
@@ -15,6 +17,13 @@ export interface CdpNavigateResult {
     text: string
     consoleErrors: string[]
     networkErrors: string[]
+}
+
+/** a `$NAME` from the environment of the user: its value is typed, and only its name is shown */
+export interface TypedSecret {
+    name: string
+    /** the site the user saw in the question: the value goes to no other one */
+    page?: string
 }
 
 export interface CdpActionResult {
@@ -156,6 +165,8 @@ export class CdpBrowserSession {
     >()
     private sessionId: string | null = null
     private tmpProfileDir: string | null = null
+    private mainFrameId: string | null = null
+    private pageUrl: string | undefined
 
     public consoleErrors: string[] = []
     public networkErrors: string[] = []
@@ -280,6 +291,14 @@ export class CdpBrowserSession {
 
         if (method === 'Page.loadEventFired' || method === 'Page.domContentEventFired') {
             this.isLoaded = true
+        } else if (method === 'Page.frameNavigated' && !msg.params?.frame?.parentId) {
+            this.mainFrameId = msg.params?.frame?.id ?? null
+            this.pageUrl = msg.params?.frame?.url
+        } else if (
+            method === 'Page.navigatedWithinDocument' &&
+            msg.params?.frameId === this.mainFrameId
+        ) {
+            this.pageUrl = msg.params?.url
         } else if (method === 'Runtime.exceptionThrown') {
             const details = msg.params?.exceptionDetails
             const desc =
@@ -364,6 +383,11 @@ export class CdpBrowserSession {
             consoleErrors: [...this.consoleErrors],
             networkErrors: [...this.networkErrors],
         }
+    }
+
+    /** the site of the page now, as far as the browser has said it */
+    public pageLabel(): string | undefined {
+        return pageLabelOf(this.pageUrl)
     }
 
     private result(outcome: { output: string } | { error: string }): CdpActionResult {
@@ -457,12 +481,35 @@ export class CdpBrowserSession {
     /**
      * Types as a user does: the browser itself puts the text in the focused field, so React
      * and other frameworks see the change. The result says what the field has after that.
+     * With `typedSecret`, `text` is the value of that name: no result and no error shows it.
      */
-    public async type(selector: string, text: string): Promise<CdpActionResult> {
+    public async type(
+        selector: string,
+        text: string,
+        typedSecret?: TypedSecret
+    ): Promise<CdpActionResult> {
         const target = await this.waitForElement(selector, 'type')
         if ('error' in target) return this.result(target)
         const { objectId, state } = target
         const field = `<${state.tagName}> (${selector})`
+        const ref = typedSecret ? `$${typedSecret.name}` : ''
+
+        if (typedSecret) {
+            if (state.kind !== 'text' && state.kind !== 'editable') {
+                return this.result({
+                    error: `${field} is no text field. ${ref} goes only into a text field, so it was not typed.`,
+                })
+            }
+            // the element can be in a page that loaded while the user read the question
+            const page = pageLabelOf(
+                await this.callOn<string>(objectId, 'function() { return location.href; }')
+            )
+            if (typedSecret.page && page !== typedSecret.page) {
+                return this.result({
+                    error: `The page is now ${page}, not ${typedSecret.page}, so ${ref} was not typed.`,
+                })
+            }
+        }
 
         if (state.kind === 'none') {
             return this.result({
@@ -492,6 +539,19 @@ export class CdpBrowserSession {
                 // Intentionally swallowed: an old Chrome has no such command
             })
             await this.callOn(objectId, FOCUS_AND_SELECT)
+            // the browser types into the element that has the focus. A page can move the
+            // focus to another field: the value of a name must not go there
+            if (
+                typedSecret &&
+                !(await this.callOn<boolean>(
+                    objectId,
+                    'function() { return this.getRootNode().activeElement === this; }'
+                ))
+            ) {
+                return this.result({
+                    error: `${field} did not keep the focus, so ${ref} was not typed.`,
+                })
+            }
             if (text) {
                 await this.sendSessionCommand('Input.insertText', { text })
             } else if (!state.empty) {
@@ -519,6 +579,23 @@ export class CdpBrowserSession {
         if (!after.connected) {
             const newId = await this.findElement(selector, 'type')
             if (newId) after = await this.callOn<ElementState>(newId, READ_ELEMENT, wanted)
+        }
+
+        if (typedSecret) {
+            if (after.isTyped) {
+                return this.result({
+                    output: `Typed ${ref} into ${field}. The field has the value of ${ref} (the value is not shown).`,
+                })
+            }
+            // nothing of the value is there: the field is empty, or has its old text
+            if (after.empty || (after.value !== undefined && after.value === state.value)) {
+                return this.result({
+                    error: `${field} did not keep the value of ${ref}.${after.empty ? ' It is empty.' : ''}`,
+                })
+            }
+            return this.result({
+                output: `Typed ${ref} into ${field}, but the field has another text than the value of ${ref} (the text is not shown).`,
+            })
         }
 
         const secret = state.secret || after.secret
@@ -573,7 +650,8 @@ export class CdpBrowserSession {
 
         return {
             success: true,
-            output: `Screenshot captured successfully.`,
+            // the picture is not sent with every screenshot: the model opens the file when it must see it
+            output: 'Screenshot captured. To see it, open the saved file with view_image.',
             screenshotPath: targetFile,
             screenshotBase64: base64Data,
             consoleErrors: [...this.consoleErrors],

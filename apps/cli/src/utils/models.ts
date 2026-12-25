@@ -22,6 +22,7 @@ import {
     resolveContextWindow,
     MODEL_CATALOG,
     modelDetailsDate,
+    modelsRequestHeaders,
     parseModelsResponse,
     pickPreferredRecord,
     resolveModelsRequest,
@@ -535,7 +536,8 @@ export async function fetchLiveProviderModels(
 
         const res = await fetchFn(request.url, {
             method: request.method,
-            headers: request.headers,
+            // Vertex takes a Google token of the service account, not the key itself
+            headers: await modelsRequestHeaders(normalized, effectiveKey, request.headers, fetchFn),
             body: request.body,
             signal: AbortSignal.timeout(MODELS_TIMEOUT_MS),
         })

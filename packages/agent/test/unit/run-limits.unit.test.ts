@@ -28,6 +28,73 @@ const planCall = (id: string, items: Array<{ text: string; status: string }>): A
     { role: 'tool', content: 'Plan updated.', toolCallId: id, toolName: 'update_plan' },
 ]
 
+describe('#706: the host can end a run before a model call', () => {
+    const scripted = (answers: number) => {
+        let calls = 0
+        const llm: LLMProvider = {
+            id: 'mock',
+            stream: async function* () {
+                calls++
+                if (calls > answers) {
+                    yield { type: 'text', text: 'done' } as any
+                    return
+                }
+                yield {
+                    type: 'tool_call',
+                    toolCall: { id: `t${calls}`, name: 'echo', input: '{}' },
+                } as any
+            },
+        }
+        const agent = new Agent({
+            systemPrompt: 'x',
+            llm,
+            tools: [echoTool],
+            operations: {} as any,
+        })
+        return { agent, calls: () => calls }
+    }
+    const run = async (agent: Agent) => {
+        const events: any[] = []
+        for await (const event of runAgentLoop(agent, 'go')) events.push(event)
+        return events
+    }
+
+    it('stops after the tools of the last answer, and keeps queued messages', async () => {
+        const { agent, calls } = scripted(10)
+        let asked = 0
+        agent.hooks = { beforeModelCall: async () => ({ stop: ++asked > 2 }) }
+        agent.followUpQueue.push({ role: 'user', content: 'later' })
+
+        const events = await run(agent)
+
+        expect(calls()).toBe(2)
+        expect(asked).toBe(3)
+        // each tool call of the last answer has its result
+        expect(agent.messages.at(-1)).toMatchObject({ role: 'tool', toolCallId: 't2' })
+        expect(agent.messages[0]!.isUI).toBeUndefined()
+        expect(agent.followUpQueue.length).toBe(1)
+        expect(events.some((e) => e.type === 'AgentError')).toBe(false)
+        expect(events.at(-1).type).toBe('AgentEnd')
+    })
+
+    it('a stop before the first call hides the prompt that got no answer', async () => {
+        const { agent, calls } = scripted(1)
+        agent.hooks = { beforeModelCall: async () => ({ stop: true }) }
+        await run(agent)
+        expect(calls()).toBe(0)
+        expect(agent.messages.at(-1)).toMatchObject({ role: 'user', content: 'go', isUI: true })
+    })
+
+    it('a hook that does not stop changes nothing', async () => {
+        const { agent, calls } = scripted(1)
+        agent.hooks = { beforeModelCall: async () => undefined }
+        const events = await run(agent)
+        expect(calls()).toBe(2)
+        expect(agent.messages.at(-1)).toMatchObject({ role: 'assistant', content: 'done' })
+        expect(events.at(-1).type).toBe('AgentEnd')
+    })
+})
+
 describe('ST1-B: the turn limit of a run', () => {
     it('is 400 turns', () => {
         expect(MAX_TURNS_PER_RUN).toBe(400)

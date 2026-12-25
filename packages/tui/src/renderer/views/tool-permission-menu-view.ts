@@ -47,6 +47,18 @@ export const DEFAULT_PERMISSION_OPTIONS: ToolPermissionOption[] = [
     { label: 'No, tell December what to do instead', value: 'deny', keyHint: 'n' },
 ]
 
+/**
+ * A yes or no question that is about no tool call (the session cost limit). It uses the
+ * prompt of a tool approval: `commandOrTarget` is the question. No tool can have this
+ * name: a provider takes only letters, digits, _ and - in the name of a tool.
+ */
+export const CONFIRM_PROMPT = 'december:confirm'
+
+const CONFIRM_OPTIONS: ToolPermissionOption[] = [
+    { label: 'Yes', value: 'approve', keyHint: 'y' },
+    { label: 'No', value: 'deny', keyHint: 'n' },
+]
+
 export function isCommandPermission(toolName: string): boolean {
     return COMMAND_TOOLS.has((toolName || '').toLowerCase())
 }
@@ -54,7 +66,7 @@ export function isCommandPermission(toolName: string): boolean {
 /** The command text or file path from `commandOrTarget` ("tool: path" for file tools) */
 function permissionTarget(toolName: string, commandOrTarget?: string): string {
     const raw = (commandOrTarget || '').replace(/\s+/g, ' ').trim()
-    if (isCommandPermission(toolName)) return raw
+    if (isCommandPermission(toolName) || toolName === CONFIRM_PROMPT) return raw
     const match = raw.match(/^[\w-]+:\s*(.+)$/)
     return match ? match[1]! : raw
 }
@@ -64,6 +76,7 @@ export function getPermissionOptions(
     toolName: string,
     commandOrTarget?: string
 ): ToolPermissionOption[] {
+    if (toolName === CONFIRM_PROMPT) return CONFIRM_OPTIONS
     if (isCommandPermission(toolName)) {
         // 'always' saves the exact command as an allow rule for this project (interceptors.ts)
         return [
@@ -81,6 +94,7 @@ export function getPermissionOptions(
 
 function permissionQuestion(toolName: string, target: string): string {
     const lower = (toolName || '').toLowerCase()
+    if (toolName === CONFIRM_PROMPT) return target
     if (isCommandPermission(toolName)) return 'Run this command?'
     if (lower === 'write_file' || lower === 'write_to_file' || lower === 'create_file') {
         return target ? `Create ${target}?` : 'Create this file?'

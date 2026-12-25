@@ -73,4 +73,34 @@ describe('LangfuseTracer (Unit)', () => {
         expect(traceUpdated).toBe(true)
         expect(flushed).toBe(true)
     })
+
+    it('keeps the parts a tool measured next to the time of the call', () => {
+        const spans: any[] = []
+        const turn = { span: (data: any) => spans.push(data), end: () => {} }
+        const client: any = { trace: () => ({ span: () => turn, update: () => {} }) }
+        const tracer = new LangfuseTracer({ sessionId: 's1', client })
+        tracer.startTurn(1)
+        tracer.recordToolExecution({
+            toolCallId: 'tc-1',
+            toolName: 'computer',
+            input: { action: 'left_click' },
+            output: 'Clicked at 1, 1.',
+            durationMs: 300,
+            timing: { actionMs: 5, settleMs: 80, captureMs: 20, pictureBytes: 51200 },
+        })
+        tracer.recordToolExecution({
+            toolCallId: 'tc-2',
+            toolName: 'read_file',
+            input: {},
+            output: 'text',
+            durationMs: 3,
+        })
+        expect(spans[0].metadata).toEqual({
+            toolCallId: 'tc-1',
+            durationMs: 300,
+            error: undefined,
+            timing: { actionMs: 5, settleMs: 80, captureMs: 20, pictureBytes: 51200 },
+        })
+        expect('timing' in spans[1].metadata).toBe(false)
+    })
 })

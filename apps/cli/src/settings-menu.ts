@@ -1,5 +1,6 @@
 import { normalizeNotifyMode } from '@december/tui'
 
+import { formatDollars } from './utils/cost-limit'
 import { ensureValidModelForProvider, getModelLabel } from './utils/models'
 
 import type { DecemberConfig } from './config'
@@ -37,6 +38,11 @@ export function buildSettingsFromConfig(
             id: 'non_workspace',
             title: 'Files outside workspace',
             value: cfg.nonWorkspaceAccess ? 'on' : 'off',
+        },
+        {
+            id: 'session_cost_limit',
+            title: 'Session cost limit',
+            value: cfg.sessionCostLimit ? formatDollars(cfg.sessionCostLimit) : 'off',
         },
         { id: 'thinking_level', title: 'Thinking level', value: cfg.thinkingLevel || 'medium' },
         { id: 'show_thinking', title: 'Show thinking', value: cfg.showThinking || 'short' },

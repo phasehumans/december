@@ -554,10 +554,22 @@ describe('Differential 2D Screen Buffer Engine', () => {
             expect(written).toContain('\x1b[?2004h')
             // Alternate scroll mode turns wheel ticks into arrow keys, which collide with prompt history
             expect(written).not.toContain('\x1b[?1007h')
-            // No drag or motion tracking: only press and release (wheel) reports
-            expect(written).not.toContain('\x1b[?1002h')
-            expect(written).not.toContain('\x1b[?1003h')
             screen.stop()
+        })
+
+        it('reports the motion of a drag, so December can select text itself', () => {
+            const { screen, getWritten } = createMockScreen(10, 2)
+            screen.start()
+            const on = getWritten()
+            // 1002 comes after 1000: a terminal that keeps one mode keeps the one with drags
+            expect(on.indexOf('\x1b[?1002h')).toBeGreaterThan(on.indexOf('\x1b[?1000h'))
+            // Motion with no button down is not needed
+            expect(on).not.toContain('\x1b[?1003h')
+            screen.stop()
+            const off = getWritten().slice(on.length)
+            expect(off).toContain('\x1b[?1002l')
+            expect(off).toContain('\x1b[?1000l')
+            expect(off).toContain('\x1b[?1006l')
         })
     })
 })

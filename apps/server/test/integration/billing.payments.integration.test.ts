@@ -80,10 +80,19 @@ const failed = (orderId: string, paymentId: string) => ({
 })
 
 let orderCount = 0
-/** a pending order of the user, as POST /wallet/order/razorpay saves it */
-const pendingOrder = async (userId: string, amountInCents = 1000) => {
+/**
+ * A pending order of the user, as POST /wallet/order/razorpay saves it: the paise are for the
+ * credits plus the 5% fee (#668). `beforeFee` is an order made before the fee: it has no
+ * feeInCents, and its paise are for the credits only.
+ */
+const pendingOrder = async (
+    userId: string,
+    amountInCents = 1000,
+    options: { beforeFee?: boolean } = {}
+) => {
     orderCount += 1
     const orderId = `order_pay_${stamp}_${orderCount}`
+    const feeInCents = options.beforeFee ? 0 : Math.round(amountInCents * 0.05)
     await prisma.walletTransaction.create({
         data: {
             userId,
@@ -92,7 +101,11 @@ const pendingOrder = async (userId: string, amountInCents = 1000) => {
             provider: 'RAZORPAY',
             providerOrderId: orderId,
             status: 'PENDING',
-            metadata: { amountInPaise: amountInCents * 92.68, usdToInrRate: 92.68 },
+            metadata: {
+                amountInPaise: Math.round((amountInCents + feeInCents) * 92.68),
+                usdToInrRate: 92.68,
+                ...(options.beforeFee ? {} : { feeInCents }),
+            },
         },
     })
     return orderId
@@ -200,13 +213,14 @@ describe('POST /billing/wallet/order/razorpay', () => {
                 amountInCents: 1234,
             })
             expect(res.status).toBe(201)
-            expect(sent.amount).toBe(Math.round(1234 * 90.5))
+            // the 5% fee of $12.34 is 62 cents (#668): 1296 cents at 90.5 is 117288 paise
+            expect(sent.amount).toBe(117288)
             expect(sent.currency).toBe('INR')
             expect(res.body.data.usdToInrRate).toBe(90.5)
             const saved = await transactionOf(`order_amount_${stamp}`)
             expect(saved?.amountInCents).toBe(1234)
             expect(saved?.status).toBe('PENDING')
-            expect((saved?.metadata as any)?.amountInPaise).toBe(Math.round(1234 * 90.5))
+            expect((saved?.metadata as any)?.amountInPaise).toBe(117288)
         } finally {
             create.mockRestore()
         }
@@ -366,7 +380,8 @@ describe('verify asks razorpay if the payment is captured (#653)', () => {
 
         const res = await verify()
         expect(res.status).toBe(200)
-        expect(razorpayPayments.capture.mock.calls).toEqual([[paymentId, 1000 * 92.68, 'INR']])
+        // $10.00 of credits and the 50 cent fee, at 92.68
+        expect(razorpayPayments.capture.mock.calls).toEqual([[paymentId, 97314, 'INR']])
         expect((await transactionOf(orderId))?.status).toBe('SUCCESS')
         expect(await balanceOf(user.userId)).toBe(1000)
     })
@@ -464,6 +479,209 @@ describe('verify asks razorpay if the payment is captured (#653)', () => {
     })
 })
 
+describe('the 5% fee on a credit payment (#668)', () => {
+    let count = 0
+    /** an order made through the api: razorpay.orders.create is replaced and keeps what it got */
+    const order = async (token: string, amountInCents: number) => {
+        count += 1
+        const orderId = `order_fee_${stamp}_${count}`
+        let sent: any = null
+        const create = spyOn(razorpay.orders, 'create').mockImplementation((async (data: any) => {
+            sent = data
+            return { id: orderId, amount: data.amount, currency: 'INR' }
+        }) as any)
+        try {
+            const res = await api(token).post('/billing/wallet/order/razorpay', { amountInCents })
+            return { res, sent, orderId, paymentId: `pay_fee_${stamp}_${count}` }
+        } finally {
+            create.mockRestore()
+        }
+    }
+
+    const verify = (token: string, orderId: string, paymentId: string) =>
+        api(token).post('/billing/wallet/verify/razorpay', {
+            razorpay_order_id: orderId,
+            razorpay_payment_id: paymentId,
+            razorpay_signature: orderSignature(orderId, paymentId),
+        })
+
+    beforeAll(() => {
+        process.env.USD_TO_INR_RATE = '92.68'
+    })
+
+    afterAll(() => {
+        delete process.env.USD_TO_INR_RATE
+    })
+
+    it('a $10 order charges $10.50 and saves $10.00 of credits with the fee', async () => {
+        const user = await newUser('fee-order')
+        const { res, sent, orderId } = await order(user.token, 1000)
+
+        expect(res.status).toBe(201)
+        // 1050 cents at 92.68
+        expect(sent.amount).toBe(97314)
+        expect(res.body.data.amount).toBe(97314)
+        // the note stays the credits: it is what the wallet gets
+        expect(sent.notes).toEqual({ userId: user.userId, amountInCents: '1000', feeInCents: '50' })
+        const saved = await transactionOf(orderId)
+        expect(saved?.amountInCents).toBe(1000)
+        expect(saved?.metadata).toEqual({
+            amountInPaise: 97314,
+            usdToInrRate: 92.68,
+            feeInCents: 50,
+        })
+        expect(await balanceOf(user.userId)).toBe(0)
+    })
+
+    it('the $1 and $50 limits are for the credits, without the fee', async () => {
+        const user = await newUser('fee-limits')
+
+        const least = await order(user.token, 100)
+        expect(least.res.status).toBe(201)
+        // $1.05 at 92.68
+        expect(least.sent.amount).toBe(9731)
+        expect((await transactionOf(least.orderId))?.amountInCents).toBe(100)
+
+        const most = await order(user.token, 5000)
+        expect(most.res.status).toBe(201)
+        // $52.50 at 92.68
+        expect(most.sent.amount).toBe(486570)
+        expect((await transactionOf(most.orderId))?.amountInCents).toBe(5000)
+
+        for (const amountInCents of [99, 5001]) {
+            const refused = await order(user.token, amountInCents)
+            expect(refused.res.status).toBe(400)
+            expect(refused.sent).toBeNull()
+        }
+    })
+
+    it('the client cannot send the fee', async () => {
+        const user = await newUser('fee-client')
+        const create = spyOn(razorpay.orders, 'create')
+        try {
+            const res = await api(user.token).post('/billing/wallet/order/razorpay', {
+                amountInCents: 1000,
+                feeInCents: 0,
+            })
+            expect(res.status).toBe(400)
+            const mine = create.mock.calls.filter(
+                ([data]) => (data as any)?.notes?.userId === user.userId
+            )
+            expect(mine).toHaveLength(0)
+        } finally {
+            create.mockRestore()
+        }
+    })
+
+    it('verify adds only the credits, one time', async () => {
+        const user = await newUser('fee-verify')
+        const { orderId, paymentId } = await order(user.token, 1000)
+        // razorpay has the payment captured for the amount of the order: $10.50
+        razorpayPayments.set(paymentId, { orderId, amount: 97314 })
+
+        const res = await verify(user.token, orderId, paymentId)
+        expect(res.status).toBe(200)
+        expect(res.body.data.newBalance).toBe(1000)
+
+        const again = await verify(user.token, orderId, paymentId)
+        expect(again.status).toBe(200)
+        expect(again.body.data.alreadyProcessed).toBe(true)
+        expect(await balanceOf(user.userId)).toBe(1000)
+        // the row keeps the credits and the fee apart
+        const row = await transactionOf(orderId)
+        expect(row?.status).toBe('SUCCESS')
+        expect(row?.amountInCents).toBe(1000)
+        expect((row?.metadata as any)?.feeInCents).toBe(50)
+    })
+
+    it('verify captures an authorized payment for the credits plus the fee', async () => {
+        const user = await newUser('fee-authorized')
+        const { orderId, paymentId } = await order(user.token, 1000)
+        razorpayPayments.set(paymentId, { orderId, amount: 97314, status: 'authorized' })
+        razorpayPayments.capture.mockClear()
+
+        const res = await verify(user.token, orderId, paymentId)
+        expect(res.status).toBe(200)
+        expect(razorpayPayments.capture.mock.calls).toEqual([[paymentId, 97314, 'INR']])
+        expect(await balanceOf(user.userId)).toBe(1000)
+    })
+
+    it('verify refuses a payment for the credits without the fee', async () => {
+        const user = await newUser('fee-short')
+        const { orderId, paymentId } = await order(user.token, 1000)
+        // $10.00 at 92.68: the fee is not in it
+        razorpayPayments.set(paymentId, { orderId, amount: 92680 })
+
+        const res = await verify(user.token, orderId, paymentId)
+        expect(res.status).toBe(400)
+        expect(res.body.message).toBe('payment amount does not match the order')
+        expect((await transactionOf(orderId))?.status).toBe('PENDING')
+        expect(await balanceOf(user.userId)).toBe(0)
+    })
+
+    it('the webhook adds only the credits, one time', async () => {
+        const user = await newUser('fee-webhook')
+        const { orderId, paymentId } = await order(user.token, 1000)
+
+        const first = await sendWebhook(captured(orderId, paymentId))
+        expect(first.body.data.status).toBe('processed')
+        expect(first.body.data.newBalance).toBe(1000)
+        const again = await sendWebhook(captured(orderId, paymentId))
+        expect(again.body.data.status).toBe('already_processed')
+        const paid = await sendWebhook({
+            event: 'order.paid',
+            payload: { order: { entity: { id: orderId } } },
+        })
+        expect(paid.body.data.status).toBe('already_processed')
+        expect(await balanceOf(user.userId)).toBe(1000)
+    })
+
+    it('verify and the webhook of one order at the same time add the credits one time', async () => {
+        const user = await newUser('fee-race')
+        const { orderId, paymentId } = await order(user.token, 5000)
+        razorpayPayments.set(paymentId, { orderId, amount: 486570 })
+
+        const [verified, webhook] = await Promise.all([
+            verify(user.token, orderId, paymentId),
+            sendWebhook(captured(orderId, paymentId)),
+        ])
+        expect(verified.status).toBe(200)
+        expect(webhook.status).toBe(200)
+        expect(await balanceOf(user.userId)).toBe(5000)
+    })
+
+    it('a pending order from before the fee still completes with verify', async () => {
+        const user = await newUser('fee-before-verify')
+        const orderId = await pendingOrder(user.userId, 1000, { beforeFee: true })
+        expect((await transactionOf(orderId))?.metadata).toEqual({
+            amountInPaise: 92680,
+            usdToInrRate: 92.68,
+        })
+        // the user paid what that order asked for: the credits, with no fee
+        razorpayPayments.set('pay_before_fee', { orderId, amount: 92680, status: 'authorized' })
+        razorpayPayments.capture.mockClear()
+
+        const res = await verify(user.token, orderId, 'pay_before_fee')
+        expect(res.status).toBe(200)
+        expect(res.body.data.newBalance).toBe(1000)
+        expect(razorpayPayments.capture.mock.calls).toEqual([['pay_before_fee', 92680, 'INR']])
+        expect((await transactionOf(orderId))?.status).toBe('SUCCESS')
+        expect(await balanceOf(user.userId)).toBe(1000)
+    })
+
+    it('a pending order from before the fee still completes with the webhook', async () => {
+        const user = await newUser('fee-before-webhook')
+        const orderId = await pendingOrder(user.userId, 2500, { beforeFee: true })
+
+        const res = await sendWebhook(captured(orderId, 'pay_before_fee_hook'))
+        expect(res.body.data.status).toBe('processed')
+        expect(await balanceOf(user.userId)).toBe(2500)
+        const again = await sendWebhook(captured(orderId, 'pay_before_fee_hook'))
+        expect(again.body.data.status).toBe('already_processed')
+        expect(await balanceOf(user.userId)).toBe(2500)
+    })
+})
+
 describe('verify and the webhook together', () => {
     it('verify and the captured webhook of one payment at the same time add the credit once', async () => {
         const user = await newUser('race')
@@ -527,7 +745,7 @@ describe('verify and the webhook together', () => {
         const failedRow = await transactionOf(orderId)
         expect(failedRow?.status).toBe('FAILED')
         expect((failedRow?.metadata as any)?.error).toBe('card declined')
-        expect((failedRow?.metadata as any)?.amountInPaise).toBe(1000 * 92.68)
+        expect((failedRow?.metadata as any)?.amountInPaise).toBe(97314)
 
         const capture = await sendWebhook(captured(orderId, 'pay_try_2'))
         expect(capture.body.data.status).toBe('processed')

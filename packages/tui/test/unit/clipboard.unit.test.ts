@@ -79,6 +79,20 @@ describe('Clipboard Helper (Unit)', () => {
         expect((spawn.mock.calls[0] as any)[2].input).toEqual(Buffer.from('a\r\nb', 'utf16le'))
     })
 
+    it('never gives clip.exe text outside ASCII, not even one letter', () => {
+        // on Windows, clip.exe reads a lone "é" in UTF-16LE as another letter
+        setup('linux', { 'clip.exe': OK, 'powershell.exe': OK })
+        release.mockReturnValue('5.15.0-microsoft-standard-WSL2')
+
+        for (const text of ['é', 'a é', 'line\n• item']) {
+            spawn.mockClear()
+            expect(writeToClipboard(text)).toBe('copied')
+            expect(programs()).toEqual(['powershell.exe'])
+            // PowerShell reads UTF-8, and Windows line ends
+            expect((spawn.mock.calls[0] as any)[2].input).toBe(text.replace(/\n/g, '\r\n'))
+        }
+    })
+
     it('uses the same two programs on Windows', () => {
         setup('win32', { clip: OK, powershell: OK })
         expect(writeToClipboard('plain')).toBe('copied')

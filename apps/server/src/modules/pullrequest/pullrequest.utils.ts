@@ -18,6 +18,7 @@ import type {
     PrFileStatus,
     PrState,
     PrThread,
+    PullRequestChecksEvent,
     PullRequestTimeline,
     PullRequestWebhookTarget,
     RepoRole,
@@ -693,6 +694,74 @@ export const toPullRequestWebhookTarget = (
         repoOwner,
         repoName,
         numbers: unique,
+    }
+}
+
+/**
+ * A check suite of pull requests started or finished (#672), or null for other events.
+ * `check_suite` completed: the suite passed or failed, counted like the Checks list.
+ * `check_run` of a run that waits or works: its suite is pending. The end of one run says
+ * nothing about the suite, and a suite that was only asked for (`requested`) may never run a
+ * check, so both are left out.
+ */
+export const toPullRequestChecksEvent = (
+    event: unknown,
+    payload: any
+): PullRequestChecksEvent | null => {
+    let suite: any
+    let pullRequests: unknown
+    let state: PullRequestChecksEvent['state']
+    let at: unknown
+    if (event === 'check_suite' && payload?.action === 'completed') {
+        suite = payload.check_suite
+        pullRequests = suite?.pull_requests
+        const failed = isFailedCheck({
+            status: 'completed',
+            conclusion: toCheckConclusion(suite?.conclusion),
+        })
+        state = failed ? 'failing' : 'passing'
+        at = suite?.updated_at
+    } else if (event === 'check_run' && payload?.check_run) {
+        const run = payload.check_run
+        if (typeof run.status !== 'string' || toCheckStatus(run.status) === 'completed') {
+            return null
+        }
+        suite = run.check_suite
+        pullRequests = run.pull_requests ?? suite?.pull_requests
+        state = 'pending'
+        at = run.started_at
+    } else {
+        return null
+    }
+
+    const repoOwner = payload?.repository?.owner?.login
+    const repoName = payload?.repository?.name
+    const headSha = suite?.head_sha
+    const suiteId = suite?.id
+    if (typeof repoOwner !== 'string' || typeof repoName !== 'string') return null
+    if (typeof headSha !== 'string' || !headSha) return null
+    if (typeof suiteId !== 'number' && (typeof suiteId !== 'string' || !suiteId)) return null
+
+    // only the pull requests whose head is this commit: the branch of the others moved on
+    const numbers = (Array.isArray(pullRequests) ? pullRequests : [])
+        .filter((pr: any) => !pr?.head?.sha || pr.head.sha === headSha)
+        .map((pr: any) => pr?.number)
+        .filter((n: unknown): n is number => typeof n === 'number' && n > 0)
+    const unique = [...new Set(numbers)]
+    if (unique.length === 0) return null
+
+    const repoId = payload?.repository?.id
+    return {
+        ...(typeof repoId === 'number' || (typeof repoId === 'string' && repoId)
+            ? { repoId: String(repoId) }
+            : {}),
+        repoOwner,
+        repoName,
+        numbers: unique,
+        headSha,
+        suiteId: String(suiteId),
+        state,
+        at: typeof at === 'string' ? at : null,
     }
 }
 

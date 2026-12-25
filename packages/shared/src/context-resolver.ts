@@ -3,6 +3,8 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
+import { sniffPictureKind } from './tool-output'
+
 const execAsync = promisify(exec)
 
 export interface ResolvedContext {
@@ -20,6 +22,8 @@ export interface ResolveContextOptions {
      * and the prompt says so.
      */
     checkProblems?: () => Promise<string>
+    /** the agent has the view_image tool: the mention of a picture says to open it with the tool */
+    viewImages?: boolean
 }
 
 const MAX_FILE_LINES = 1000
@@ -83,6 +87,10 @@ const limitMention = (text: string): string => {
     return `${shown}\n\n<... ${left} bytes omitted ...>`
 }
 
+/** what the mention of a picture says in the prompt: the bytes stay out, the model opens the file */
+export const pictureMentionText = (sizeBytes: number): string =>
+    `Image file (${sizeBytes} bytes), not shown here. Look at it with view_image.`
+
 /** what @problems says when nothing was checked. Never "no errors" without a check */
 export const noCheckText = (reason?: string): string =>
     `No check ran${reason ? ` (${reason})` : ''}, so it is not known if there are errors. Run the project's own check (type check, lint or build).`
@@ -108,18 +116,21 @@ export async function resolveContextMentions(
     const files: Array<{ path: string; startLine?: number; endLine?: number }> = []
 
     // 1. Resolve @file:<path>[:lines] or @<path>[:lines]
-    // Matches @file:path/to/file.ext:10-20 or @path/to/file.ext:10-20 or @file.ext
-    const tokenRegex = /(?:^|\s)@(?:file:)?([^\s:]+\.[a-zA-Z0-9_-]+)(?::(\d+)(?:-(\d+))?)?/g
+    // Matches @file:path/to/file.ext:10-20 or @path/to/file.ext:10-20 or @file.ext. A path
+    // can start with a Windows drive (@C:\shots\a.png), and a path with a space is in
+    // quotes (@"my shots/a.png")
+    const tokenRegex =
+        /(?:^|\s)@(?:file:)?(?:"([^"\n]+\.[a-zA-Z0-9_-]+)"|((?:[a-zA-Z]:)?[^\s:]+\.[a-zA-Z0-9_-]+))(?::(\d+)(?:-(\d+))?)?/g
     let match: RegExpExecArray | null
 
     const processedFiles = new Set<string>()
 
     while ((match = tokenRegex.exec(rawPrompt)) !== null) {
-        const relPath = match[1]
+        const relPath = match[1] ?? match[2]
         if (!relPath) continue
 
-        const startLineStr = match[2]
-        const endLineStr = match[3]
+        const startLineStr = match[3]
+        const endLineStr = match[4]
 
         const startLine = startLineStr ? parseInt(startLineStr, 10) : undefined
         const endLine = endLineStr ? parseInt(endLineStr, 10) : startLine
@@ -138,8 +149,14 @@ export async function resolveContextMentions(
                 : relPath
             const rawContent = await readTextFile(absPath)
             if (rawContent === undefined) {
+                const isPicture =
+                    options.viewImages && sniffPictureKind(await readSample(absPath)) !== null
+                // the tool reads from the folder of the session: a file outside it needs its full path
+                const picturePath = cleanRelPath.startsWith('..') ? absPath : cleanRelPath
                 contextBlocks.push(
-                    `<context_file path="${cleanRelPath}">\nBinary file (${stat.size} bytes), content not shown.\n</context_file>`
+                    isPicture
+                        ? `<context_file path="${picturePath}">\n${pictureMentionText(stat.size)}\n</context_file>`
+                        : `<context_file path="${cleanRelPath}">\nBinary file (${stat.size} bytes), content not shown.\n</context_file>`
                 )
                 files.push({ path: cleanRelPath, startLine, endLine })
                 processedFiles.add(dedupeKey)

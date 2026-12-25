@@ -197,7 +197,8 @@ beforeEach(() => {
             {
                 keyId: 'rzp_test',
                 orderId: 'order_1',
-                amount: 90000,
+                // $10 of credits and the 5% fee, at 90: what the server orders (#668)
+                amount: 94500,
                 currency: 'INR',
                 usdToInrRate: 90,
             },
@@ -468,7 +469,8 @@ describe('billing page: add credits', () => {
         const view = await openDialog()
         expect((view.getByLabelText('Amount in US dollars') as HTMLInputElement).value).toBe('10')
         expect(view.getByText('From $1 to $50 for each payment.')).toBeTruthy()
-        expect(view.getByRole('button', { name: 'Pay ₹900' })).toBeTruthy()
+        // $10 and the 5% fee, at 90
+        expect(view.getByRole('button', { name: 'Pay ₹945' })).toBeTruthy()
     })
 
     test('a quick amount fills the box and marks the button as picked', async () => {
@@ -476,7 +478,47 @@ describe('billing page: add credits', () => {
         fireEvent.click(view.getByRole('button', { name: '$25' }))
         expect((view.getByLabelText('Amount in US dollars') as HTMLInputElement).value).toBe('25')
         expect(view.getByRole('button', { name: '$25' }).getAttribute('aria-pressed')).toBe('true')
-        expect(view.getByRole('button', { name: 'Pay ₹2,250' })).toBeTruthy()
+        expect(view.getByRole('button', { name: 'Pay ₹2,362.50' })).toBeTruthy()
+    })
+
+    // #668: a 5% fee on top of the credits. the user sees it before the payment
+    test('shows the fee, and the estimate and Pay have the total with the fee', async () => {
+        const view = await openDialog()
+        expect(view.getByText('Includes a 5% fee ($0.50)')).toBeTruthy()
+        expect(view.getByText('≈ ₹945')).toBeTruthy()
+        expect(view.getByRole('button', { name: 'Pay ₹945' })).toBeTruthy()
+
+        fireEvent.click(view.getByRole('button', { name: '$50' }))
+        expect(view.getByText('Includes a 5% fee ($2.50)')).toBeTruthy()
+        expect(view.getByText('≈ ₹4,725')).toBeTruthy()
+        expect(view.getByRole('button', { name: 'Pay ₹4,725' })).toBeTruthy()
+
+        typeInto(view.getByLabelText('Amount in US dollars'), '1')
+        expect(view.getByText('Includes a 5% fee ($0.05)')).toBeTruthy()
+        expect(view.getByRole('button', { name: 'Pay ₹94.50' })).toBeTruthy()
+    })
+
+    test('the total is the amount the server orders, to the paisa', async () => {
+        overviewReply = () =>
+            json({
+                creditBalance: balance,
+                createdAt: '2026-01-01T00:00:00.000Z',
+                usdToInrRate: 92.68,
+            })
+        const view = await openDialog()
+        // 1050 cents at 92.68 is 97314 paise
+        await view.findByRole('button', { name: 'Pay ₹973.14' })
+        expect(view.getByText('≈ ₹973.14')).toBeTruthy()
+
+        fireEvent.click(view.getByRole('button', { name: '$50' }))
+        expect(view.getByRole('button', { name: 'Pay ₹4,865.70' })).toBeTruthy()
+    })
+
+    test('an amount out of range has the fee line with no amount', async () => {
+        const view = await openDialog()
+        typeInto(view.getByLabelText('Amount in US dollars'), '51')
+        expect(view.getByText('Includes a 5% fee')).toBeTruthy()
+        expect(view.queryByText(/^≈/)).toBeNull()
     })
 
     test('an amount out of range says so and Pay is off', async () => {
@@ -511,14 +553,15 @@ describe('billing page: add credits', () => {
 
     test('Pay sends only the cents and opens the checkout of the server order', async () => {
         const view = await openDialog()
-        fireEvent.click(view.getByRole('button', { name: 'Pay ₹900' }))
+        fireEvent.click(view.getByRole('button', { name: 'Pay ₹945' }))
 
         await waitFor(() => expect(checkouts).toHaveLength(1))
         const order = calls.find((call) => call.path.endsWith('/wallet/order/razorpay'))
         expect(order?.body).toEqual({ amountInCents: 1000 })
         expect(checkouts[0]?.opened).toBe(true)
         expect(checkouts[0]?.options.order_id).toBe('order_1')
-        expect(checkouts[0]?.options.amount).toBe(90000)
+        // the checkout charges what the server ordered, not a number of the page
+        expect(checkouts[0]?.options.amount).toBe(94500)
         expect(checkouts[0]?.options.key).toBe('rzp_test')
     })
 
@@ -535,7 +578,7 @@ describe('billing page: add credits', () => {
 
     test('a paid checkout is verified, the dialog closes and the balance updates', async () => {
         const view = await openDialog()
-        fireEvent.click(view.getByRole('button', { name: 'Pay ₹900' }))
+        fireEvent.click(view.getByRole('button', { name: 'Pay ₹945' }))
         await waitFor(() => expect(checkouts).toHaveLength(1))
 
         void checkouts[0]!.options.handler({
@@ -560,7 +603,7 @@ describe('billing page: add credits', () => {
     test('a verify that fails says so, keeps the dialog and lets Pay work again', async () => {
         verifyReply = () => json({ success: false, message: 'invalid razorpay signature' }, 400)
         const view = await openDialog()
-        fireEvent.click(view.getByRole('button', { name: 'Pay ₹900' }))
+        fireEvent.click(view.getByRole('button', { name: 'Pay ₹945' }))
         await waitFor(() => expect(checkouts).toHaveLength(1))
 
         void checkouts[0]!.options.handler({
@@ -573,7 +616,7 @@ describe('billing page: add credits', () => {
             'invalid razorpay signature If you paid, the credits show in a few minutes.'
         )
         expect(view.getByLabelText('Amount in US dollars')).toBeTruthy()
-        expect((view.getByRole('button', { name: 'Pay ₹900' }) as HTMLButtonElement).disabled).toBe(
+        expect((view.getByRole('button', { name: 'Pay ₹945' }) as HTMLButtonElement).disabled).toBe(
             false
         )
     })
@@ -581,28 +624,28 @@ describe('billing page: add credits', () => {
     test('an order the server refuses says so and makes no checkout', async () => {
         orderReply = () => json({ success: false, message: 'Failed to create payment order' }, 502)
         const view = await openDialog()
-        fireEvent.click(view.getByRole('button', { name: 'Pay ₹900' }))
+        fireEvent.click(view.getByRole('button', { name: 'Pay ₹945' }))
 
         await view.findByText('Failed to create payment order')
         expect(checkouts).toHaveLength(0)
-        expect((view.getByRole('button', { name: 'Pay ₹900' }) as HTMLButtonElement).disabled).toBe(
+        expect((view.getByRole('button', { name: 'Pay ₹945' }) as HTMLButtonElement).disabled).toBe(
             false
         )
     })
 
     test('closing the checkout lets the user pay again', async () => {
         const view = await openDialog()
-        fireEvent.click(view.getByRole('button', { name: 'Pay ₹900' }))
+        fireEvent.click(view.getByRole('button', { name: 'Pay ₹945' }))
         await waitFor(() => expect(checkouts).toHaveLength(1))
 
         checkouts[0]!.options.modal.ondismiss()
 
         await waitFor(() =>
             expect(
-                (view.getByRole('button', { name: 'Pay ₹900' }) as HTMLButtonElement).disabled
+                (view.getByRole('button', { name: 'Pay ₹945' }) as HTMLButtonElement).disabled
             ).toBe(false)
         )
-        fireEvent.click(view.getByRole('button', { name: 'Pay ₹900' }))
+        fireEvent.click(view.getByRole('button', { name: 'Pay ₹945' }))
         await waitFor(() => expect(checkouts).toHaveLength(2))
     })
 
@@ -618,7 +661,7 @@ describe('billing page: add credits', () => {
         }) as typeof document.body.appendChild
         try {
             const view = await openDialog()
-            fireEvent.click(view.getByRole('button', { name: 'Pay ₹900' }))
+            fireEvent.click(view.getByRole('button', { name: 'Pay ₹945' }))
             await view.findByText('Could not load Razorpay. Check your internet connection.')
             expect(calls.some((call) => call.path.endsWith('/wallet/order/razorpay'))).toBe(false)
         } finally {
@@ -674,7 +717,7 @@ describe('billing page: phones', () => {
         const view = renderBilling()
         await view.findByTestId('credit-balance')
         fireEvent.click(view.getByRole('button', { name: 'Add credits' }))
-        const pay = await view.findByRole('button', { name: 'Pay ₹900' })
+        const pay = await view.findByRole('button', { name: 'Pay ₹945' })
         expect(view.getByText('Razorpay')).toBeTruthy()
         // the sheet has no Cancel button: back and drag close it
         if (pay.className.includes('w-full')) {

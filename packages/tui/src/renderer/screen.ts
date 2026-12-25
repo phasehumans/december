@@ -12,8 +12,11 @@ import {
 
 import type { CellStyle, CursorPosition, DiffOptions, DifferentialScreenOptions } from './types'
 
-/** Mouse wheel reports, bracketed paste, focus reports on; wrap at the right edge off */
-const SCREEN_MODES_ON = '\x1b[?1000h\x1b[?1006h\x1b[?2004h\x1b[?1004h\x1b[?7l'
+/**
+ * Mouse reports (wheel, buttons, and motion while a button is down), bracketed paste, focus
+ * reports on; wrap at the right edge off
+ */
+const SCREEN_MODES_ON = '\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[?2004h\x1b[?1004h\x1b[?7l'
 const SCREEN_MODES_OFF =
     '\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?1007l\x1b[?2004l\x1b[?1004l\x1b[?7h'
 const WIDTH_PROBE_TIMEOUT_MS = 2000
@@ -79,7 +82,9 @@ export class DifferentialScreen {
         this.terminal.hideCursor()
         this.terminal.enableRawMode()
         // 1000 + 1006: report wheel ticks as SGR mouse events so they never reach the
-        // arrow-key handler (prompt history). Plain drag-select then needs Shift+drag.
+        // arrow-key handler (prompt history). The terminal then selects text only with
+        // Shift+drag, so 1002 adds the motion of a drag and December selects the text itself.
+        // A terminal that knows only 1000 keeps the wheel.
         // 1004: focus in/out reports, so notifications stay quiet while the user looks (#617)
         // ?7l: no wrap at the right edge, so a row the terminal draws wider than December
         // counts is cut there and cannot spill into the next row

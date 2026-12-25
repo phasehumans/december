@@ -1,5 +1,6 @@
 import { PROVIDER_REGISTRY, readModelDate, readReasoningLevels } from '@december/shared'
 
+import { getModelDetails, listModelDetailIds } from './model-metadata.ts'
 import { MODEL_CATALOG } from './models.ts'
 import { azureBaseURL, parseAzureCredential } from './providers/azure.ts'
 import { bedrockModelsURL, parseBedrockCredential } from './providers/bedrock.ts'
@@ -31,6 +32,7 @@ export type ModelOption = ModelRecord
 export type ModelsParser =
     | 'openai'
     | 'google'
+    | 'vertex'
     | 'anthropic'
     | 'antigravity'
     | 'copilot'
@@ -350,7 +352,7 @@ function buildModelsRequest(
                 url: vertexModelsURL(cred.location),
                 method: 'GET',
                 headers,
-                parser: 'google',
+                parser: 'vertex',
             }
         } catch {
             // Intentionally swallowed: invalid service account JSON
@@ -837,6 +839,23 @@ function readOpenAIStyleModels(json: any, now: number): ModelOption[] {
 }
 
 /**
+ * The Claude models of Vertex. The list of Vertex holds only Google's own models, and Vertex
+ * has no list of the partner models that a project enabled. So these ids come from the model
+ * details, after the Gemini rows.
+ */
+function readVertexClaudeModels(): ModelOption[] {
+    const items: ModelOption[] = []
+    for (const id of listModelDetailIds('vertex')) {
+        if (!id.startsWith('claude-')) continue
+        const details = getModelDetails('vertex', id)
+        const record: ModelOption = { label: details?.name || formatModelLabel(id), value: id }
+        if (details?.contextWindow) record.contextWindow = details.contextWindow
+        items.push(record)
+    }
+    return items
+}
+
+/**
  * Turns a provider's model list json into model records: one reader for each list shape.
  * A record holds what the list says (name, release day, tools, reasoning levels, plan
  * state, api path). Rows that are not chat models are left out.
@@ -862,6 +881,11 @@ export function parseModelsResponse(
     if (parser === 'antigravity') return readAntigravityModels(json, now)
     if (parser === 'copilot') return withoutListNoise(readCopilotModels(json, now))
     if (parser === 'google') return readGoogleModels(json, now)
+    if (parser === 'vertex') {
+        const google = readGoogleModels(json, now)
+        // a list with no Google model stays empty, as before: it is not a list of this key
+        return google.length > 0 ? [...google, ...readVertexClaudeModels()] : google
+    }
     if (parser === 'anthropic') {
         const items: ModelOption[] = []
         for (const m of json.data || []) {
@@ -892,6 +916,24 @@ export function pickPreferredModel(
         if (hit) return hit
     }
     return usable[0]
+}
+
+/**
+ * The headers of a model list request, ready to send. Vertex takes a Google token of the
+ * service account in place of the key, so the token is asked for here. Every other provider
+ * gets the headers of its request as they are.
+ */
+export async function modelsRequestHeaders(
+    provider: string,
+    apiKey: string,
+    headers: Record<string, string>,
+    fetchFn: typeof fetch = fetch
+): Promise<Record<string, string>> {
+    if ((provider !== 'vertex' && provider !== 'google-vertex') || headers.Authorization) {
+        return headers
+    }
+    const token = await getVertexAccessToken(parseVertexCredential(apiKey), fetchFn)
+    return { ...headers, Authorization: `Bearer ${token}` }
 }
 
 export type ModelIdsResult =
@@ -931,13 +973,7 @@ export async function fetchProviderModelIds(
                 }
             }
         }
-        if (
-            (provider === 'vertex' || provider === 'google-vertex') &&
-            !request.headers.Authorization
-        ) {
-            const token = await getVertexAccessToken(parseVertexCredential(apiKey), fetchFn)
-            request.headers = { ...request.headers, Authorization: `Bearer ${token}` }
-        }
+        request.headers = await modelsRequestHeaders(provider, apiKey, request.headers, fetchFn)
         const res = await fetchFn(request.url, {
             method: request.method,
             headers: request.headers,

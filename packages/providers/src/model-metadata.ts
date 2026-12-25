@@ -124,6 +124,11 @@ function providerEntries(provider: string): Record<string, Entry> | undefined {
     )
 }
 
+/** the model ids the details hold for a provider */
+export function listModelDetailIds(provider: string): string[] {
+    return Object.keys(providerEntries(provider) || {})
+}
+
 export function getModelDetails(provider: string, model: string): ModelDetails | undefined {
     const entries = providerEntries(provider)
     if (!entries || !model) return undefined

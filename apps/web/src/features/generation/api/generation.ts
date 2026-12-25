@@ -67,6 +67,11 @@ export type GenerationStreamEvent =
           }
       }
     | {
+          // the model works with nothing to show (a long silent thought)
+          type: 'ModelAlive'
+          data?: any
+      }
+    | {
           // the start of a cloud run: computer, clone, branch (S3)
           type: 'SetupStep'
           data: import('@/features/chat/lib/setupSteps').SetupStep

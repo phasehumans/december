@@ -145,6 +145,39 @@ export function splitInputSequences(raw: string): string[] {
     return sequences
 }
 
+/** One report of the mouse in the SGR form: `\x1b[<code;column;row` and `M`, or `m` for a release */
+interface MouseReport {
+    kind: 'press' | 'drag' | 'release' | 'wheel'
+    /** 0 left, 1 middle, 2 right, 3 none. For a wheel: 0 up, 1 down, 2 left, 3 right. */
+    button: number
+    /** The screen cell under the pointer, counted from 0 */
+    x: number
+    y: number
+    shift: boolean
+    alt: boolean
+    ctrl: boolean
+}
+
+/** Reads one SGR mouse sequence, or returns null when `seq` is not one */
+export function parseMouseReport(seq: string): MouseReport | null {
+    // eslint-disable-next-line no-control-regex
+    const match = /^\x1b\[<(\d+);(\d+);(\d+)([Mm])$/.exec(seq)
+    if (!match) return null
+    const code = Number(match[1])
+    const report = {
+        // Buttons past the first three (back, forward) are not the left button
+        button: (code & 3) + (code & 128 ? 8 : 0),
+        x: Math.max(0, Number(match[2]) - 1),
+        y: Math.max(0, Number(match[3]) - 1),
+        shift: (code & 4) !== 0,
+        alt: (code & 8) !== 0,
+        ctrl: (code & 16) !== 0,
+    }
+    if (code & 64) return { kind: 'wheel', ...report }
+    if (match[4] === 'm') return { kind: 'release', ...report }
+    return { kind: code & 32 ? 'drag' : 'press', ...report }
+}
+
 /**
  * The kitty keyboard protocol (#622). With flag 1 ("disambiguate escape codes") pushed, the
  * terminal sends modified keys as CSI u: `\x1b[<code>;<modifiers>u`. The app handles keys

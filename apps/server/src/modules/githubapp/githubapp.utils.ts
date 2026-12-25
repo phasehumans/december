@@ -719,5 +719,6 @@ export const toPullRequestStateEvent = (
         mergedAt: pr.merged_at ?? null,
         closedAt: pr.closed_at ?? null,
         updatedAt: typeof pr.updated_at === 'string' ? pr.updated_at : null,
+        ...(typeof pr.head?.sha === 'string' && pr.head.sha ? { headSha: pr.head.sha } : {}),
     }
 }

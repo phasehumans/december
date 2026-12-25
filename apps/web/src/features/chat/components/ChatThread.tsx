@@ -441,6 +441,7 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
                     statusSetAt={streamsHere ? liveMessage?.statusSetAt : undefined}
                     turnStartedAt={turnStartedAt}
                     agentStartedAt={streamsHere ? liveMessage?.agentStartedAt : undefined}
+                    modelAliveAt={streamsHere ? liveMessage?.modelAliveAt : undefined}
                     startStep={startStep}
                 />
             )}

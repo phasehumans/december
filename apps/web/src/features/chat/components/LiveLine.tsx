@@ -51,6 +51,8 @@ interface LiveLineProps {
     turnStartedAt: number
     /** epoch ms the agent started; null while its computer still starts */
     agentStartedAt?: number | null
+    /** epoch ms the model last said that it works, with nothing to show */
+    modelAliveAt?: number
     /** what the computer does before the agent starts, when it is known */
     startStep?: string
 }
@@ -66,6 +68,7 @@ export const LiveLine: React.FC<LiveLineProps> = ({
     statusSetAt,
     turnStartedAt,
     agentStartedAt,
+    modelAliveAt,
     startStep,
 }) => {
     const trackerRef = React.useRef<ActivityTracker | null>(null)
@@ -106,6 +109,7 @@ export const LiveLine: React.FC<LiveLineProps> = ({
             lastActivityAt: lastActivityRef.current,
             firstTokenAt: firstTokenRef.current,
             agentStartedAt: agentStartedAt ?? undefined,
+            modelAliveAt,
         }
     )
 

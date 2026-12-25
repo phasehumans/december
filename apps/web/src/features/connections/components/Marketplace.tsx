@@ -32,7 +32,7 @@ import { cn } from '@/shared/lib/utils'
 export const RUNS_COMMANDS = 'Plugins can run commands in your sessions.'
 
 /** the public skills repository, where the plugins of the marketplace are */
-export const CATALOG_URL = 'https://github.com/phasehumans/skills'
+export const CATALOG_URL = 'https://github.com/trydecember/skills'
 
 /** the link beside the Marketplace heading */
 export const CatalogLink: React.FC = () => (

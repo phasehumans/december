@@ -102,6 +102,18 @@ describe('the one command of a computer step', () => {
         expect(result.ran[0]!.settleMs).toBeLessThan(400)
     })
 
+    it('says how long the size read took, apart from the action', async () => {
+        program(
+            'xdotool',
+            `case "$1" in getdisplaygeometry) sleep 0.15; cat '${at('size')}';; *) :;; esac`
+        )
+        const result = await run({ actions: [{ command: act('click 1'), settleMs: 0 }] })
+        expect(result.sizeOutput).toStartWith('1024 768\n')
+        expect(result.sizeMs).toBeGreaterThanOrEqual(140)
+        expect(result.sizeMs).toBeLessThan(1000)
+        expect(result.ran[0]!.actionMs).toBeLessThan(100)
+    })
+
     it('a screen that never stops moving waits for the cap, not longer', async () => {
         writeFileSync(at('moving'), '')
         const result = await run({ actions: [{ command: act('click 1'), settleMs: 400 }] })

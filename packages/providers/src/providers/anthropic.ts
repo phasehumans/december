@@ -115,6 +115,25 @@ export function isAnthropicApi(baseURL?: string): boolean {
     }
 }
 
+/**
+ * Claude on Google Vertex AI: Anthropic's own models behind an address of Google. It takes
+ * the thinking binding setting and tool input streaming, as Anthropic's api does. It does
+ * not run the web search tool that December uses.
+ */
+export function isVertexClaudeApi(baseURL?: string): boolean {
+    if (!baseURL) return false
+    try {
+        const url = new URL(baseURL)
+        return (
+            /^([a-z0-9-]+-)?aiplatform\.((us|eu)\.rep\.)?googleapis\.com$/.test(url.hostname) &&
+            url.pathname.includes('/publishers/anthropic/')
+        )
+    } catch {
+        // Intentionally swallowed: a base url that does not parse is not Vertex
+        return false
+    }
+}
+
 /** the anthropic-beta header with one more beta, keeping the ones already there */
 export function withAnthropicBeta(existing: string | undefined, beta: string): string {
     const betas = (existing || '')
@@ -185,7 +204,7 @@ export function anthropicProvider(
     // a thinking block is signed with everything before it. when that history changes
     // (an old tool output trimmed, a failed turn hidden), anthropic drops the stale
     // blocks with this setting, where it would otherwise reject the whole request
-    const bindsThinking = isAnthropicApi(resolvedBaseURL)
+    const bindsThinking = isAnthropicApi(resolvedBaseURL) || isVertexClaudeApi(resolvedBaseURL)
     const thinkingBetaHeader = withAnthropicBeta(
         (client as any)._options?.defaultHeaders?.['anthropic-beta'],
         THINKING_BINDING_BETA
@@ -199,7 +218,7 @@ export function anthropicProvider(
     // without it the api holds back a big value (a file's content) until it is whole: minutes
     // with no event, which the stream timer takes for a dead connection. a compatible api
     // may refuse the field
-    const streamsToolInput = isAnthropicApi(endpoint)
+    const streamsToolInput = isAnthropicApi(endpoint) || isVertexClaudeApi(endpoint)
     const hasApiKey = Boolean((client as any).apiKey) && !(client as any).authToken
     const searchesTheWeb = !usesBearer && hasApiKey && Boolean(endpoint) && isAnthropicApi(endpoint)
     // tokens of web searches since the last answer (see createSearchUsageLedger)

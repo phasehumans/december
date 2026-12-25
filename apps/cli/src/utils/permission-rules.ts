@@ -151,6 +151,15 @@ export function findDenyRule(
 }
 
 /** the allow rule that approves this call, if any */
+/**
+ * True when the allow rules hold this target itself. A call that asks in every mode (a
+ * secret file, a typed `$NAME`) is covered by its own rule only, wherever it is in the list.
+ */
+export function hasExactAllowRule(target: string, workspaceDir: string): boolean {
+    const rules = readPermissionRules(workspaceDir)
+    return [...rules.allow.project, ...rules.allow.global].some((rule) => rule.trim() === target)
+}
+
 export function findAllowRule(
     toolCall: { name: string; input?: any },
     workspaceDir: string

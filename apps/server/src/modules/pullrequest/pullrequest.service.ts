@@ -44,6 +44,7 @@ import {
     toPrFile,
     toPrState,
     toPullRequestError,
+    toPullRequestChecksEvent,
     toPullRequestWebhookTarget,
     toReviewDecision,
     toRunCheck,
@@ -70,6 +71,7 @@ import type {
     MergeMethod,
     MergePullRequest,
     NotifyPullRequestWebhook,
+    SyncPullRequestChecks,
     PostPullRequestComment,
     PrCheck,
     PrCommit,
@@ -832,6 +834,17 @@ const notifyPullRequestWebhook = async (data: NotifyPullRequestWebhook) => {
     return { notified: sessions.length }
 }
 
+/**
+ * A GitHub webhook about checks (#672): the sessions of December pull requests keep the
+ * state of the checks on their head commit, for the lists.
+ */
+const syncPullRequestChecks = async (data: SyncPullRequestChecks) => {
+    const { event, payload } = data
+    const checks = toPullRequestChecksEvent(event, payload)
+    if (!checks) return { updated: 0 }
+    return sessionService.applyPullRequestChecks({ gitProvider: 'GITHUB', ...checks })
+}
+
 export const pullRequestService = {
     getPullRequestDetail,
     getPullRequestTimeline,
@@ -847,4 +860,5 @@ export const pullRequestService = {
     setPullRequestFileViewed,
     deletePullRequestBranch,
     notifyPullRequestWebhook,
+    syncPullRequestChecks,
 }

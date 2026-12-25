@@ -47,6 +47,7 @@ const { workspaceAPI } = await import('../src/features/preview/api/workspace')
 const { sessionAPI } = await import('../src/features/sessions/api/session')
 const { vncLoader, screenRetry, screenLinger } =
     await import('../src/features/preview/hooks/useComputerScreen')
+const { screenFitRetry } = await import('../src/features/preview/hooks/useScreenFit')
 const lib = await import('../src/features/preview/lib/computerScreen')
 const activity = await import('../src/features/preview/lib/computerActivity')
 const startRequest = await import('../src/features/preview/lib/computerStartRequest')
@@ -62,6 +63,7 @@ const RETRY = { ...screenRetry, delaysMs: [...screenRetry.delaysMs] }
 const LINGER_MS = screenLinger.ms
 const LINGER_TAB_MS = screenLinger.tabMs
 const QUIET = { ...computerQuiet }
+const FIT_WAITS_MS = [...screenFitRetry.waitsMs]
 
 class FakeSocket {
     url: string
@@ -282,6 +284,7 @@ beforeEach(() => {
     screenLinger.tabMs = 80
     computerQuiet.ms = 60
     computerQuiet.tryNowMs = 120
+    screenFitRetry.waitsMs = [40, 40]
     api = fakeApi()
 })
 
@@ -291,6 +294,7 @@ afterEach(() => {
     screenLinger.ms = LINGER_MS
     screenLinger.tabMs = LINGER_TAB_MS
     Object.assign(computerQuiet, QUIET)
+    screenFitRetry.waitsMs = [...FIT_WAITS_MS]
     stageObservers.clear()
     Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
     // the next test file shares the screen store: nothing of these tests stays in it
@@ -306,6 +310,10 @@ afterAll(() => {
 })
 
 describe('the knobs for tests', () => {
+    it('a refused screen size is sent again after 3 s and after 10 s more', () => {
+        expect(FIT_WAITS_MS).toEqual([3_000, 10_000])
+    })
+
     it('ship with the real waits: 2 min of tries, 2 min of linger, 1.5 s of quiet', () => {
         // the waits between the tries are not read here: another test file of the same run
         // may have shortened them before this one loads
@@ -1464,6 +1472,54 @@ describe('ZM1-C + ZM2-B + SP5-B: the screen takes the size of the tab', () => {
             expect(lib.getComputerScreen('s1').size).toEqual({ width: 1280, height: 816 })
         )
     })
+
+    // #681: a size the server did not take left the screen in the wrong shape (black bars)
+    it('a size the server did not take is sent again, and the answer is kept', async () => {
+        setStage(1400, 900)
+        api.setSize.mockRejectedValueOnce(
+            new ApiError('Could not change the screen size. Try again.', 502)
+        )
+        await live()
+        await waitFor(() => expect(api.setSize).toHaveBeenCalledTimes(2), { timeout: 3_000 })
+        expect(api.setSize.mock.calls[1]![1]).toEqual({ width: 1280, height: 816 })
+        await waitFor(() =>
+            expect(lib.getComputerScreen('s1').size).toEqual({ width: 1280, height: 816 })
+        )
+        // the server took it: nothing more is sent
+        await wait(200)
+        expect(api.setSize).toHaveBeenCalledTimes(2)
+    }, 8_000)
+
+    it('a size the server never takes is sent three times, then no more', async () => {
+        setStage(1400, 900)
+        api.setSize.mockRejectedValue(new ApiError('The screen is off.', 409))
+        await live()
+        await waitFor(() => expect(api.setSize).toHaveBeenCalledTimes(3), { timeout: 3_000 })
+        await wait(300)
+        expect(api.setSize).toHaveBeenCalledTimes(3)
+    }, 8_000)
+
+    it('a size that is outside the limits of the server is not sent again', async () => {
+        setStage(1400, 900)
+        api.setSize.mockRejectedValue(new ApiError('Width 800-1600 and height 500-1200', 400))
+        await live()
+        await waitFor(() => expect(api.setSize).toHaveBeenCalledTimes(1), { timeout: 2_000 })
+        await wait(300)
+        expect(api.setSize).toHaveBeenCalledTimes(1)
+    }, 8_000)
+
+    it('a stage that changes while a refused size waits sends only its new size', async () => {
+        screenFitRetry.waitsMs = [600, 600]
+        setStage(1400, 900)
+        api.setSize.mockRejectedValueOnce(new ApiError('Bad gateway', 502))
+        await live()
+        await waitFor(() => expect(api.setSize).toHaveBeenCalledTimes(1), { timeout: 2_000 })
+        resizeStage(1100, 900)
+        await waitFor(() => expect(api.setSize).toHaveBeenCalledTimes(2), { timeout: 2_000 })
+        expect(api.setSize.mock.calls[1]![1]).toEqual({ width: 1096, height: 896 })
+        await wait(800)
+        expect(api.setSize).toHaveBeenCalledTimes(2)
+    }, 10_000)
 
     it('a tab that was fitted, hidden and shown again at another size is fitted once more', async () => {
         setStage(1400, 900)

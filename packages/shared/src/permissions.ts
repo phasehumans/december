@@ -1,7 +1,7 @@
 import os from 'node:os'
 import path from 'node:path'
 
-import { SHELL_TOOL_NAMES, shellCommandOf } from './permission-rules'
+import { SHELL_TOOL_NAMES, shellCommandOf, typedSecretNameOf } from './permission-rules'
 import { isInvalidToolInput, parseToolInput } from './utils/json'
 import {
     isShell,
@@ -18,6 +18,8 @@ export interface OperationClassification {
     tier: PermissionTier
     isSystemBlocked?: boolean
     isSecretAccess?: boolean
+    /** the call types the value of this environment variable into a page */
+    secretEnvName?: string
     /** the input is not whole JSON: nobody can say what the call does, so it must not run */
     isInvalidInput?: boolean
     reason?: string
@@ -82,6 +84,7 @@ const SECRET_PATTERNS = [
 const SAFE_TOOLS = new Set([
     'read_file',
     'view_file',
+    'view_image',
     'find_files',
     'find_by_name',
     'grep_search',
@@ -454,6 +457,18 @@ export function classifyOperation(
             tier: 'modifying',
             isSecretAccess: true,
             reason: `Access to workspace secret file: ${secret}`,
+        }
+    }
+
+    // a page gets a value from the environment of the user: it asks as a secret file does,
+    // also when the path guard is off
+    const typedSecret = typedSecretNameOf({ name, input })
+    if (typedSecret) {
+        return {
+            tier: 'modifying',
+            isSecretAccess: true,
+            secretEnvName: typedSecret,
+            reason: `Types the value of $${typedSecret} into a page`,
         }
     }
 

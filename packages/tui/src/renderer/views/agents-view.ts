@@ -55,6 +55,8 @@ export interface AgentRow {
     pr?: number
     /** O2-A: the pull request's state, when known */
     prState?: AgentPrState
+    /** the checks on the pull request's newest commit, when known */
+    prChecks?: AgentPrChecks
     prUrl?: string
     prTitle?: string
     /** O7-A: the preview header. The model's display name */
@@ -69,6 +71,8 @@ export interface AgentRow {
 }
 
 export type AgentPrState = 'open' | 'draft' | 'merged' | 'closed'
+
+export type AgentPrChecks = 'pending' | 'passing' | 'failing'
 
 /** O1-A: one file the session changed, for the Changes tab */
 export interface AgentFileChange {
@@ -250,8 +254,16 @@ export function agentRowMeta(row: AgentRow): MetaPart[] {
     return parts
 }
 
-/** O2-A: the PR number coloured by its state, or "merged" */
+/**
+ * O2-A: the PR number coloured by its state, or "merged". A pull request that is not merged
+ * or closed takes the colour of its checks when they are known: yellow while they run or
+ * fail, green when they pass.
+ */
 export function prPart(row: AgentRow): MetaPart {
+    if (row.prChecks && row.prState !== 'merged' && row.prState !== 'closed') {
+        const color = row.prChecks === 'passing' ? THEME.colors.success : THEME.colors.warning
+        return { text: `#${row.pr}`, color }
+    }
     switch (row.prState) {
         case 'merged':
             return { text: 'merged', color: THEME.colors.muted }
@@ -988,7 +1000,10 @@ export function changesLines(changes: AgentsViewProps['changes'], width: number)
 export function prLines(row: AgentRow, width: number): FormattedLine[] {
     if (!row.pr) return []
     const lines: FormattedLine[] = []
-    const number = prPart({ ...row, prState: row.prState === 'merged' ? 'open' : row.prState })
+    // a merged pull request keeps the colour of an open one here, whatever its checks were
+    const number = prPart(
+        row.prState === 'merged' ? { ...row, prState: 'open', prChecks: undefined } : row
+    )
     lines.push([
         { text: `#${row.pr}`, style: { fg: number.color } },
         { text: ' ' },

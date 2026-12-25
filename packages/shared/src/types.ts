@@ -12,6 +12,11 @@ export interface ToolExecuteContext {
     activateTool?: (toolName: string) => boolean
     /** the id of the tool call being run (steps of the Computer tab map to chat rows by it) */
     toolCallId?: string
+    /**
+     * Numbers about the call (the ms of its parts, sizes in bytes) for the tracer, next to
+     * the time of the whole call. The model does not read them
+     */
+    onTiming?: (timing: Record<string, number>) => void
 }
 export interface Message {
     role: Role
@@ -107,6 +112,11 @@ export interface AgentHooks {
         result: ToolResult
     ) => Promise<{ result?: string; error?: string } | void>
     shouldStopAfterTurn?: () => Promise<boolean>
+    /**
+     * Runs before each model call of a run. `{ stop: true }` ends the run there: the call
+     * is not made, and queued messages wait for the next run.
+     */
+    beforeModelCall?: () => Promise<{ stop?: boolean } | void>
     /**
      * Runs when the agent is about to end its turn (no more tool calls). Returning
      * `{ continue: true, message }` adds `message` as a user message and keeps going.

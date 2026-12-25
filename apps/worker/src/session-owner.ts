@@ -11,6 +11,10 @@ import { hostname } from 'node:os'
 /** this worker, unique across hosts and restarts */
 export const WORKER_ID = `${hostname()}-${process.pid}-${randomUUID().slice(0, 8)}`
 
+/**
+ * How long a claim lives with no refresh, when the caller names no time. After a worker
+ * crash the key stays this long, and no other worker serves the session until it is gone.
+ */
 const OWNER_TTL_SECONDS = 60
 /** how long a worker with no sandbox in memory waits before it claims */
 export const OWNER_DEFER_MS = 250
@@ -31,8 +35,23 @@ interface ClaimOwner {
     key: string
     /** this worker holds the sandbox in memory */
     hasLocal: boolean
+    /** how long the claim lives with no refresh. It must outlive a few missed refreshes */
+    ttlSeconds?: number
     sleep?: (ms: number) => Promise<void>
 }
+
+interface CheckOwner {
+    redis: OwnerRedis | null
+    key: string
+    /** the same time the claim was made with */
+    ttlSeconds?: number
+}
+
+/**
+ * `held`: this worker holds the key, and its expiry is pushed forward. `lost`: another worker
+ * holds it. `unknown`: Redis could not be asked.
+ */
+export type OwnerCheck = 'held' | 'lost' | 'unknown'
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
@@ -42,16 +61,16 @@ const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(r
  * two shells.
  */
 export const claimOwner = async (data: ClaimOwner): Promise<boolean> => {
-    const { redis, key, hasLocal, sleep = defaultSleep } = data
+    const { redis, key, hasLocal, sleep = defaultSleep, ttlSeconds = OWNER_TTL_SECONDS } = data
     if (!redis || typeof redis.set !== 'function') return true
     if (redis.status !== undefined && redis.status !== 'ready') return hasLocal
     try {
         if (!hasLocal) await sleep(OWNER_DEFER_MS)
-        const result = await redis.set(key, WORKER_ID, 'EX', OWNER_TTL_SECONDS, 'NX')
+        const result = await redis.set(key, WORKER_ID, 'EX', ttlSeconds, 'NX')
         if (result === 'OK') return true
         const current = typeof redis.get === 'function' ? await redis.get(key) : null
         if (current === WORKER_ID) {
-            if (typeof redis.expire === 'function') await redis.expire(key, OWNER_TTL_SECONDS)
+            if (typeof redis.expire === 'function') await redis.expire(key, ttlSeconds)
             return true
         }
         return false
@@ -74,30 +93,33 @@ export const releaseOwner = async (data: { redis: OwnerRedis | null; key: string
     })
 }
 
-/** true while this worker still holds the key; pushes its expiry forward */
-export const refreshOwner = async (data: {
-    redis: OwnerRedis | null
-    key: string
-}): Promise<boolean> => {
-    const { redis, key } = data
-    if (!redis || typeof redis.get !== 'function') return true
-    if (redis.status !== undefined && redis.status !== 'ready') return true
+/** asks Redis who holds the key, and pushes its expiry forward while this worker does */
+export const checkOwner = async (data: CheckOwner): Promise<OwnerCheck> => {
+    const { redis, key, ttlSeconds = OWNER_TTL_SECONDS } = data
+    if (!redis || typeof redis.get !== 'function') return 'held'
+    if (redis.status !== undefined && redis.status !== 'ready') return 'unknown'
     try {
         const current = await redis.get(key)
-        if (current !== null && current !== WORKER_ID) return false
+        if (current !== null && current !== WORKER_ID) return 'lost'
         if (current === null) {
             // the key ran out (a slow tick): take it again unless someone else did
-            const result = await redis.set?.(key, WORKER_ID, 'EX', OWNER_TTL_SECONDS, 'NX')
-            return result === 'OK'
+            const result = await redis.set?.(key, WORKER_ID, 'EX', ttlSeconds, 'NX')
+            return result === 'OK' ? 'held' : 'lost'
         }
-        if (typeof redis.expire === 'function') await redis.expire(key, OWNER_TTL_SECONDS)
-        return true
+        if (typeof redis.expire === 'function') await redis.expire(key, ttlSeconds)
+        return 'held'
     } catch (error) {
-        // Redis is down: keep serving; the claim is checked again on the next tick
         console.warn(`[SessionOwner] could not refresh ${key}:`, (error as Error)?.message || error)
-        return true
+        return 'unknown'
     }
 }
+
+/**
+ * True while this worker still holds the key; pushes its expiry forward. When Redis is down
+ * the worker keeps serving, and the claim is checked again on the next tick.
+ */
+export const refreshOwner = async (data: CheckOwner): Promise<boolean> =>
+    (await checkOwner(data)) !== 'lost'
 
 /** the sockets that look at a session's terminal or screen, on every worker */
 export class ViewerSet {

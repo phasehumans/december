@@ -4,6 +4,24 @@ import { findMatchingRule, getPermissionTarget, matchesRule } from '../../src/pe
 import { extractTargetPaths } from '../../src/permissions'
 
 describe('permission rules (Unit)', () => {
+    test('a typed $NAME has a target with the name, the field and the site (#706)', () => {
+        const call = (input: Record<string, unknown>) => ({
+            name: 'browser_action',
+            input: JSON.stringify({ action: 'type', selector: '#pw', ...input }),
+        })
+        expect(getPermissionTarget(call({ text: '$TEST_LOGIN_PASSWORD' }))).toBe(
+            'browser_action: type $TEST_LOGIN_PASSWORD into #pw'
+        )
+        expect(
+            getPermissionTarget(call({ text: '${APP_PW}', page: 'http://localhost:3000' }))
+        ).toBe('browser_action: type $APP_PW into #pw on http://localhost:3000')
+        expect(getPermissionTarget(call({ text: '$5' }))).toBe('browser_action')
+        // an allow rule for the tool does not cover it by its target, a deny rule still does
+        const typed = call({ text: '$APP_PW' })
+        expect(findMatchingRule(['browser_action'], typed)).toBe('browser_action')
+        expect(matchesRule('browser_action', getPermissionTarget(typed))).toBe(false)
+    })
+
     test('the target of a file tool is "<tool>: <path>" for every name the tools accept', () => {
         // read_file, edit_file and write_file take path, filePath, file_path and file
         for (const key of ['path', 'filePath', 'file_path', 'file', 'TargetFile', 'AbsolutePath']) {

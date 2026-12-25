@@ -51,6 +51,10 @@ export const KEYBINDING_ACTIONS = {
     searchPrompts: { description: 'Search old prompts', defaults: ['ctrl+r'] },
     stashPrompt: { description: 'Put the prompt aside, or bring it back', defaults: ['ctrl+s'] },
     editPrompt: { description: 'Write the prompt in your editor', defaults: ['ctrl+g'] },
+    pastePicture: {
+        description: 'Paste a picture from the clipboard',
+        defaults: ['ctrl+v', 'alt+v'],
+    },
     openSteps: { description: 'Show every step in full', defaults: ['ctrl+f'] },
     redraw: { description: 'Redraw the screen', defaults: ['alt+r'], global: true },
     moveToBackground: {

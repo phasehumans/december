@@ -23,6 +23,8 @@ export interface ToolTraceData {
     output?: string
     error?: string
     durationMs: number
+    /** the parts of the call that the tool measured itself (ToolExecuteContext.onTiming) */
+    timing?: Record<string, number>
 }
 
 export interface AgentTracer {

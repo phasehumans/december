@@ -14,7 +14,12 @@ import { cleanupTestUser, createSignedInUser } from '../helpers'
 import type { AddressInfo } from 'net'
 import type { Socket } from 'socket.io-client'
 
-type StatusEvent = { sessionId: string; vmStatus: string; needsAnswer: boolean }
+type StatusEvent = {
+    sessionId: string
+    vmStatus: string
+    needsAnswer: boolean
+    prChecks: string | null
+}
 
 // R2 + R3 + R5: a running session shows as running in every list and tab
 describe('the run state of a session', () => {
@@ -138,6 +143,8 @@ describe('the run state of a session', () => {
             sessionId,
             vmStatus: 'PROVISIONING',
             needsAnswer: false,
+            // a session with no pull request has no checks (#672)
+            prChecks: null,
         })
         expect(strangerEvents.some((event) => event.sessionId === sessionId)).toBe(false)
     })
@@ -212,6 +219,7 @@ describe('the run state of a session', () => {
             sessionId,
             vmStatus: 'RUNNING',
             needsAnswer: true,
+            prChecks: null,
         })
         expect((await listRow(sessionId))?.needsAnswer).toBe(true)
 

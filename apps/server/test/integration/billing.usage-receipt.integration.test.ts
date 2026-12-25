@@ -455,6 +455,33 @@ describe('GET /billing/transactions/:id/receipt', () => {
         expect(pdf).toContain('(Asha \\(Receipt\\) Rao) Tj')
         expect(pdf).toContain(`(usage-receipt-owner-${stamp}@example.com) Tj`)
         expect(pdf).not.toMatch(/tax|gst/i)
+        // a payment from before the fee (#668): no fee line
+        expect(pdf).not.toContain('Processing fee')
+    })
+
+    it('shows the fee of a payment that has one, and a total of the credits plus the fee', async () => {
+        // $20.00 of credits and the 5% fee of $1.00, charged at 95.26
+        const paid = await prisma.walletTransaction.create({
+            data: {
+                userId: ownerId,
+                amountInCents: 2000,
+                currency: 'USD',
+                provider: 'RAZORPAY',
+                status: 'SUCCESS',
+                providerOrderId: 'order_fee_668',
+                providerPaymentId: 'pay_Fee668',
+                metadata: { amountInPaise: 200046, usdToInrRate: 95.26, feeInCents: 100 },
+            },
+        })
+
+        const res = await getPdf(ownerToken, paid.id)
+
+        expect(res.status).toBe(200)
+        const pdf = (res.body as Buffer).toString('latin1')
+        expect(pdf).toContain('(Amount paid: INR 2,000.46) Tj')
+        expect(pdf).toContain('(Credits added: USD 20.00) Tj')
+        expect(pdf).toContain('(Processing fee: USD 1.00) Tj')
+        expect(pdf).toContain('(Payment ID: pay_Fee668) Tj')
     })
 
     it('shows the amount in USD when the payment has no INR amount', async () => {

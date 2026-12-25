@@ -1,4 +1,4 @@
-// Made by scripts/sync-skills.ts from phasehumans/skills. Do not edit it here.
+// Made by scripts/sync-skills.ts from trydecember/skills. Do not edit it here.
 import type { BuiltInPluginFile } from './plugin-catalog'
 
 /** the skill files of the built-in plugins, by plugin name */

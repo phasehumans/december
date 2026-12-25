@@ -170,7 +170,10 @@ export const buildComputerScript = (data: ComputerScriptInput): string => {
         ...HELPERS,
         `_dec_want='${real.width} ${real.height}'`,
         '_dec_shot=1',
+        '_dec_now; _dec_from=$_dec_t',
         '_dec_size; _dec_say "size $_dec_geo"',
+        // how long the size read took, for the times of the step
+        '_dec_since "$_dec_from"; _dec_say "sized $_dec_ms"',
         `_dec_say "file $(head -n 1 ${SCREEN_SIZE_FILE})"`,
         // the size this command read decides, not a second read
         'if [[ $_dec_geo =~ ^[0-9]{2,5}\' \'[0-9]{2,5}$ ]] && [ "$_dec_geo" != "$_dec_want" ]; then _dec_say other; exit 0; fi',
@@ -204,6 +207,8 @@ export type ScriptStop =
 export type ScriptResult = {
     /** the size lines, for parseSizeReading */
     sizeOutput: string
+    /** the time of the size read */
+    sizeMs: number
     /** the screen has another size than the commands were made for: nothing ran */
     otherSize: boolean
     /** the time of each action that ran, in order */
@@ -232,6 +237,7 @@ const wholePicture = (base64: string | undefined, size: number): Uint8Array | nu
 export const parseComputerScript = (output: string): ScriptResult => {
     const result: ScriptResult = {
         sizeOutput: '',
+        sizeMs: 0,
         otherSize: false,
         ran: [],
         stop: null,
@@ -254,6 +260,10 @@ export const parseComputerScript = (output: string): ScriptResult => {
             case 'size':
             case 'file': {
                 result.sizeOutput += `${args.join(' ')}\n`
+                break
+            }
+            case 'sized': {
+                result.sizeMs = number(0)
                 break
             }
             case 'other': {

@@ -53,6 +53,21 @@ export const cutScrollback = (text: string, limit: number): string => {
     return text.slice(firstClean ?? text.length)
 }
 
+/**
+ * The saved output without a sequence that its end cuts off. Output that is read later, over
+ * a new connection to the shell, is added after it: a terminal would read the start of that
+ * output as the rest of the sequence.
+ */
+export const withoutOpenEnd = (text: string): string => {
+    let at = 0
+    while (at < text.length) {
+        const end = endOfUnit(text, at)
+        if (end === null) return text.slice(0, at)
+        at = end
+    }
+    return text
+}
+
 // questions a program asks its terminal: the cursor place and status, the device, a mode, the
 // keyboard flags, a colour, a setting
 const QUERIES =

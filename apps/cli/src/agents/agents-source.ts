@@ -12,7 +12,14 @@ import { trimForTransfer } from './session-facts'
 
 import type { AgentsResponse, LiveSessionHost, LiveStatus } from './types'
 import type { FileSessionRepository } from '../file-session-repository'
-import type { AgentAnswer, AgentPrState, AgentRow, AgentsSource, MessageItem } from '@december/tui'
+import type {
+    AgentAnswer,
+    AgentPrChecks,
+    AgentPrState,
+    AgentRow,
+    AgentsSource,
+    MessageItem,
+} from '@december/tui'
 
 const LOCAL_POLL_MS = 1_000
 const RECENT_POLL_MS = 20_000
@@ -99,6 +106,10 @@ function toPrState(value: unknown): AgentPrState | undefined {
         : undefined
 }
 
+function toPrChecks(value: unknown): AgentPrChecks | undefined {
+    return value === 'pending' || value === 'passing' || value === 'failing' ? value : undefined
+}
+
 export function cloudRow(state: CloudSessionState, seenAt: number | undefined): AgentRow {
     const { item } = state
     const updatedAt = Date.parse(item.updatedAt) || Date.now()
@@ -129,6 +140,7 @@ export function cloudRow(state: CloudSessionState, seenAt: number | undefined): 
                 : undefined,
         pr: item.prNumber ?? undefined,
         prState: toPrState(item.prState),
+        prChecks: toPrChecks(item.prChecks),
         prUrl: item.prUrl ?? undefined,
         prTitle: item.prTitle ?? undefined,
         added: item.prAdditions ?? undefined,

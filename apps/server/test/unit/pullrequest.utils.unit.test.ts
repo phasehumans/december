@@ -15,6 +15,7 @@ import {
     toPrCommit,
     toPrFile,
     toPrState,
+    toPullRequestChecksEvent,
     toPullRequestError,
     toPullRequestWebhookTarget,
     toReviewDecision,
@@ -635,5 +636,133 @@ describe('toPullRequestWebhookTarget', () => {
         expect(
             toPullRequestWebhookTarget('pull_request', { pull_request: { number: 1 } })
         ).toBeNull()
+    })
+})
+
+describe('toPullRequestChecksEvent', () => {
+    const repository = { id: 99, name: 'web', owner: { login: 'acme' } }
+    const suite = (over: object = {}) => ({
+        id: 501,
+        head_sha: 'aaa',
+        status: 'completed',
+        conclusion: 'success',
+        updated_at: '2026-12-25T10:00:30Z',
+        pull_requests: [{ number: 4, head: { sha: 'aaa' } }],
+        ...over,
+    })
+    const run = (over: object = {}) => ({
+        id: 9001,
+        head_sha: 'aaa',
+        status: 'in_progress',
+        conclusion: null,
+        started_at: '2026-12-25T10:00:05Z',
+        check_suite: { id: 501, head_sha: 'aaa' },
+        pull_requests: [{ number: 4, head: { sha: 'aaa' } }],
+        ...over,
+    })
+    const completed = (over: object = {}) =>
+        toPullRequestChecksEvent('check_suite', {
+            action: 'completed',
+            repository,
+            check_suite: suite(over),
+        })
+
+    it('a finished suite that passed', () => {
+        expect(completed()).toEqual({
+            repoId: '99',
+            repoOwner: 'acme',
+            repoName: 'web',
+            numbers: [4],
+            headSha: 'aaa',
+            suiteId: '501',
+            state: 'passing',
+            at: '2026-12-25T10:00:30Z',
+        })
+        for (const conclusion of ['neutral', 'skipped']) {
+            expect(completed({ conclusion })?.state).toBe('passing')
+        }
+    })
+
+    it('a finished suite that failed, as the Checks list of the pull request counts it', () => {
+        for (const conclusion of [
+            'failure',
+            'timed_out',
+            'cancelled',
+            'action_required',
+            'startup_failure',
+        ]) {
+            expect(completed({ conclusion })?.state).toBe('failing')
+        }
+    })
+
+    it('a run that waits or works makes its suite pending', () => {
+        for (const status of ['queued', 'in_progress', 'waiting']) {
+            expect(
+                toPullRequestChecksEvent('check_run', {
+                    action: 'created',
+                    repository,
+                    check_run: run({ status }),
+                })
+            ).toEqual({
+                repoId: '99',
+                repoOwner: 'acme',
+                repoName: 'web',
+                numbers: [4],
+                headSha: 'aaa',
+                suiteId: '501',
+                state: 'pending',
+                at: '2026-12-25T10:00:05Z',
+            })
+        }
+    })
+
+    it('the end of one run says nothing: the suite says when all are done', () => {
+        expect(
+            toPullRequestChecksEvent('check_run', {
+                action: 'completed',
+                repository,
+                check_run: run({ status: 'completed', conclusion: 'failure' }),
+            })
+        ).toBeNull()
+    })
+
+    it('a suite that was only asked for is not pending: no check may ever run in it', () => {
+        for (const action of ['requested', 'rerequested']) {
+            expect(
+                toPullRequestChecksEvent('check_suite', {
+                    action,
+                    repository,
+                    check_suite: suite({ status: 'queued', conclusion: null }),
+                })
+            ).toBeNull()
+        }
+    })
+
+    it('only the pull requests whose head is this commit', () => {
+        expect(
+            completed({
+                pull_requests: [
+                    { number: 4, head: { sha: 'aaa' } },
+                    { number: 5, head: { sha: 'bbb' } },
+                    { number: 4, head: { sha: 'aaa' } },
+                ],
+            })?.numbers
+        ).toEqual([4])
+        expect(completed({ pull_requests: [{ number: 5, head: { sha: 'bbb' } }] })).toBeNull()
+        // a commit of a fork, or of no pull request
+        expect(completed({ pull_requests: [] })).toBeNull()
+    })
+
+    it('other events and payloads with no repository, commit or suite are null', () => {
+        expect(toPullRequestChecksEvent('pull_request', { repository })).toBeNull()
+        expect(
+            toPullRequestChecksEvent('check_suite', { action: 'completed', check_suite: suite() })
+        ).toBeNull()
+        expect(completed({ head_sha: undefined })).toBeNull()
+        expect(completed({ id: undefined })).toBeNull()
+    })
+
+    it('an event with no time has none', () => {
+        expect(completed({ updated_at: undefined })?.at).toBeNull()
     })
 })

@@ -382,6 +382,8 @@ interface LiveLineTimes {
     firstTokenAt: number
     /** when the agent started, after its computer: the provider is waited for from here */
     agentStartedAt?: number
+    /** the last time the model said that it works, with nothing to show */
+    modelAliveAt?: number
 }
 
 /** how long a phase keeps its detail before a new one shows; a start step shows at once */
@@ -482,7 +484,10 @@ export class ActivityTracker {
         const streamsHere = input.blocks !== null
         const noTokenYet = times.firstTokenAt === 0
         const agentSince = Math.max(times.agentStartedAt ?? 0, times.turnStartedAt)
-        const quietMs = now - Math.max(times.lastActivityAt, agentSince)
+        // a long thought can show nothing for minutes. the model says that it works then:
+        // the provider is not silent, and nobody waits for its first answer
+        const aliveAt = times.modelAliveAt ?? 0
+        const quietMs = now - Math.max(times.lastActivityAt, agentSince, aliveAt)
         const stalled =
             streamsHere &&
             !awaitsAgent &&
@@ -505,6 +510,7 @@ export class ActivityTracker {
                 streamsHere &&
                 !awaitsAgent &&
                 noTokenYet &&
+                aliveAt < agentSince &&
                 now - agentSince >= PROVIDER_WAIT_MS
             ) {
                 meta.push('waiting on provider')

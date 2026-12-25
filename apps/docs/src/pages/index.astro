@@ -48,7 +48,8 @@ const adoptionStats = [
 // fact from the code or the docs (docs/integrations: credits, own keys, spend limits). "$1" is
 // the smallest credit payment (MIN_TOP_UP_USD in the web app). A run on your own keys uses no
 // credits, and there is no charge for computer time. Credits run the Claude models only
-// (WALLET_MODELS in packages/shared).
+// (WALLET_MODELS in packages/shared). A credit payment has a 5% fee on top (CREDIT_FEE_PERCENT
+// in packages/shared). The lines about your own keys stay true: no fee there.
 const pricingPlans = [
   {
     label: 'Terminal',
@@ -79,7 +80,7 @@ const pricingPlans = [
     caption: 'Buy credits when you need them',
     lines: [
       'Claude models, no key needed',
-      'Pay only for the tokens you use',
+      'Pay for the tokens you use, plus a 5% fee on each payment',
       'Spend limits per session or day',
     ],
   },

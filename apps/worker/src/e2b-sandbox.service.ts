@@ -58,6 +58,7 @@ import {
 import { getGithubRunToken, prepareGithubWorkspace } from './github-run'
 import { runModelConfig } from './llm-source'
 import { waitForMachineStart } from './machine-start'
+import { createModelAlivePulse } from './model-alive'
 import { clearPendingQuestion } from './pending-question'
 import {
     activePlugins,
@@ -118,6 +119,7 @@ import { buildDenyRulesHook, buildTurnPrompt, createTurnCheckpoint } from './ses
 import { sessionUsageToolFor } from './session-usage-tool'
 import { createShareFileTool, SHARE_FILE_PROMPT_LINE } from './share-file-tool'
 import { shellQuote } from './shell-quote'
+import { END_WAIT_MS, reportedBeforeEnd } from './step-queue'
 import { loadSuggestSetupTool, SUGGEST_SETUP_PROMPT_LINE } from './suggest-setup-tool'
 import { settleTaskBranch, withSandboxNote } from './task-branch'
 import { TerminalBridgeService } from './terminal-bridge.service'
@@ -2255,6 +2257,11 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
     const agent = harness.getAgent()
     // F6: searches through bash run together. nobody is asked for permission in a cloud run
     agent.parallelReads = true
+    // a long silent thought: the chat hears that the model works, so its live line does
+    // not say that the provider gives no response
+    agent.onModelAlive = createModelAlivePulse({
+        send: (event) => emitSessionEvent({ sessionId, event }),
+    })
     // ST5-B: the worker shuts down and hands the run on: the agent stops where it is
     data.handOffSignal?.addEventListener('abort', () => agent.abort(), { once: true })
     // T1-B: a turn that used tools and ends with no words gets one more answer
@@ -2607,9 +2614,17 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
                 withSandboxNote(runPrompt, data.sandboxNote),
                 freePlan ? { readOnly: true, maxTurns: FREE_PLAN_MAX_TURNS } : undefined
             )
-            const runEvents = data.stop
+            const loopEvents = data.stop
                 ? stoppableRun({ events: agentLoop, stop: data.stop, abort: () => agent.abort() })
                 : agentLoop
+            // the steps of the Computer tab are reported behind the agent: the end of the
+            // run waits for the last ones, so they arrive before the chat says it ended
+            const runEvents = computerTool
+                ? reportedBeforeEnd({
+                      events: loopEvents,
+                      drain: (maxMs) => computerTool.drainSteps(maxMs),
+                  })
+                : loopEvents
             let sentFilesSignature = ''
             for await (const event of runEvents) {
                 if (freePlan) {
@@ -2693,6 +2708,8 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
                     yield { data: JSON.stringify(closing) }
                 }
             }
+            // as at a normal end: the last steps arrive before the chat says it ended
+            await computerTool?.drainSteps(END_WAIT_MS)
             yield { data: JSON.stringify({ type: 'AgentEnd' }) }
         } finally {
             activeAdapters.delete(adapter)
@@ -2700,7 +2717,8 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
             // the next run (its checkpoint, its plugins) never works next to them in the sandbox
             // and no mcp connection opens after the close below. each step has a time limit
             await Promise.allSettled(setupSteps)
-            // the step pictures go out behind the agent: the last ones arrive before the end
+            // every way out of a run comes here (its end, a stop, an error, a time limit):
+            // the step pictures that are still on their way arrive before the run closes
             await computerTool?.drainSteps()
             if (freeTimer) clearTimeout(freeTimer)
             // G6: a free run's computer pauses as soon as the plan is written

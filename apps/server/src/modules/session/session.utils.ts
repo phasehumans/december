@@ -34,7 +34,12 @@ import type {
     ParseWorkspaceFileLines,
     ParseWorkspaceFileRead,
     PromptRoute,
+    PullRequestCheckEvent,
+    PullRequestChecksState,
+    PullRequestChecksDetail,
+    PullRequestChecksRow,
     PullRequestCursor,
+    PullRequestHeadCommit,
     PullRequestSortBy,
     RepoFilter,
     ReviewBlock,
@@ -209,6 +214,102 @@ export type PullRequestState = (typeof PULL_REQUEST_STATES)[number]
 export const toPullRequestState = (value: unknown): PullRequestState =>
     PULL_REQUEST_STATES.includes(value as PullRequestState) ? (value as PullRequestState) : 'open'
 
+const PULL_REQUEST_CHECKS: PullRequestChecksState[] = ['pending', 'passing', 'failing']
+
+/**
+ * The saved detail of the checks, when it is whole and of this pull request. A detail of an
+ * older pull request of the session counts as none: a new pull request starts with no checks.
+ */
+export const toChecksDetail = (
+    value: unknown,
+    prNumber: number | null | undefined
+): PullRequestChecksDetail | null => {
+    const detail = value as Partial<PullRequestChecksDetail> | null
+    if (
+        !prNumber ||
+        !detail ||
+        typeof detail !== 'object' ||
+        detail.number !== prNumber ||
+        typeof detail.sha !== 'string' ||
+        typeof detail.at !== 'number' ||
+        !detail.suites ||
+        typeof detail.suites !== 'object'
+    ) {
+        return null
+    }
+    return detail as PullRequestChecksDetail
+}
+
+/** the state of the checks a row shows: null with no pull request, or with none saved for it */
+export const toPullRequestChecks = (row: PullRequestChecksRow): PullRequestChecksState | null => {
+    if (!toChecksDetail(row.prChecksDetail, row.prNumber)) return null
+    return PULL_REQUEST_CHECKS.includes(row.prChecks as PullRequestChecksState)
+        ? (row.prChecks as PullRequestChecksState)
+        : null
+}
+
+/**
+ * One state for the head commit: failing when a finished suite failed, pending while a suite
+ * runs, passing when every suite passed. Null with no suite.
+ */
+export const summarizeCheckSuites = (
+    suites: PullRequestChecksDetail['suites']
+): PullRequestChecksState | null => {
+    const states = Object.values(suites).map((suite) => suite.state)
+    if (states.includes('failing')) return 'failing'
+    if (states.includes('pending')) return 'pending'
+    return states.length > 0 ? 'passing' : null
+}
+
+/**
+ * The detail after the server learnt the head commit of the pull request. A new head commit
+ * starts with no suites. Null when nothing changes: the same commit, or an event that is
+ * older than the commit the detail is of (events can come out of order).
+ */
+export const applyHeadCommit = (
+    detail: PullRequestChecksDetail | null,
+    head: PullRequestHeadCommit
+): PullRequestChecksDetail | null => {
+    if (detail && (detail.sha === head.sha || head.at < detail.at)) return null
+    return { number: head.number, sha: head.sha, at: head.at, suites: {} }
+}
+
+/**
+ * The detail after a check suite started or finished. Null when the event changes nothing.
+ * Events can come out of order, so the times of the host decide what is late:
+ * - an event of a commit that was the head before the one the detail is of
+ * - a start that is not newer than the state the suite already has
+ * - an end that is older than the end the suite already has
+ * An end always ends a suite that runs: a suite must not stay pending for ever.
+ */
+export const applyCheckEvent = (
+    detail: PullRequestChecksDetail | null,
+    event: PullRequestCheckEvent
+): PullRequestChecksDetail | null => {
+    let current = detail
+    if (!current || current.sha !== event.headSha) {
+        // another commit: an event from before the server learnt its head commit is late
+        if (current && event.at < current.at) return null
+        current = { number: event.number, sha: event.headSha, at: event.at, suites: {} }
+    }
+    const saved = current.suites[event.suiteId]
+    let at = event.at
+    if (saved) {
+        if (event.state === 'pending') {
+            if (event.at <= saved.at) return null
+        } else if (saved.state === 'pending') {
+            // the later time is kept, so a start of the same run that comes after is late
+            at = Math.max(event.at, saved.at)
+        } else if (event.at < saved.at || (event.at === saved.at && event.state === saved.state)) {
+            return null
+        }
+    }
+    return {
+        ...current,
+        suites: { ...current.suites, [event.suiteId]: { state: event.state, at } },
+    }
+}
+
 /**
  * how long the pull requests list waits for the host, and how long one refresh of a user
  * holds the place of the next one. an object, so tests can make them short
@@ -296,14 +397,17 @@ export const isWorkingVmStatus = (vmStatus: unknown): boolean =>
     vmStatus === 'PROVISIONING' || vmStatus === 'RUNNING'
 
 /** the user-level `session_status` socket event of a session row (R2) */
-export const toSessionStatusEvent = (row: {
-    id: string
-    vmStatus: string
-    pendingQuestionAt: Date | null
-}): SessionStatusEvent => ({
+export const toSessionStatusEvent = (
+    row: {
+        id: string
+        vmStatus: string
+        pendingQuestionAt: Date | null
+    } & PullRequestChecksRow
+): SessionStatusEvent => ({
     sessionId: row.id,
     vmStatus: row.vmStatus,
     needsAnswer: Boolean(row.pendingQuestionAt),
+    prChecks: toPullRequestChecks(row),
 })
 
 const LIST_TITLE_CHARS = 50

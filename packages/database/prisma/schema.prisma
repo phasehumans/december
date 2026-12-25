@@ -304,6 +304,12 @@ model Session {
   prCheckedAt          DateTime?
   prAdditions          Int?
   prDeletions          Int?
+  // the checks on the newest commit of the pull request: pending | passing | failing, set
+  // from the check_suite and check_run webhooks of the github app (#672). prChecksDetail
+  // holds what the state is made from: the pull request number, the head commit, and the
+  // state of each check suite of that commit
+  prChecks             String?
+  prChecksDetail       Json?
   // messages before this sequence are out of the agent's context (/clear, /compact)
   contextStartSequence Int            @default(0)
   // pinned sessions come first in the recent list; the date orders the pins

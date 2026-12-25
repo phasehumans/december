@@ -24,7 +24,7 @@ export interface SkillDiscoveryError {
 }
 
 /**
- * The skills that come with December (the `december` plugin of phasehumans/skills). Their text
+ * The skills that come with December (the `december` plugin of trydecember/skills). Their text
  * is in the bundle, so the published cli and a cloud run have them with no files on the disk.
  */
 export function coreSkills(): DiscoveredSkill[] {

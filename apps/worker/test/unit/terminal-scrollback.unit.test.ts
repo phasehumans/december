@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 
-import { cutScrollback, withoutQueries } from '../../src/terminal-scrollback'
+import { cutScrollback, withoutOpenEnd, withoutQueries } from '../../src/terminal-scrollback'
 
 const ESC = '\u001b'
 
@@ -110,5 +110,28 @@ describe('withoutQueries', () => {
             'cost: 6n [c\n',
         ].join('')
         expect(withoutQueries(kept)).toBe(kept)
+    })
+})
+
+// #664 item 1: output that is read later is added after the saved output
+describe('withoutOpenEnd', () => {
+    it('keeps output that ends at a whole character or sequence', () => {
+        for (const text of [
+            '',
+            'one\r\n$ ',
+            `${ESC}[31mred${ESC}[0m`,
+            `title${ESC}]0;x\u0007`,
+            '🙂',
+        ]) {
+            expect(withoutOpenEnd(text)).toBe(text)
+        }
+    })
+
+    it('drops a sequence that the end cuts off', () => {
+        expect(withoutOpenEnd(`$ ${ESC}`)).toBe('$ ')
+        expect(withoutOpenEnd(`$ ${ESC}[3`)).toBe('$ ')
+        expect(withoutOpenEnd(`$ ${ESC}[38;5;`)).toBe('$ ')
+        expect(withoutOpenEnd(`${ESC}[0m$ ${ESC}]0;half a title`)).toBe(`${ESC}[0m$ `)
+        expect(withoutOpenEnd(`$ ${ESC}]0;title${ESC}`)).toBe('$ ')
     })
 })

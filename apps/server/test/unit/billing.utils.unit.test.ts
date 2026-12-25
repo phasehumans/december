@@ -3,11 +3,12 @@ import crypto from 'crypto'
 import { describe, it, expect, afterEach } from 'bun:test'
 
 import {
+    buildReceiptLines,
     getRazorpayKeyId,
     getRazorpayKeySecret,
     getRazorpayWebhookSecret,
     isReceiptPayment,
-    toPaise,
+    savedFeeInCents,
     toTransactionItem,
     usdToInrRate,
     verifyRazorpayOrderPayment,
@@ -180,11 +181,85 @@ describe('Billing Utils - Unit Tests', () => {
         })
     })
 
-    describe('toPaise', () => {
-        it('rounds to whole paise', () => {
-            expect(toPaise(1000, 92.68)).toBe(92680)
-            expect(toPaise(101, 92.685)).toBe(9361)
-            expect(toPaise(100, 0.005)).toBe(1)
+    // #668: the fee of an order is in its metadata. an order from before the fee has none
+    describe('savedFeeInCents', () => {
+        it('reads the fee of an order in whole cents', () => {
+            expect(savedFeeInCents({ amountInPaise: 97314, feeInCents: 50 })).toBe(50)
+        })
+
+        it('is 0 for an order from before the fee and for a value that is not a fee', () => {
+            expect(savedFeeInCents({ amountInPaise: 92680, usdToInrRate: 92.68 })).toBe(0)
+            expect(savedFeeInCents({})).toBe(0)
+            expect(savedFeeInCents(null)).toBe(0)
+            expect(savedFeeInCents(undefined)).toBe(0)
+            for (const feeInCents of ['50', -50, 0, 12.5, Number.NaN, null]) {
+                expect(savedFeeInCents({ feeInCents })).toBe(0)
+            }
+        })
+    })
+
+    describe('buildReceiptLines', () => {
+        const receipt = (over: Partial<Parameters<typeof buildReceiptLines>[0]> = {}) =>
+            buildReceiptLines({
+                paidAt: new Date('2026-03-11T10:00:00.000Z'),
+                timezone: 'UTC',
+                amountInCents: 1000,
+                currency: 'USD',
+                paymentId: 'pay_1',
+                orderId: 'order_1',
+                name: 'Asha Rao',
+                email: 'asha@example.com',
+                ...over,
+            }).map((line) => line.text)
+
+        it('a payment with a fee has the credits, the fee, and a total of the two', () => {
+            // $10.00 of credits and a 50 cent fee, charged at 92.68
+            const lines = receipt({ amountInPaise: 97314, feeInCents: 50 })
+            expect(lines).toEqual([
+                'December',
+                'Receipt',
+                'Date: 11 March 2026',
+                'Billed to',
+                'Asha Rao',
+                'asha@example.com',
+                'Amount paid: INR 973.14',
+                'Credits added: USD 10.00',
+                'Processing fee: USD 0.50',
+                'Payment ID: pay_1',
+                'Order ID: order_1',
+            ])
+        })
+
+        it('a payment from before the fee has no fee line and the same lines as before', () => {
+            expect(receipt({ amountInPaise: 92680 })).toEqual([
+                'December',
+                'Receipt',
+                'Date: 11 March 2026',
+                'Billed to',
+                'Asha Rao',
+                'asha@example.com',
+                'Amount paid: INR 926.80',
+                'Credits added: USD 10.00',
+                'Payment ID: pay_1',
+                'Order ID: order_1',
+            ])
+            expect(receipt({ amountInPaise: 92680, feeInCents: 0 })).toEqual(
+                receipt({ amountInPaise: 92680 })
+            )
+        })
+
+        it('a payment in USD with a fee has a total of the credits plus the fee', () => {
+            const lines = receipt({ feeInCents: 50 })
+            expect(lines).toContain('Amount paid: USD 10.50')
+            expect(lines).toContain('Credits added: USD 10.00')
+            expect(lines).toContain('Processing fee: USD 0.50')
+        })
+
+        it('a payment in USD from before the fee has only the amount paid', () => {
+            const lines = receipt()
+            expect(lines).toContain('Amount paid: USD 10.00')
+            expect(lines.some((line) => line.startsWith('Credits added'))).toBe(false)
+            expect(lines.some((line) => line.startsWith('Processing fee'))).toBe(false)
         })
     })
 

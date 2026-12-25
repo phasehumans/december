@@ -48,6 +48,7 @@ import { createRedisSteeringStore, joinRun, watchRunSteering } from './run-steer
 import { stoppedRunEnd, stoppedRunEvents, watchRunStop } from './run-stop'
 import { runTiming } from './run-timing'
 import { IdleSandboxSweeper } from './sandbox-limits'
+import { runSandboxPause } from './sandbox-pause'
 import { lostSandboxLine, runSandboxStop } from './sandbox-stop'
 import { ScreenRelayService } from './screen-relay.service'
 import { screenSleep } from './screen-sleep'
@@ -237,8 +238,16 @@ export const worker = new Worker(
                     return { status: 'SKIPPED', reason: 'a run holds the session' }
                 }
             }
-            await E2BSandboxService.pauseSandbox({ sessionId, sandboxId })
-            return { status: 'PAUSED' }
+            // a pause that fails at E2B is tried again. when every try fails the job fails,
+            // and nothing says "paused" about a computer that still runs (#681)
+            return runSandboxPause(
+                { sessionId, sandboxId },
+                {
+                    pause: E2BSandboxService.pauseSandbox,
+                    readSandbox: E2BSandboxService.readSandboxState,
+                    readMarkOwner: (id) => redisConnection.get(runMarkKey(id)),
+                }
+            )
         }
 
         // Retry push on the "December lost access" card (R6)

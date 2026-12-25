@@ -408,6 +408,34 @@ describe('setupAgentInterceptors', () => {
             })
         })
 
+        it('gives view_image the path rules of read_file', async () => {
+            expect(await ask('view_image', { path: 'docs/shot.png' })).toEqual({ block: false })
+            const blocked = [
+                await ask('view_image', { path: '/home/other/shot.png' }),
+                await ask('view_image', { path: '../../../shot.png' }),
+                await ask('view_image', { path: '/etc/ssl/logo.png' }),
+                await ask('view_image', { path: '~/.ssh/id_rsa' }),
+            ]
+            for (const result of blocked) expect(result.block).toBe(true)
+            expect(blocked[0].error).toBe(
+                'Access denied: Non-workspace access is disabled in settings'
+            )
+            expect(mockStoreState.setPendingToolCall).not.toHaveBeenCalled()
+        })
+
+        it('lets the model open a browser screenshot and a pasted picture, but not other temp files', async () => {
+            const shot = path.join(os.tmpdir(), 'december-screenshot-1766650000000-ab12.png')
+            expect(await ask('view_image', { path: shot })).toEqual({ block: false })
+            const pasted = path.join(os.tmpdir(), `december-pictures-${process.pid}`, '1.png')
+            expect(await ask('view_image', { path: pasted })).toEqual({ block: false })
+            expect((await ask('write_file', { path: pasted, content: '' })).block).toBe(true)
+            const other = path.join(os.tmpdir(), 'december-pictures-1', '1.png')
+            expect((await ask('view_image', { path: other })).block).toBe(true)
+            expect((await ask('view_image', { path: path.join(os.tmpdir(), 'x.png') })).block).toBe(
+                true
+            )
+        })
+
         it('asks before a destructive command and a secret file in the default mode', async () => {
             for (const [name, input] of [
                 ['bash', { command: 'rm -rf ./build' }],
@@ -431,6 +459,72 @@ describe('setupAgentInterceptors', () => {
             const other = ask('read_file', { path: '.env.local' })
             await answer({ block: true })
             expect((await other).block).toBe(true)
+        })
+
+        it('asks before the browser types a $NAME, in every mode (#706)', async () => {
+            const { browserRunner } = await import('../src/utils/browser/browser-runner')
+            vi.spyOn(browserRunner, 'pageLabel').mockReturnValue('http://localhost:3000')
+            const expectPage = vi.spyOn(browserRunner, 'expectSecretPage')
+            ;(configModule.loadConfig as any).mockResolvedValue({
+                toolPermission: 'always-proceed',
+                pathGuard: false,
+            })
+            const typed = { action: 'type', selector: '#password', text: '$TEST_LOGIN_PASSWORD' }
+
+            const denied = ask('browser_action', typed)
+            const shown = await answer({ block: true })
+            expect(await denied).toEqual({ block: true, error: 'User denied permission' })
+            expect(permissionRules.getPermissionTarget(shown)).toBe(
+                'browser_action: type $TEST_LOGIN_PASSWORD into #password on http://localhost:3000'
+            )
+            // the value goes only to the site that the question named
+            expect(expectPage).toHaveBeenLastCalledWith('http://localhost:3000')
+
+            const allowed = ask('browser_action', typed)
+            await answer({ block: false })
+            expect(await allowed).toEqual({ block: false })
+
+            // normal typing and a price have no question
+            for (const text of ['hello', '$5']) {
+                expect(await ask('browser_action', { ...typed, text })).toEqual({ block: false })
+            }
+            // a key never goes into a page, and nobody is asked
+            const key = await ask('browser_action', { ...typed, text: '$ANTHROPIC_API_KEY' })
+            expect(key.block).toBe(true)
+            expect(key.error).toContain(
+                '$ANTHROPIC_API_KEY is a key, a token or a secret by its name'
+            )
+            expect(mockStoreState.setPendingToolCall).not.toHaveBeenCalled()
+        })
+
+        it('"always" on a typed $NAME covers the same name, field and site only (#706)', async () => {
+            const { browserRunner } = await import('../src/utils/browser/browser-runner')
+            const page = vi.spyOn(browserRunner, 'pageLabel')
+            page.mockReturnValue('http://localhost:3000')
+            ;(permissionRules.readPermissionRules as any).mockReturnValue({
+                allow: {
+                    global: [],
+                    project: [
+                        'browser_action',
+                        'browser_action*',
+                        'browser_action: type $TEST_LOGIN_PASSWORD into #password on http://localhost:3000',
+                    ],
+                },
+                deny: { global: [], project: [] },
+            })
+            const typed = { action: 'type', selector: '#password', text: '$TEST_LOGIN_PASSWORD' }
+            expect(await ask('browser_action', typed)).toEqual({ block: false })
+            expect(mockStoreState.setPendingToolCall).not.toHaveBeenCalled()
+
+            // another site, another field or another name asks again
+            page.mockReturnValue('https://other.example')
+            const calls = [typed, { ...typed, selector: '#search' }, { ...typed, text: '$APP_PW' }]
+            for (const input of calls) {
+                const result = ask('browser_action', input)
+                await answer({ block: true })
+                expect((await result).block).toBe(true)
+                page.mockReturnValue('http://localhost:3000')
+            }
         })
 
         it('shows the change of an edit in the question', async () => {

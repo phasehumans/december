@@ -10,6 +10,8 @@ import {
     isSandboxSecretName,
     toSecretName,
     toTotpSecret,
+    maskSecretValues,
+    secretRefName,
 } from '../../src/secrets'
 
 describe('secret names', () => {
@@ -107,5 +109,39 @@ describe('test login 2FA key', () => {
                 'Use the setup key of the 2FA app: 16 or more letters A-Z and digits 2-7.'
             )
         }
+    })
+})
+
+describe('a secret typed by its name', () => {
+    it('reads the name only when the whole text is $NAME or ${NAME}', () => {
+        expect(secretRefName('$TEST_LOGIN_PASSWORD')).toBe('TEST_LOGIN_PASSWORD')
+        expect(secretRefName(' ${TEST_LOGIN_EMAIL} ')).toBe('TEST_LOGIN_EMAIL')
+        expect(secretRefName('$app_pw')).toBe('app_pw')
+    })
+
+    it('leaves a text with a dollar sign as it is', () => {
+        for (const text of [
+            '$5',
+            '$5.00',
+            '$100 off',
+            'costs $TOTAL',
+            '$TOTAL and $TAX',
+            '$TOTAL.',
+            '$',
+            '${}',
+            '$$PID',
+            'TEST_LOGIN_PASSWORD',
+        ]) {
+            expect(secretRefName(text)).toBeNull()
+        }
+    })
+
+    it('writes a value as its name, the longer value first', () => {
+        const envs = { PW: 'hunter22', LONG: 'hunter22-more', PIN: '123' }
+        expect(maskSecretValues('a hunter22-more b hunter22 c 123', envs)).toBe(
+            'a $LONG b $PW c 123'
+        )
+        expect(maskSecretValues('nothing here', envs)).toBe('nothing here')
+        expect(maskSecretValues('hunter22', undefined)).toBe('hunter22')
     })
 })

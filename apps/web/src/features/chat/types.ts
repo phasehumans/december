@@ -68,6 +68,8 @@ export interface Message {
      * computer still starts. live only, never saved
      */
     agentStartedAt?: number | null
+    /** the last time the model said that it works, with nothing to show. live only */
+    modelAliveAt?: number
     /** an answer this tab made for a run it streams (not read from the server) */
     local?: boolean
     /** S2-A: the number of the last run event a saved reply holds */

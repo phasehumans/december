@@ -1,3 +1,4 @@
+import { secretRefName } from './secrets'
 import { parseToolInput } from './utils/json'
 import { readToolPaths } from './utils/tool-paths'
 
@@ -29,12 +30,27 @@ const FILE_TARGET_KEYS = [
 export const shellCommandOf = (input: Record<string, any>): string =>
     String(input.command || input.cmd || input.CommandLine || '').trim()
 
+/** the name of a browser_action call that types only `$NAME`: the browser fills in the value */
+export const typedSecretNameOf = (toolCall: { name: string; input?: any }): string | null => {
+    if (toolCall.name !== 'browser_action') return null
+    const input: Record<string, any> = parseToolInput(toolCall.input)
+    return input.action === 'type' && typeof input.text === 'string'
+        ? secretRefName(input.text)
+        : null
+}
+
 /**
  * The string a rule is matched against: the command line for shell tools,
- * `<tool>: <path>` for file tools, otherwise the tool name.
+ * `<tool>: <path>` for file tools, otherwise the tool name. A typed `$NAME` has its own
+ * target with the name, the field and the site, so a rule for the tool does not cover it.
  */
 export function getPermissionTarget(toolCall: { name: string; input?: any }): string {
     const input: Record<string, any> = parseToolInput(toolCall.input)
+    const typedSecret = typedSecretNameOf(toolCall)
+    if (typedSecret) {
+        const site = typeof input.page === 'string' && input.page ? ` on ${input.page}` : ''
+        return `${toolCall.name}: type $${typedSecret} into ${input.selector ?? ''}${site}`
+    }
     if (SHELL_TOOL_NAMES.has(toolCall.name)) {
         return shellCommandOf(input) || toolCall.name
     }

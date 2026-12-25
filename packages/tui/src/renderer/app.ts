@@ -7,10 +7,13 @@ import {
     PROVIDER_BILLING_LINKS,
     coreSkills,
     SkillDiscoveryEngine,
+    fileMention,
     findModelRecord,
     isPickableModel,
     modelStateNote,
+    pastedPicturesDir,
     reasoningLevelsFor,
+    removePastedPictures,
 } from '@december/shared'
 
 import { COMMANDS } from '../commands/commands'
@@ -27,6 +30,7 @@ import { Keymap, defaultKeybindingsFileContent } from '../keybindings'
 import { THEME } from '../theme'
 import { awayRecap } from '../utils/away-recap'
 import { clipboardToast, type ClipboardResult, writeToClipboard } from '../utils/clipboard'
+import { readClipboardPicture } from '../utils/clipboard-image'
 import {
     groupCodeSearchResults,
     searchWorkspaceCode,
@@ -54,9 +58,21 @@ import {
     type NotifyMode,
 } from './attention-notifier'
 import { sliceToWidth } from './cell'
-import { normalizeKittyKey, parseKeyboardModeReply, splitInputSequences } from './input-lexer'
+import {
+    normalizeKittyKey,
+    parseKeyboardModeReply,
+    parseMouseReport,
+    splitInputSequences,
+} from './input-lexer'
 import { MOTION_FRAME_MS, beginMotionFrame, isSettling, takeMotionRequest } from './motion'
 import { DifferentialScreen } from './screen'
+import {
+    highlightScreen,
+    screenSelectionText,
+    selectionRange,
+    type SelectionPoint,
+    type SelectionRange,
+} from './selection'
 import { TerminalController } from './terminal'
 import {
     ActivityTracker,
@@ -105,7 +121,13 @@ import { McpMenuView, type McpServerMenuItem, type McpViewMode } from './views/m
 import { MemoryViewMenuView, type AgentsFileViewItem } from './views/memory-view-menu-view'
 import { type MenuFooterItem } from './views/menu-footer-view'
 import { isTurnStart, MessageLineCache, type ThinkingDisplay } from './views/message-line-cache'
-import { MessageListView, type MessageItem, type TurnFloor } from './views/message-list-view'
+import {
+    MessageListView,
+    type ChatSelection,
+    type MessageItem,
+    type MessageListResult,
+    type TurnFloor,
+} from './views/message-list-view'
 import {
     ModelSelectMenuView,
     MODEL_WINDOW_SIZE,
@@ -153,7 +175,12 @@ import {
     type SessionItem,
     SESSION_WINDOW_SIZE,
 } from './views/session-select-menu-view'
-import { SettingsMenuView, formatSettingValue, type SettingItem } from './views/settings-menu-view'
+import {
+    SettingsMenuView,
+    formatSettingValue,
+    nextSessionCostLimit,
+    type SettingItem,
+} from './views/settings-menu-view'
 import { SkillsMenuView, toTildePath, type SkillItem } from './views/skills-menu-view'
 import {
     buildStepsPage,
@@ -173,6 +200,7 @@ import {
     type TasksConfirmStop,
 } from './views/tasks-mode-menu-view'
 import {
+    CONFIRM_PROMPT,
     ToolPermissionMenuView,
     getPermissionOptions,
     isCommandPermission,
@@ -871,6 +899,7 @@ export const DEFAULT_SETTINGS: SettingItem[] = [
     { id: 'tool_permission', title: 'Tool permission', value: 'always-proceed' },
     { id: 'pathguard', title: 'Path guard', value: 'on' },
     { id: 'non_workspace', title: 'Files outside workspace', value: 'off' },
+    { id: 'session_cost_limit', title: 'Session cost limit', value: 'off' },
     { id: 'thinking_level', title: 'Thinking level', value: 'medium' },
     { id: 'show_thinking', title: 'Show thinking', value: 'short' },
     { id: 'steering_mode', title: 'Steering', value: 'all' },
@@ -893,6 +922,20 @@ export class DifferentialApp {
     private scrollAnchor: { totalLines: number; layoutKey: string } | null = null
     /** Time of the last Esc that jumped to the bottom, used to guard against an accidental abort. */
     private lastEscJumpAt = 0
+    /**
+     * The left mouse button is down: a drag from here selects text, and the release copies
+     * it. In the chat the start is a line of the history (`row`), so the selection stays on
+     * its text when the chat scrolls. On any other part of the screen it is a screen cell.
+     */
+    private drag: {
+        inChat: boolean
+        anchor: SelectionPoint
+        pointer: { x: number; y: number }
+        /** The pointer left the cell of the press: this is a selection, not a click */
+        moved: boolean
+    } | null = null
+    /** Where the last frame drew the chat, and what it selected; null when it drew no chat */
+    private chatFrame: { y: number; height: number; chat: MessageListResult } | null = null
     private exitTimer: any = null
     private toastTimer: any = null
     private updateInProgress = false
@@ -1087,6 +1130,8 @@ export class DifferentialApp {
     private onLoadUsageCallback?: () => Promise<UsageOverview | undefined>
     private authRequiredNotice?: string
     private pasteBuffer: string | null = null
+    /** The first part of a mouse report that the end of an input chunk cut in two */
+    private mouseCarry = ''
     private streamRenderTimer: ReturnType<typeof setTimeout> | null = null
     private lastStreamRenderTime = 0
     // 30fps while streaming: text reads the same as at 60fps, and the terminal repaints
@@ -1486,6 +1531,12 @@ export class DifferentialApp {
             // Cursor reports that answer the width probe are not keys
             let str = this.screen.takeProbeReplies(data.toString())
             if (!str) return
+            // The other part of a mouse report from the chunk before. When anything else
+            // comes, that first part is dropped.
+            if (this.mouseCarry) {
+                if (this.pasteBuffer === null && /^[\d;Mm]/.test(str)) str = this.mouseCarry + str
+                this.mouseCarry = ''
+            }
             if (this.pasteBuffer !== null) {
                 this.pasteBuffer += str
                 const pasteEnd = this.pasteBuffer.indexOf('\x1b[201~')
@@ -1516,6 +1567,16 @@ export class DifferentialApp {
                         return
                     }
                 }
+            }
+
+            // A drag sends many mouse reports. One that the chunk cuts in two waits for its
+            // other part, so its digits are never typed into the prompt.
+            // eslint-disable-next-line no-control-regex
+            const cut = /\x1b\[<[\d;]*$/.exec(str)
+            if (cut) {
+                this.mouseCarry = cut[0]
+                str = str.slice(0, cut.index)
+                if (!str) return
             }
 
             const sequences = splitInputSequences(str)
@@ -3698,6 +3759,14 @@ export class DifferentialApp {
         })
     }
 
+    /** a yes or no question in the place of the prompt box, with the keys of a tool approval */
+    requestConfirm(question: string): Promise<boolean> {
+        return this.requestToolPermission({
+            toolName: CONFIRM_PROMPT,
+            commandOrTarget: question,
+        }).then((decision) => decision === 'approve')
+    }
+
     updateTasks(tasks: TaskItem[]): void {
         // keep the cursor on the same task when tasks are added, removed or reordered
         const selectedId = this.state.tasks[this.state.tasksSelectedIndex]?.id
@@ -3943,8 +4012,12 @@ export class DifferentialApp {
             return {
                 key: `${this.promptSeq}`,
                 kind: 'approval',
-                title: isCommand ? 'Run this command?' : `Allow ${call.toolName}?`,
-                detail: call.commandOrTarget,
+                title: isCommand
+                    ? 'Run this command?'
+                    : call.toolName === CONFIRM_PROMPT
+                      ? (call.commandOrTarget ?? '')
+                      : `Allow ${call.toolName}?`,
+                detail: call.toolName === CONFIRM_PROMPT ? undefined : call.commandOrTarget,
                 options: getPermissionOptions(call.toolName, call.commandOrTarget).map(
                     (o) => o.label
                 ),
@@ -4115,6 +4188,55 @@ export class DifferentialApp {
         this.state.fileAutocompleteItems = []
     }
 
+    /** reads a picture from the clipboard into a file of the session; tests put a fake here */
+    pictureReader = () => readClipboardPicture({ dir: pastedPicturesDir() })
+    /** PowerShell can need some seconds the first time: after this wait the user is told */
+    pictureReadNoticeMs = 800
+    private isReadingPicture = false
+    private removesPicturesOnExit = false
+
+    /**
+     * #706: a picture on the clipboard becomes a file of the session and a mention in the
+     * prompt, and the agent opens the file with view_image. `byKey`: the user pressed the
+     * key for it, so a clipboard with no picture gets an answer too.
+     */
+    private async pastePicture(byKey: boolean): Promise<void> {
+        if (this.isReadingPicture) return
+        this.isReadingPicture = true
+        const notice = 'Reading the clipboard...'
+        const slow = setTimeout(() => this.showToast(notice, 'info'), this.pictureReadNoticeMs)
+        try {
+            const result = await this.pictureReader()
+            clearTimeout(slow)
+            if (this.state.toast?.message === notice) {
+                this.state.toast = null
+                this.render()
+            }
+            if (result.kind === 'picture') {
+                if (!this.removesPicturesOnExit) {
+                    this.removesPicturesOnExit = true
+                    process.once('exit', removePastedPictures)
+                }
+                // the user can open a menu while the clipboard is read
+                if (this.state.activeOverlay === 'none') {
+                    // a mention starts after a space: "see@shot.png" is no mention
+                    const before = this.state.input.slice(0, this.state.cursorPos)
+                    const gap = before && !/\s$/.test(before) ? ' ' : ''
+                    this.handlePaste(`${gap}${fileMention(result.path)} `)
+                }
+            } else if (result.kind !== 'none') {
+                this.showToast(result.message, 'info')
+            } else if (byKey) {
+                this.showToast('No picture on the clipboard.', 'info')
+            }
+        } catch {
+            // Intentionally swallowed: a clipboard that cannot be read pastes nothing
+        } finally {
+            clearTimeout(slow)
+            this.isReadingPicture = false
+        }
+    }
+
     handlePaste(text: string): void {
         const cleaned = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
         if (!cleaned) return
@@ -4210,6 +4332,96 @@ export class DifferentialApp {
         this.render()
     }
 
+    /**
+     * A drag with the left button selects text, and the release copies it. Returns true when
+     * the report is used up. A press, a plain click and the wheel go on to the handlers they
+     * always had.
+     */
+    private handleSelectionMouse(seq: string): boolean {
+        const mouse = parseMouseReport(seq)
+        if (!mouse || mouse.kind === 'wheel') return false
+
+        if (mouse.kind === 'press') {
+            const hadSelection = Boolean(this.drag?.moved)
+            this.drag = null
+            if (mouse.button === 0) {
+                // Older turns that are not laid out yet would move the line numbers under the drag
+                if (this.chatFrame) this.ensureHistoryLaidOut()
+                const frame = this.chatFrame
+                const inChat =
+                    frame !== null && mouse.y >= frame.y && mouse.y < frame.y + frame.height
+                this.drag = {
+                    inChat,
+                    anchor: {
+                        row: inChat ? frame.chat.scroll + mouse.y - frame.y : mouse.y,
+                        col: mouse.x,
+                    },
+                    pointer: { x: mouse.x, y: mouse.y },
+                    moved: false,
+                }
+            }
+            if (hadSelection) this.render()
+            return false
+        }
+
+        const drag = this.drag
+        if (mouse.kind === 'drag') {
+            // No key handler knows the motion of a drag, so it never goes on to one
+            if (!drag || mouse.button !== 0) return true
+            if (mouse.x === drag.pointer.x && mouse.y === drag.pointer.y) return true
+            drag.pointer = { x: mouse.x, y: mouse.y }
+            drag.moved = true
+            this.render()
+            return true
+        }
+
+        if (!drag?.moved) {
+            this.drag = null
+            return false
+        }
+        drag.pointer = { x: mouse.x, y: mouse.y }
+        const text = this.selectionText()
+        this.drag = null
+        if (text) this.showCopyToast(writeToClipboard(text), 'Copied selection to clipboard.')
+        else this.render()
+        return true
+    }
+
+    /**
+     * In a menu or a panel the wheel moves as the up and down keys do. A panel that asks for
+     * an approval does not take the wheel, so a scroll cannot change the answer.
+     */
+    private wheelAsArrow(key: string): string {
+        if (DifferentialApp.APPROVAL_OVERLAYS.has(this.state.activeOverlay)) return key
+        if (key.startsWith('\x1b[<64;')) return '\x1b[A'
+        if (key.startsWith('\x1b[<65;')) return '\x1b[B'
+        return key
+    }
+
+    /** The drag as the chat draws it, or undefined when the chat has no selection */
+    private chatSelection(): ChatSelection | undefined {
+        const drag = this.drag
+        return drag?.moved && drag.inChat
+            ? { anchor: drag.anchor, pointer: drag.pointer }
+            : undefined
+    }
+
+    /** The drag as a range of screen cells, or null when it is in the chat or selects nothing */
+    private screenSelection(): SelectionRange | null {
+        const drag = this.drag
+        if (!drag?.moved || drag.inChat) return null
+        return selectionRange(drag.anchor, { row: drag.pointer.y, col: drag.pointer.x })
+    }
+
+    /** The text under the drag. A frame is drawn first, so the text is what the screen shows. */
+    private selectionText(): string {
+        if (!this.isRunning || this.isDetached) return ''
+        this.paint()
+        const cells = this.screenSelection()
+        if (cells) return screenSelectionText(this.screen.backBuffer, cells)
+        return this.chatFrame?.chat.selectedText?.() ?? ''
+    }
+
     handleKey(rawKey: string, alreadyMapped = false): void {
         // #617: focus in/out reports (CSI ?1004h) are not keys
         if (this.attention.handleFocusSequence(rawKey)) {
@@ -4220,6 +4432,11 @@ export class DifferentialApp {
         // Bracketed paste: \x1b[200~ <pasted text> \x1b[201~
         if (rawKey.startsWith('\x1b[200~') && rawKey.endsWith('\x1b[201~')) {
             const pastedContent = rawKey.slice(6, -6)
+            // a terminal pastes text only: a paste with no text can be a picture
+            if (!pastedContent && this.state.activeOverlay === 'none') {
+                void this.pastePicture(false)
+                return
+            }
             this.handlePaste(pastedContent)
             return
         }
@@ -4230,6 +4447,14 @@ export class DifferentialApp {
             this.kittyKeyboard = (keyboardFlags & 1) !== 0
             this.render()
             return
+        }
+        // A drag with the left button selects text. A key ends a drag whose release got lost.
+        if (rawKey.startsWith('\x1b[<')) {
+            if (this.handleSelectionMouse(rawKey)) return
+        } else if (this.drag) {
+            const hadSelection = this.drag.moved
+            this.drag = null
+            if (hadSelection) this.render()
         }
         // #622: with the kitty keyboard mode on, keys come as CSI u: back to legacy bytes
         const key = normalizeKittyKey(rawKey)
@@ -4282,6 +4507,11 @@ export class DifferentialApp {
                 this.openSteps()
                 return
             }
+            // Ctrl+V or Alt+V: a picture from the clipboard (Windows Terminal keeps Ctrl+V)
+            if (key === '\x16' || key === '\x1bv') {
+                void this.pastePicture(true)
+                return
+            }
         }
 
         // Ctrl+C
@@ -4332,7 +4562,7 @@ export class DifferentialApp {
         }
 
         if (this.state.activeOverlay === 'agents' && this.agentsController?.isOpen) {
-            this.agentsController.handleKey(key)
+            this.agentsController.handleKey(this.wheelAsArrow(key))
             return
         }
 
@@ -4481,7 +4711,7 @@ export class DifferentialApp {
 
         // Handle Active Overlay Key Events
         if (this.state.activeOverlay !== 'none') {
-            this.handleOverlayKey(key)
+            this.handleOverlayKey(this.wheelAsArrow(key))
             return
         }
 
@@ -6779,6 +7009,8 @@ export class DifferentialApp {
                     const previous = current.value
                     // #617: off -> bell -> desktop -> off
                     if (current.id === 'notify') current.value = nextNotifyMode(current.value)
+                    else if (current.id === 'session_cost_limit')
+                        current.value = nextSessionCostLimit(current.value)
                     // H2-A: short -> full -> off -> short
                     else if (current.id === 'show_thinking')
                         current.value =
@@ -8683,7 +8915,7 @@ export class DifferentialApp {
                 this.resolveToolPermission('approve')
                 return
             }
-            if (key === 'a' || key === 'A') {
+            if ((key === 'a' || key === 'A') && opts.some((o) => o.value === 'always')) {
                 this.resolveToolPermission('always')
                 return
             }
@@ -10982,6 +11214,8 @@ export class DifferentialApp {
                 bg: THEME.colors.surface,
             })
         }
+        const selectedCells = this.screenSelection()
+        if (selectedCells) highlightScreen(this.screen.backBuffer, selectedCells)
         this.screen.render()
         this.continueMotion()
     }
@@ -11016,6 +11250,7 @@ export class DifferentialApp {
         this.paintedSessionId = this.state.sessionId
 
         this.screen.backBuffer.clear()
+        this.chatFrame = null
         beginMotionFrame()
         // A panel asks for the real cursor while it draws (G11); start each frame with none
         takePanelCursor()
@@ -11243,27 +11478,27 @@ export class DifferentialApp {
                 inputY - bottomFloating - btwHeight - activityHeight - interactiveGap
             const bodyHeight = Math.max(1, topOfInteractive)
 
-            const { maxScroll, totalLines, complete } = MessageListView.render(
-                this.screen.backBuffer,
-                {
-                    x: 0,
-                    y: 0,
-                    width,
-                    height: bodyHeight,
-                    newLinesAnchor: this.getNewLinesAnchor(width),
-                    messages: this.state.messages,
-                    scrollOffset: this.state.scrollOffset,
-                    isStreaming: this.state.isStreaming,
-                    headerProps,
-                    lineCache: this.lineCache,
-                    turnFloor: this.turnFloor,
-                    virtualize: this.virtualizeHistory,
-                    trailingLines:
-                        activity.turn.length === 0 && this.awayNote
-                            ? [[{ text: this.awayNote, style: { fg: THEME.colors.dim } }]]
-                            : activity.turn,
-                }
-            )
+            const chat = MessageListView.render(this.screen.backBuffer, {
+                x: 0,
+                y: 0,
+                width,
+                height: bodyHeight,
+                newLinesAnchor: this.getNewLinesAnchor(width),
+                messages: this.state.messages,
+                scrollOffset: this.state.scrollOffset,
+                isStreaming: this.state.isStreaming,
+                headerProps,
+                lineCache: this.lineCache,
+                turnFloor: this.turnFloor,
+                virtualize: this.virtualizeHistory,
+                trailingLines:
+                    activity.turn.length === 0 && this.awayNote
+                        ? [[{ text: this.awayNote, style: { fg: THEME.colors.dim } }]]
+                        : activity.turn,
+                selection: this.chatSelection(),
+            })
+            const { maxScroll, totalLines, complete } = chat
+            this.chatFrame = { y: 0, height: bodyHeight, chat }
             this.maxScroll = maxScroll
             this.updateScrollAnchor(width, totalLines)
             if (!complete) this.scheduleHistoryLayout()
@@ -11462,26 +11697,25 @@ export class DifferentialApp {
 
             // Render messages above the overlay card
             if (chatHeight > 0) {
-                const { maxScroll, totalLines, complete } = MessageListView.render(
-                    this.screen.backBuffer,
-                    {
-                        x: 0,
-                        y: 0,
-                        width,
-                        height: chatHeight,
-                        newLinesAnchor: this.getNewLinesAnchor(width),
-                        messages: this.state.messages,
-                        scrollOffset: this.state.scrollOffset,
-                        isStreaming: this.state.isStreaming,
-                        headerProps,
-                        lineCache: this.lineCache,
-                        awaitingApproval:
-                            this.state.isStreaming &&
-                            DifferentialApp.APPROVAL_OVERLAYS.has(overlay),
-                        virtualize: this.virtualizeHistory,
-                        trailingLines: overlayActivity,
-                    }
-                )
+                const chat = MessageListView.render(this.screen.backBuffer, {
+                    x: 0,
+                    y: 0,
+                    width,
+                    height: chatHeight,
+                    newLinesAnchor: this.getNewLinesAnchor(width),
+                    messages: this.state.messages,
+                    scrollOffset: this.state.scrollOffset,
+                    isStreaming: this.state.isStreaming,
+                    headerProps,
+                    lineCache: this.lineCache,
+                    awaitingApproval:
+                        this.state.isStreaming && DifferentialApp.APPROVAL_OVERLAYS.has(overlay),
+                    virtualize: this.virtualizeHistory,
+                    trailingLines: overlayActivity,
+                    selection: this.chatSelection(),
+                })
+                const { maxScroll, totalLines, complete } = chat
+                this.chatFrame = { y: 0, height: chatHeight, chat }
                 this.maxScroll = maxScroll
                 this.updateScrollAnchor(width, totalLines)
                 if (!complete) this.scheduleHistoryLayout()

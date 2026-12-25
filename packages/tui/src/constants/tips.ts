@@ -16,7 +16,7 @@ export const TIPS: readonly string[] = [
     'tab completes commands and paths',
     'shift+enter adds a new line',
     'ctrl+c cancels a running command',
-    'shift+drag selects text to copy',
+    'drag selects text and copies it',
     'AGENTS.md at the repo root holds project rules',
     '/plugin installs plugins, skills and MCP servers',
 ] as const

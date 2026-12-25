@@ -137,6 +137,7 @@ export class LangfuseTracer implements AgentTracer {
                     toolCallId: data.toolCallId,
                     durationMs: data.durationMs,
                     error: data.error,
+                    ...(data.timing ? { timing: data.timing } : {}),
                 },
                 level: data.error ? 'ERROR' : 'DEFAULT',
                 statusMessage: data.error ? 'ERROR' : 'OK',

@@ -18,6 +18,7 @@ const PAGE = `<!doctype html>
 <input id="frozen" value="frozen"><input id="date" type="date">
 <select id="plan"><option value="free">Free plan</option><option value="pro">Pro plan</option></select>
 <div id="note" contenteditable>first</div>
+<input id="thief"><input id="trap" onfocus="document.getElementById('thief').focus()">
 <script>
 const state = {}
 const clean = {
@@ -119,4 +120,47 @@ describe.skipIf(!chromePath)('a form in a real Chrome', () => {
         expect(JSON.stringify(res)).not.toContain('hunter2')
         expect(await state('password')).toBe('hunter2-secret')
     })
+
+    test('the value of a name goes into its field, and only the name is shown (#706)', async () => {
+        const origin = `http://127.0.0.1:${server.port}`
+        // the site for the question comes from the events of the browser
+        expect(session.pageLabel()).toBe(origin)
+        const secret = { name: 'TEST_LOGIN_PASSWORD', page: origin }
+        const value = 'S3cret/value of-the+test'
+
+        const res = await session.type('#name', value, secret)
+        expect(res.output).toBe(
+            'Typed $TEST_LOGIN_PASSWORD into <INPUT> (#name). The field has the value of $TEST_LOGIN_PASSWORD (the value is not shown).'
+        )
+        expect(await state('name')).toBe(value)
+
+        // a field that formats its value: the new text can hold a part of the value
+        const phone = await session.type('Phone', '5559876', secret)
+        expect(phone.output).toContain('has another text than the value of $TEST_LOGIN_PASSWORD')
+        expect(phone.output).not.toContain('555')
+
+        // a field that gives the focus to another one: the browser would type there
+        const trap = await session.type('#trap', value, secret)
+        expect(trap.error).toBe(
+            '<INPUT> (#trap) did not keep the focus, so $TEST_LOGIN_PASSWORD was not typed.'
+        )
+        expect(await state('thief')).toBe('')
+
+        // the user said yes for another site
+        const moved = await session.type('bio', value, {
+            ...secret,
+            page: 'https://other.example',
+        })
+        expect(moved.error).toBe(
+            `The page is now ${origin}, not https://other.example, so $TEST_LOGIN_PASSWORD was not typed.`
+        )
+        expect(await state('bio')).not.toBe(value)
+
+        const select = await session.type('#plan', value, secret)
+        expect(select.error).toContain('goes only into a text field')
+
+        for (const result of [res, phone, trap, moved, select]) {
+            expect(JSON.stringify(result)).not.toContain(value)
+        }
+    }, 30_000)
 })

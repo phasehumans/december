@@ -1,4 +1,4 @@
-// Made by scripts/sync-skills.ts from phasehumans/skills. Do not edit it here.
+// Made by scripts/sync-skills.ts from trydecember/skills. Do not edit it here.
 import type { BuiltInMarketplaceEntry } from './plugin-catalog'
 
 export const CATALOG_PLUGINS: Omit<BuiltInMarketplaceEntry, 'env'>[] = [

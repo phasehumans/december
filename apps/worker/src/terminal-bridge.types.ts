@@ -83,6 +83,41 @@ export interface DestroyPtySessionInput {
     status?: TerminalStatus
 }
 
+/** the word of the worker that paused or stopped a computer, to every other worker */
+export interface HandleComputerOffInput {
+    sessionId: string
+    /** `paused` or `none`; any other value is ignored */
+    status: unknown
+    /** the worker that sent it */
+    workerId?: string
+}
+
+/** one shell a stopped worker left alive in the computer */
+export interface SavedTerminalShell {
+    id: string
+    name: string
+    pid: number
+    cols: number
+    rows: number
+    /** its old output, for the replay */
+    buffer: string
+}
+
+/** the shells of a session that wait in Redis for the worker that serves its terminal next */
+export interface SavedTerminalShells {
+    /** the computer the shells run in: their pids mean nothing in another one */
+    sandboxId: string
+    shells: SavedTerminalShell[]
+}
+
+/** the part of an ioredis client the saved shells need */
+export interface SavedShellsRedis {
+    get: (key: string) => Promise<string | null>
+    set: (...args: any[]) => Promise<unknown>
+    del: (key: string) => Promise<unknown>
+    status?: string
+}
+
 export interface OnSandboxReadyInput {
     sessionId: string
     sandbox: any

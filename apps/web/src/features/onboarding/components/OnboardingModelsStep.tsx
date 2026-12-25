@@ -17,6 +17,7 @@ import {
     MIN_TOP_UP_USD,
     useRazorpayCheckout,
 } from '@/features/billing/hooks/useRazorpayCheckout'
+import { creditPrice } from '@/features/billing/lib/creditPrice'
 import { onboardingQueryKey } from '@/features/onboarding/hooks/useOnboarding'
 import { detectProviderFromKey, sortProviders } from '@/features/onboarding/providerKeys'
 import { useByokList, useByokMutations } from '@/features/profile/hooks/useByokData'
@@ -75,10 +76,12 @@ export const OnboardingModelsStep: React.FC<OnboardingModelsStepProps> = ({
     const isCustom = amountChoice === 'custom'
     const amount = isCustom ? parseCustomAmount(customAmount) : amountChoice
     const showCustomError = isCustom && customAmount !== '' && amount === null
-    const payLabel =
-        amount === null
-            ? 'Add credits'
-            : `Add $${amount} (about ₹${Math.round(amount * usdToInr).toLocaleString('en-IN')})`
+    // the fee goes on top (#668): the button shows the credits plus the fee
+    const { feeLine, totalUsd, totalInr } = creditPrice({
+        amountUsd: amount,
+        usdToInrRate: usdToInr,
+    })
+    const payLabel = totalUsd === null ? 'Add credits' : `Pay ${totalUsd} (about ${totalInr})`
 
     const providers = React.useMemo(() => sortProviders(byok?.providers ?? []), [byok])
     const providerName = (id: string) => providers.find((item) => item.id === id)?.name || id
@@ -257,6 +260,9 @@ export const OnboardingModelsStep: React.FC<OnboardingModelsStepProps> = ({
                                 {paymentError}
                             </p>
                         )}
+                        <p className="font-sans text-[13px] text-[#8F8E8D] px-1 text-center">
+                            {feeLine}
+                        </p>
                         <button
                             type="button"
                             onClick={() => {

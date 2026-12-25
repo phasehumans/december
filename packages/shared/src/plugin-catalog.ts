@@ -1,7 +1,7 @@
 /**
  * The plugin marketplace that is built in, shared by the cli (`december plugin`) and the
  * web (Connections > Plugins), so a name means the same plugin in both. The list is kept in
- * github.com/phasehumans/skills and copied here with scripts/sync-skills.ts. Each entry
+ * github.com/trydecember/skills and copied here with scripts/sync-skills.ts. Each entry
  * installs as a plugin folder with a plugin.json, an mcp.json and its skills. Entries list
  * real, published MCP servers only, each checked against its own docs page (`docs`).
  *

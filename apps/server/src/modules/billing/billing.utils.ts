@@ -110,9 +110,14 @@ export const usdToInrRate = (): number => {
         : DEFAULT_USD_TO_INR_RATE
 }
 
-/** the INR paise a top-up of USD cents is charged, in whole paise */
-export const toPaise = (amountInCents: number, rate: number): number =>
-    Math.round(amountInCents * rate)
+/**
+ * The fee an order saved (#668), in whole cents. 0 for an order from before the fee and for
+ * a row that is not a credit payment.
+ */
+export const savedFeeInCents = (metadata: unknown): number => {
+    const fee = (metadata as { feeInCents?: unknown } | null)?.feeInCents
+    return typeof fee === 'number' && Number.isInteger(fee) && fee > 0 ? fee : 0
+}
 
 // the one-time free credits a user can request (#624 part 2), from FREE_CREDITS_IN_CENTS
 export const FREE_CREDITS_IN_CENTS = env.FREE_CREDITS_IN_CENTS
@@ -337,6 +342,8 @@ export const receiptFileName = (data: { id: string; paidAt: Date; timezone: stri
 /** the text lines of a receipt. it has no tax lines: tax is not decided (#625) */
 export const buildReceiptLines = (data: ReceiptData): PdfLine[] => {
     const { paidAt, timezone, amountInCents, currency, amountInPaise, paymentId, orderId } = data
+    // a payment from before the fee (#668) has none, and its receipt stays as it was
+    const feeInCents = data.feeInCents ?? 0
     const date = new Intl.DateTimeFormat('en-GB', {
         timeZone: timezone,
         day: 'numeric',
@@ -354,14 +361,23 @@ export const buildReceiptLines = (data: ReceiptData): PdfLine[] => {
     if (data.name) lines.push({ text: data.name })
     lines.push({ text: data.email })
 
-    // the charge is in INR and the wallet gets the amount in USD
+    // the charge is in INR and the wallet gets the amount in USD. the saved paise of an
+    // order with a fee are for the credits plus the fee
     if (amountInPaise) {
         lines.push(
             { text: `Amount paid: ${receiptMoney(amountInPaise, 'INR')}`, gap: 18 },
             { text: `Credits added: ${credits}` }
         )
+    } else if (feeInCents > 0) {
+        lines.push(
+            { text: `Amount paid: ${receiptMoney(amountInCents + feeInCents, currency)}`, gap: 18 },
+            { text: `Credits added: ${credits}` }
+        )
     } else {
         lines.push({ text: `Amount paid: ${credits}`, gap: 18 })
+    }
+    if (feeInCents > 0) {
+        lines.push({ text: `Processing fee: ${receiptMoney(feeInCents, currency)}` })
     }
 
     if (paymentId) lines.push({ text: `Payment ID: ${paymentId}`, gap: 18 })

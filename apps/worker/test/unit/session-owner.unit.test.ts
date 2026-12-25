@@ -6,6 +6,7 @@ import {
     ViewerSet,
     VIEWER_TTL_MS,
     WORKER_ID,
+    checkOwner,
     claimOwner,
     refreshOwner,
     releaseOwner,
@@ -94,6 +95,42 @@ describe('one worker serves a terminal or a screen (B3)', () => {
         expect(await refreshOwner({ redis: lapsed, key: 'k' })).toBe(true)
         expect(lapsed.store.get('k')).toBe(WORKER_ID)
         expect(await refreshOwner({ redis: memoryRedis({ k: 'other' }), key: 'k' })).toBe(false)
+    })
+
+    it('a claim lives 60 s, or as long as the caller says', async () => {
+        const redis = memoryRedis()
+        await claimOwner({ redis, key: 'k', hasLocal: true })
+        expect(redis.set).toHaveBeenLastCalledWith('k', WORKER_ID, 'EX', 60, 'NX')
+        await claimOwner({ redis, key: 'k', hasLocal: true, ttlSeconds: 15 })
+        expect(redis.expire).toHaveBeenLastCalledWith('k', 15)
+
+        const short = memoryRedis()
+        await claimOwner({ redis: short, key: 'k', hasLocal: true, ttlSeconds: 15 })
+        expect(short.set).toHaveBeenLastCalledWith('k', WORKER_ID, 'EX', 15, 'NX')
+        await refreshOwner({ redis: short, key: 'k' })
+        expect(short.expire).toHaveBeenLastCalledWith('k', 60)
+        await refreshOwner({ redis: short, key: 'k', ttlSeconds: 15 })
+        expect(short.expire).toHaveBeenLastCalledWith('k', 15)
+
+        const lapsed = memoryRedis()
+        await refreshOwner({ redis: lapsed, key: 'k', ttlSeconds: 15 })
+        expect(lapsed.set).toHaveBeenLastCalledWith('k', WORKER_ID, 'EX', 15, 'NX')
+    })
+
+    it('a check says when Redis could not be asked: that is not a held claim', async () => {
+        expect(await checkOwner({ redis: memoryRedis({ k: WORKER_ID }), key: 'k' })).toBe('held')
+        expect(await checkOwner({ redis: memoryRedis(), key: 'k' })).toBe('held')
+        expect(await checkOwner({ redis: memoryRedis({ k: 'other' }), key: 'k' })).toBe('lost')
+        // one worker, no Redis: the worker serves
+        expect(await checkOwner({ redis: null, key: 'k' })).toBe('held')
+
+        const closed = { ...memoryRedis({ k: WORKER_ID }), status: 'connecting' }
+        expect(await checkOwner({ redis: closed, key: 'k' })).toBe('unknown')
+        const broken = { status: 'ready', get: async () => Promise.reject(new Error('down')) }
+        expect(await checkOwner({ redis: broken, key: 'k' })).toBe('unknown')
+        // the worker keeps serving until Redis answers again
+        expect(await refreshOwner({ redis: closed, key: 'k' })).toBe(true)
+        expect(await refreshOwner({ redis: broken, key: 'k' })).toBe(true)
     })
 })
 

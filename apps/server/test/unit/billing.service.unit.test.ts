@@ -79,15 +79,26 @@ describe('Billing Service - Unit Tests', () => {
                     amountInCents: 2000, // $20 USD
                 })
 
-                // $20 * 95.26 INR = 1905.2 INR = 190520 Paise
-                expect(createdOrderPayload.amount).toBe(190520)
+                // $20 and the 5% fee of $1 (#668): $21 * 95.26 INR = 2000.46 INR = 200046 Paise
+                expect(createdOrderPayload.amount).toBe(200046)
                 expect(createdOrderPayload.currency).toBe('INR')
+                // the note and the saved row keep the credits: the wallet gets $20
+                expect(createdOrderPayload.notes).toEqual({
+                    userId: 'user-1',
+                    amountInCents: '2000',
+                    feeInCents: '100',
+                })
                 expect(createdTxPayload.amountInCents).toBe(2000)
                 expect(createdTxPayload.providerOrderId).toBe('order_rzp_12345')
+                expect(createdTxPayload.metadata).toEqual({
+                    amountInPaise: 200046,
+                    usdToInrRate: 95.26,
+                    feeInCents: 100,
+                })
 
                 expect(res.keyId).toBe('rzp_test_key_123')
                 expect(res.orderId).toBe('order_rzp_12345')
-                expect(res.amount).toBe(190520)
+                expect(res.amount).toBe(200046)
                 expect(res.usdToInrRate).toBe(95.26)
             } finally {
                 razorpay.orders.create = originalOrdersCreate
@@ -123,9 +134,9 @@ describe('Billing Service - Unit Tests', () => {
                     amountInCents: 1500, // $15 USD
                 })
 
-                // $15 * 100 = 1500.0 INR = 150000 Paise
-                expect(createdAmount).toBe(150000)
-                expect(res.amount).toBe(150000)
+                // $15 and the 5% fee of $0.75: $15.75 * 100 = 1575.0 INR = 157500 Paise
+                expect(createdAmount).toBe(157500)
+                expect(res.amount).toBe(157500)
                 expect(res.usdToInrRate).toBe(100.0)
             } finally {
                 razorpay.orders.create = originalOrdersCreate

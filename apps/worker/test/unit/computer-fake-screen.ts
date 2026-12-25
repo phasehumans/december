@@ -42,6 +42,7 @@ export const fakeScreen = (options: FakeScreenOptions = {}) => {
         const [now = '', file = ''] = (resized ?? options.size?.() ?? '').split('\n')
         const want = /^_dec_want='(\d+ \d+)'$/m.exec(script)?.[1]
         say(`size ${now}`)
+        say('sized 3')
         say(`file ${file}`)
         if (now && now !== want) {
             say('other')

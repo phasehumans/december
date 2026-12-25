@@ -126,6 +126,54 @@ describe('resolveContextMentions', () => {
             expect(result.expandedPrompt.length).toBeLessThan(500)
         })
 
+        it('tells an agent with view_image to open the picture, and gives a path the tool can read', async () => {
+            await fs.writeFile(path.join(tmpDir, 'readme.png'), png)
+            const inside = await resolveContextMentions('what is in @readme.png ?', tmpDir, {
+                viewImages: true,
+            })
+            expect(inside.expandedPrompt).toBe(
+                `what is in @readme.png ?\n\n<context_file path="readme.png">\nImage file (${png.length} bytes), not shown here. Look at it with view_image.\n</context_file>`
+            )
+
+            // a pasted picture is in a temp folder, outside the folder of the session
+            const workspace = path.join(tmpDir, 'project')
+            await fs.mkdir(workspace)
+            const pasted = path.join(tmpDir, 'readme.png')
+            const outside = await resolveContextMentions(`look at @${pasted}`, workspace, {
+                viewImages: true,
+            })
+            expect(outside.contextBlocks).toEqual([
+                `<context_file path="${pasted}">\nImage file (${png.length} bytes), not shown here. Look at it with view_image.\n</context_file>`,
+            ])
+        })
+
+        it('keeps the old line for a binary file that is no picture', async () => {
+            await fs.writeFile(path.join(tmpDir, 'b.bin'), Buffer.alloc(500, 0xe7))
+            const result = await resolveContextMentions('@b.bin', tmpDir, { viewImages: true })
+            expect(result.contextBlocks).toEqual([
+                '<context_file path="b.bin">\nBinary file (500 bytes), content not shown.\n</context_file>',
+            ])
+        })
+
+        it('reads a path in quotes with a space, and a path that starts with a drive', async () => {
+            await fs.mkdir(path.join(tmpDir, 'my shots'))
+            await fs.writeFile(path.join(tmpDir, 'my shots', 'a.png'), png)
+            // on Windows this is a path on drive C; here it is a file with that name
+            await fs.writeFile(path.join(tmpDir, 'C:\\shots\\b.png'), png)
+            const result = await resolveContextMentions(
+                'see @"my shots/a.png" and @C:\\shots\\b.png and @"my shots/a.png":2',
+                tmpDir,
+                { viewImages: true }
+            )
+            expect(result.files.map((file) => file.path)).toEqual([
+                'my shots/a.png',
+                'C:\\shots\\b.png',
+                'my shots/a.png',
+            ])
+            expect(result.files[2]!.startLine).toBe(2)
+            for (const block of result.contextBlocks) expect(block).toContain('view_image')
+        })
+
         it('keeps text that is not ascii, has color codes, is empty or has one bad byte', async () => {
             await fs.writeFile(path.join(tmpDir, 'hi.md'), 'नमस्ते 🐎 \x1b[31mred\x1b[0m')
             await fs.writeFile(path.join(tmpDir, 'empty.txt'), '')

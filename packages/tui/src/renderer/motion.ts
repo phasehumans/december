@@ -180,19 +180,29 @@ export function softEdge(
         const edgeChars = Math.min(left, chars.length)
         const midChars = Math.min(leftMid, chars.length - edgeChars)
         const keep = chars.length - edgeChars - midChars
+        // The parts of the segment, from its end to its start
+        const parts: TextSegment[] = []
         if (edgeChars > 0) {
-            out.push({
+            parts.push({
                 text: chars.slice(keep + midChars).join(''),
                 style: { ...seg.style, fg: edge },
             })
         }
         if (midChars > 0) {
-            out.push({
+            parts.push({
                 text: chars.slice(keep, keep + midChars).join(''),
                 style: { ...seg.style, fg: mid },
             })
         }
-        if (keep > 0) out.push({ text: chars.slice(0, keep).join(''), style: seg.style })
+        if (keep > 0) parts.push({ text: chars.slice(0, keep).join(''), style: seg.style })
+        // What a mouse selection reads from the segment stays on its first part
+        const first = parts[parts.length - 1]
+        if (first && seg.wrap !== undefined) first.wrap = seg.wrap
+        if (first && seg.copy !== undefined) {
+            for (const part of parts) part.copy = ''
+            first.copy = seg.copy
+        }
+        out.push(...parts)
         left -= edgeChars
         leftMid -= midChars
     }

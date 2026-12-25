@@ -2,7 +2,10 @@ import readline from 'readline'
 
 import { runAgentLoop } from '@december/agent'
 
+import { SessionUsage } from './agents/session-usage'
 import { loadConfig } from './config'
+import { browserRunner } from './utils/browser/browser-runner'
+import { costLimitProblem, formatDollars, usageEventsRead } from './utils/cost-limit'
 import { purgeProjectEnvApiKeys } from './utils/env-sanitizer'
 import { getPermissionTarget } from './utils/permission-rules'
 import { guardToolCall } from './utils/tool-guard'
@@ -46,6 +49,10 @@ export interface HeadlessTaskOptions {
     rpc?: boolean
     print?: boolean
     readOnly?: boolean
+    /** `--max-cost`: the run stops before the model call that follows this cost, in dollars */
+    maxCostUsd?: number
+    /** what pays for the calls: a limit cannot hold on a linked plan ('subscription') */
+    authMethod?: string
     /** the agent loop to drive; tests pass a stub here instead of mocking the module */
     runLoop?: typeof runAgentLoop
     /**
@@ -58,14 +65,22 @@ export interface HeadlessTaskOptions {
 export interface HeadlessTaskResult {
     success: boolean
     error?: string
+    /** the run stopped at its cost limit */
+    costLimitReached?: boolean
 }
 
 /** why a call that needs a question did not run, and what the model can do instead */
-function refusalText(target: string, isDestructive: boolean): string {
-    const what = isDestructive ? 'can destroy work' : 'opens a secret file'
+function refusalText(target: string, isDestructive: boolean, secretEnvName?: string): string {
+    const what = isDestructive
+        ? 'can destroy work'
+        : secretEnvName
+          ? `gives a page the value of $${secretEnvName} from the environment of the user`
+          : 'opens a secret file'
     const instead = isDestructive
         ? 'Do not look for another command with the same effect. Do the task without it'
-        : 'Do not read the file in another way. Do the task without its values (an example file such as .env.example shows the names)'
+        : secretEnvName
+          ? 'Do not read or send the value in another way. Do the task without the sign-in'
+          : 'Do not read the file in another way. Do the task without its values (an example file such as .env.example shows the names)'
     return `"${target}" ${what}, so it needs a yes from the user, and nobody can answer in this run. ${instead}, or finish the rest and name this step in your final message. The user can allow it with --yes.`
 }
 
@@ -105,6 +120,8 @@ export async function runHeadlessTask(
     let hasError = false
     let errorMessage: string | undefined
     let rl: readline.Interface | undefined
+    let costLimitReached = false
+    let removeCostLimit: (() => void) | undefined
 
     try {
         if (isPrint) {
@@ -131,6 +148,21 @@ export async function runHeadlessTask(
                 )
             }
             return { success: false, error: 'Not authenticated' }
+        }
+
+        const { maxCostUsd } = options
+        if (maxCostUsd !== undefined) {
+            // never a run without the limit that the user asked for
+            const problem = costLimitProblem({
+                model: agent.modelOptions?.model,
+                authMethod: options.authMethod,
+            })
+            if (problem) {
+                const error = `${problem}, so --max-cost cannot hold. The run did not start.`
+                if (isJson) writeJson({ type: 'error', error })
+                else writeErr(`Error: ${error}\n`)
+                return { success: false, error }
+            }
         }
 
         const isNonInteractive =
@@ -212,6 +244,7 @@ export async function runHeadlessTask(
                     'ls',
                     'find_files',
                     'grep_search',
+                    'view_image',
                     'web_search',
                     'web_fetch',
                     'browser',
@@ -230,15 +263,22 @@ export async function runHeadlessTask(
                 workspaceDir: agent.workspaceDir,
                 pathGuard,
                 nonWorkspaceAccess,
+                browserPage: browserRunner.pageLabel(),
             })
             if (blocked) return { block: true, reason: blocked }
+            // the value of a typed `$NAME` goes only to the site of this moment
+            if (classification.secretEnvName) browserRunner.expectSecretPage(call.input.page)
             if (autoApprove) return { block: false }
 
             const isDestructive = classification.tier === 'destructive'
             const needsAnswer = isDestructive || Boolean(classification.isSecretAccess)
             const refused = {
                 block: true,
-                reason: refusalText(getPermissionTarget(call), isDestructive),
+                reason: refusalText(
+                    getPermissionTarget(call),
+                    isDestructive,
+                    classification.secretEnvName
+                ),
             }
             if (isNonInteractive || isPrint) return needsAnswer ? refused : { block: false }
 
@@ -326,6 +366,7 @@ export async function runHeadlessTask(
                 const { checkProblems } = await import('./utils/problems-check')
                 const workspaceDir = agent.workspaceDir || process.cwd()
                 const resolved = await resolveContextMentions(prompt, workspaceDir, {
+                    viewImages: true,
                     checkProblems: () => checkProblems(workspaceDir),
                 })
                 effectivePrompt = resolved.expandedPrompt
@@ -372,6 +413,38 @@ export async function runHeadlessTask(
 
         let totalPromptTokens = 0
         let totalCompletionTokens = 0
+
+        // --max-cost: every call of the run counts, also subagents and compaction
+        const runCost = new SessionUsage()
+        const RUN = 'run'
+        /** the one line that says why the run stopped, when the limit is reached */
+        let costStop: string | undefined
+        const checkCost = (): string | undefined => {
+            const usage = runCost.get(RUN, true)
+            if (maxCostUsd === undefined || !usage) return undefined
+            if (usage.costCents === undefined) {
+                return 'Stopped: a call used a model with no known price, so --max-cost cannot hold.'
+            }
+            if (usage.costCents < maxCostUsd * 100) return undefined
+            return `Stopped: the cost reached the limit of ${formatDollars(maxCostUsd)} (--max-cost). The run cost $${(usage.costCents / 100).toFixed(2)}.`
+        }
+        if (maxCostUsd !== undefined) {
+            const hooks = agent.hooks
+            agent.hooks = {
+                ...hooks,
+                // the tools of the last answer have run: the files are as the model left them
+                beforeModelCall: async () => {
+                    const earlier = (await hooks?.beforeModelCall?.()) || undefined
+                    if (earlier?.stop) return earlier
+                    await usageEventsRead()
+                    costStop ??= checkCost()
+                    return costStop ? { stop: true } : undefined
+                },
+            }
+            removeCostLimit = () => {
+                agent.hooks = hooks
+            }
+        }
 
         // tell the agent when a background task finishes during this run. The process ends
         // with the turn and stops every task then, so the turn does not end while a task the
@@ -496,6 +569,15 @@ export async function runHeadlessTask(
                 }
                 case 'AgentUsage': {
                     void recordUsage({ ...event, sessionId: agent.sessionId })
+                    if (maxCostUsd !== undefined) {
+                        runCost.add(RUN, event)
+                        // a subagent makes its own calls: the check before the next call of
+                        // this run comes too late for it, so the whole run stops now
+                        if (event.kind === 'subagent' || event.kind === 'skill') {
+                            costStop ??= checkCost()
+                            if (costStop) agent.abort?.()
+                        }
+                    }
                     // the run's own answers only: subagents and compaction have other contexts
                     if (event.kind && event.kind !== 'agent') break
                     totalPromptTokens = event.promptTokens
@@ -525,6 +607,22 @@ export async function runHeadlessTask(
                 }
             }
         }
+        if (costStop) {
+            hasError = true
+            costLimitReached = true
+            errorMessage = costStop
+            if (isRpc || isJson) {
+                writeJson({
+                    type: 'error',
+                    error: costStop,
+                    reason: 'cost_limit',
+                    limitUsd: maxCostUsd,
+                    costUsd: Math.round((runCost.get(RUN, true)?.costCents ?? 0) * 100) / 10_000,
+                })
+            } else {
+                writeErr(`\n${costStop}\n`)
+            }
+        }
         if (isRpc) {
             writeJson({
                 type: 'turn_complete',
@@ -539,6 +637,8 @@ export async function runHeadlessTask(
         }
     } finally {
         detachTaskNotifications?.()
+        // after the task notes: they put back the hooks that they found, with the limit in them
+        removeCostLimit?.()
         restoreConsole()
         rl?.close()
         // the caller exits the process right after this returns
@@ -548,5 +648,6 @@ export async function runHeadlessTask(
     return {
         success: !hasError,
         ...(errorMessage ? { error: errorMessage } : {}),
+        ...(costLimitReached ? { costLimitReached } : {}),
     }
 }

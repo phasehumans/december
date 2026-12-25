@@ -6,7 +6,12 @@ import { afterEach, describe, expect, it } from 'bun:test'
 
 import { cloudRow, liveRow } from '../../src/agents/agents-source'
 import { convertCloudMessages, cloudEventStep } from '../../src/agents/cloud-messages'
-import { keepCloudSession, toCloudWaiting } from '../../src/agents/cloud-sessions'
+import {
+    applyCloudStatus,
+    keepCloudSession,
+    toCloudWaiting,
+    type CloudSessionItem,
+} from '../../src/agents/cloud-sessions'
 import { saveSessionChanges, startLiveStatus } from '../../src/agents/live-status'
 import {
     readLiveStatuses,
@@ -265,6 +270,54 @@ describe('cloud sessions', () => {
         const waiting = cloudRow({ item: { ...item, needsAnswer: true } }, undefined)
         expect(waiting.state).toBe('waiting')
         expect(waiting.waiting?.title).toBe('Waiting for your answer')
+        // the checks of the pull request, for its colour; an older server sends none
+        for (const prChecks of ['pending', 'passing', 'failing'] as const) {
+            expect(cloudRow({ item: { ...item, prChecks } }, undefined).prChecks).toBe(prChecks)
+        }
+        expect(fresh.prChecks).toBeUndefined()
+        expect(cloudRow({ item: { ...item, prChecks: null } }, undefined).prChecks).toBeUndefined()
+        expect(
+            cloudRow({ item: { ...item, prChecks: 'weird' } }, undefined).prChecks
+        ).toBeUndefined()
+    })
+
+    it('a session_status event of the checks alone keeps the date of the row', () => {
+        const updatedAt = '2026-12-20T11:00:00.000Z'
+        const now = Date.parse('2026-12-20T12:00:00Z')
+        const item = (): CloudSessionItem => ({
+            id: 'c1',
+            title: 'Refund page',
+            updatedAt,
+            needsAnswer: false,
+            vmStatus: 'STOPPED',
+            prNumber: 671,
+            prChecks: 'pending',
+        })
+        const event = { sessionId: 'c1', vmStatus: 'STOPPED', needsAnswer: false }
+
+        // the checks passed: the colour changes, the row does not come back as Done
+        const checks = item()
+        applyCloudStatus(checks, { ...event, prChecks: 'passing' }, now)
+        expect(checks).toMatchObject({ prChecks: 'passing', updatedAt })
+        // a new head commit clears them
+        applyCloudStatus(checks, { ...event, prChecks: null }, now)
+        expect(checks).toMatchObject({ prChecks: null, updatedAt })
+
+        // a change of the run state is news, with or without checks
+        const run = item()
+        applyCloudStatus(run, { ...event, vmStatus: 'RUNNING', prChecks: 'failing' }, now)
+        expect(run).toMatchObject({
+            vmStatus: 'RUNNING',
+            prChecks: 'failing',
+            updatedAt: '2026-12-20T12:00:00.000Z',
+        })
+
+        // an older server sends no checks: the row keeps what the list gave, and its old ways
+        const old = item()
+        applyCloudStatus(old, event, now)
+        expect(old).toMatchObject({ prChecks: 'pending', updatedAt: '2026-12-20T12:00:00.000Z' })
+        applyCloudStatus(old, { ...event, needsAnswer: true }, now + 1000)
+        expect(old.needsAnswer).toBe(true)
     })
 })
 

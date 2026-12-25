@@ -6,6 +6,7 @@ import {
     MIN_TOP_UP_USD,
     useRazorpayCheckout,
 } from '@/features/billing/hooks/useRazorpayCheckout'
+import { creditPrice } from '@/features/billing/lib/creditPrice'
 import { FormError, ModalActions } from '@/features/connections/components/ConnectionsUi'
 import { Modal } from '@/shared/components/ui/Modal'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
@@ -51,7 +52,11 @@ export const AddCreditsModal: React.FC<AddCreditsModalProps> = ({ onClose }) => 
         await startCheckout(amountNum)
     }
 
-    const inrEstimate = isValidAmount ? Math.round(amountNum * usdToInrRate) : null
+    // the fee goes on top (#668): the estimate and Pay show the credits plus the fee
+    const { feeLine, totalInr } = creditPrice({
+        amountUsd: isValidAmount ? amountNum : null,
+        usdToInrRate,
+    })
 
     // desktop: its own line above the buttons, so Cancel and Pay stay on one row.
     // phones: under the full-width Pay button
@@ -101,9 +106,9 @@ export const AddCreditsModal: React.FC<AddCreditsModalProps> = ({ onClose }) => 
                             autoFocus
                         />
                     </div>
-                    {inrEstimate && (
+                    {totalInr && (
                         <span className="text-[12px] text-[#7B7A79] font-medium shrink-0">
-                            ≈ ₹{inrEstimate.toLocaleString('en-IN')}
+                            ≈ {totalInr}
                         </span>
                     )}
                 </div>
@@ -132,13 +137,15 @@ export const AddCreditsModal: React.FC<AddCreditsModalProps> = ({ onClose }) => 
                     })}
                 </div>
 
+                <p className="text-[12px] font-medium text-[#7B7A79]">{feeLine}</p>
+
                 <FormError>{amountError ?? error}</FormError>
 
                 {!isPhone && securedBy}
 
                 <ModalActions
                     onCancel={onClose}
-                    submitLabel={`Pay ${inrEstimate ? `₹${inrEstimate.toLocaleString('en-IN')}` : `$${amountStr || 0}`}`}
+                    submitLabel={`Pay ${totalInr ?? `$${amountStr || 0}`}`}
                     submitDisabled={!isValidAmount}
                     isPending={isProcessing}
                     leading={isPhone ? securedBy : undefined}

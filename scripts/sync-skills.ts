@@ -1,5 +1,5 @@
 /**
- * Copies the skills of phasehumans/skills into December, so the cli and the cloud have them
+ * Copies the skills of trydecember/skills into December, so the cli and the cloud have them
  * with no download. Run it after a change in that repository:
  *
  *   bun scripts/sync-skills.ts [path to the skills repository, ../skills by default]
@@ -129,7 +129,7 @@ const check = process.argv.includes('--check')
 const old: string[] = []
 const write = (file: string, text: string) => {
     const target = path.join(root, 'packages/shared/src', file)
-    const next = `// Made by scripts/sync-skills.ts from phasehumans/skills. Do not edit it here.\n${text}`
+    const next = `// Made by scripts/sync-skills.ts from trydecember/skills. Do not edit it here.\n${text}`
     if (fs.existsSync(target) && fs.readFileSync(target, 'utf8') === next) return
     if (check) old.push(file)
     else fs.writeFileSync(target, next)

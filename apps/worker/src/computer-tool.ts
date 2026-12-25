@@ -787,7 +787,7 @@ export type ComputerTool = Tool<ComputerInput> & {
      * waits until the steps of the run are in the Computer tab. They are reported in the
      * background, so the run calls this before it ends
      */
-    drainSteps: () => Promise<void>
+    drainSteps: (maxMs?: number) => Promise<void>
 }
 
 type Shot = { base64: string; bytes: Uint8Array }
@@ -1062,32 +1062,48 @@ export const createComputerTool = (data: ComputerToolDeps): ComputerTool => {
     }
 
     /**
-     * One line per call with the times of its parts, for the logs. The settle has the time
-     * of a check in it. Only action names and numbers: a label can hold typed text
+     * One line per call with the times of its parts, for the logs, and the same numbers for
+     * the tracer. The settle has the time of a check in it. `execMs` is the sandbox commands
+     * as the worker saw them: what is left after the parts is the trip there and back with
+     * the picture. Only action names and numbers: a label can hold typed text
      */
     const logTiming = (timing: {
         planned: BatchStep[]
         result: ScriptResult
         isBatch: boolean
         commands: number
+        execMs: number
+        readMs: number
+        pictureBytes: number
         totalMs: number
+        toolCallId: string | null
+        onTiming?: (parts: Record<string, number>) => void
     }) => {
-        const { planned, result, isBatch, commands, totalMs } = timing
+        const { planned, result, isBatch, commands, totalMs, toolCallId, onTiming } = timing
         const ran = result.ran.map((step, index) => ({ action: planned[index]?.action, ...step }))
+        const parts = {
+            sizeMs: result.sizeMs,
+            actionMs: ran.reduce((sum, step) => sum + step.actionMs, 0),
+            settleMs: ran.reduce((sum, step) => sum + step.settleMs, 0),
+            captureMs: result.captureMs,
+            readMs: timing.readMs,
+            execMs: timing.execMs,
+            pictureBytes: timing.pictureBytes,
+            totalMs,
+            commands,
+        }
         console.log(
             '[ComputerTool] step',
             JSON.stringify({
                 sessionId,
+                toolCallId,
                 action: isBatch ? 'batch' : planned[0]?.action,
-                actionMs: ran.reduce((sum, step) => sum + step.actionMs, 0),
-                settleMs: ran.reduce((sum, step) => sum + step.settleMs, 0),
-                captureMs: result.captureMs,
-                totalMs,
-                commands,
+                ...parts,
                 ...(isBatch ? { planned: planned.length, ran } : {}),
                 ...(result.stop ? { stop: result.stop.kind } : {}),
             })
         )
+        onTiming?.(parts)
     }
 
     return {
@@ -1101,7 +1117,7 @@ export const createComputerTool = (data: ComputerToolDeps): ComputerTool => {
             'It stops at the first action that fails, at a check that is not true, or when the screen changes size, and tells you which actions ran.',
         inputSchema: COMPUTER_SCHEMA,
         executionMode: 'sequential',
-        drainSteps: () => steps.drain(),
+        drainSteps: (maxMs) => steps.drain(maxMs),
         execute: async (input, context): Promise<string | ToolOutput> => {
             const startedAt = Date.now()
             // one Redis read: whether the screen is live (on this sandbox), and its saved size
@@ -1144,11 +1160,13 @@ export const createComputerTool = (data: ComputerToolDeps): ComputerTool => {
             }
 
             let commands = 0
+            let execMs = 0
             let saved = screen.size
             /** the size the next command is made for; the screen says its real one there */
             let real = redis ? screen.size : (lastReal ?? screen.size)
             const run = async (planned: BatchStep[]): Promise<ScriptResult> => {
                 commands += 1
+                const sentAt = Date.now()
                 const { exitCode, output } = await exec(
                     buildComputerScript({
                         real,
@@ -1156,7 +1174,9 @@ export const createComputerTool = (data: ComputerToolDeps): ComputerTool => {
                         actions: planned,
                         batch: isBatch,
                     })
-                )
+                ).finally(() => {
+                    execMs += Date.now() - sentAt
+                })
                 const result = parseComputerScript(output)
                 if (!result.ended && !result.otherSize && !result.rest) {
                     result.rest = `the command ended early (exit code ${exitCode})`
@@ -1219,13 +1239,21 @@ export const createComputerTool = (data: ComputerToolDeps): ComputerTool => {
             }
             const shown = agentScreenSize(real)
             const timed = result
+            const toolCallId = context?.toolCallId ?? null
+            let readMs = 0
+            let pictureBytes = 0
             const time = () =>
                 logTiming({
                     planned,
                     result: timed,
                     isBatch,
                     commands,
+                    execMs,
+                    readMs,
+                    pictureBytes,
                     totalMs: Date.now() - startedAt,
+                    toolCallId,
+                    onTiming: context?.onTiming,
                 })
 
             const single = isBatch || stale ? null : planned[0]
@@ -1238,7 +1266,10 @@ export const createComputerTool = (data: ComputerToolDeps): ComputerTool => {
                 return `Error: ${single.label} failed: ${maskSecretValues(reason, secretEnvs)}`
             }
 
+            const readAt = Date.now()
             const { shot, error: shotError } = await pictureOf(picture)
+            readMs = Date.now() - readAt
+            pictureBytes = shot?.bytes.byteLength ?? 0
             if (shot) await saveLastShown(shown)
             const withPicture = (text: string): string | ToolOutput =>
                 shot
@@ -1256,20 +1287,42 @@ export const createComputerTool = (data: ComputerToolDeps): ComputerTool => {
             // is of the last one. The agent does not wait for the reports
             const ran = planned.slice(0, result.ran.length)
             const at = Date.now()
+            // the time of the reports, known after the result went back: its own log line
+            let queuedMs = 0
+            let reportMs = 0
             for (const [index, step] of ran.entries()) {
                 const isLast = index === ran.length - 1
-                steps.add(() =>
-                    reportStep({
-                        action: step.action,
-                        label: step.label,
-                        pointer: step.pointer,
-                        ...(isLast ? { shot } : {}),
-                        toolCallId: context?.toolCallId ?? null,
-                        real: plannedFor,
-                        // one time each, so the saved list keeps the order
-                        at: at - (ran.length - 1 - index),
-                    })
-                )
+                steps.add(async () => {
+                    const from = Date.now()
+                    if (index === 0) queuedMs = from - at
+                    try {
+                        await reportStep({
+                            action: step.action,
+                            label: step.label,
+                            pointer: step.pointer,
+                            ...(isLast ? { shot } : {}),
+                            toolCallId,
+                            real: plannedFor,
+                            // one time each, so the saved list keeps the order
+                            at: at - (ran.length - 1 - index),
+                        })
+                    } finally {
+                        reportMs += Date.now() - from
+                        if (isLast) {
+                            console.log(
+                                '[ComputerTool] report',
+                                JSON.stringify({
+                                    sessionId,
+                                    toolCallId,
+                                    steps: ran.length,
+                                    // how long the first report waited for the ones before it
+                                    waitMs: queuedMs,
+                                    reportMs,
+                                })
+                            )
+                        }
+                    }
+                })
             }
 
             // S2-A: a screenshot the agent keeps goes to the Artifacts tab, like the

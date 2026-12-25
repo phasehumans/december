@@ -37,6 +37,7 @@ import {
 import {
     createStreamingMarkdownCache,
     formatMarkdownToLines,
+    lineWrap,
     wrapSegments,
     type FormattedLine,
     type StreamingMarkdownCache,
@@ -121,8 +122,15 @@ function thoughtLines(msg: MessageItem, width: number, thinking: ThinkingDisplay
     const rows = wrapSegments([{ text: paragraphs.join(' '), style }], room)
     if (rows.length <= MAX_THOUGHT_ROWS) return rows
     const shown = rows.slice(0, MAX_THOUGHT_ROWS)
-    const last = shown[MAX_THOUGHT_ROWS - 1]!.map((seg) => seg.text).join('')
-    shown[MAX_THOUGHT_ROWS - 1] = [{ text: `${sliceToWidth(last, room - 1).trimEnd()}…`, style }]
+    const lastRow = shown[MAX_THOUGHT_ROWS - 1]!
+    const last = lastRow.map((seg) => seg.text).join('')
+    shown[MAX_THOUGHT_ROWS - 1] = [
+        {
+            text: `${sliceToWidth(last, room - 1).trimEnd()}…`,
+            style,
+            wrap: lineWrap(lastRow),
+        },
+    ]
     return shown
 }
 
@@ -177,24 +185,26 @@ export function formatUserPromptRows(text: string, width: number): FormattedLine
     const rowWidth = Math.max(glyph.length + 4, width - THEME.padding.paddingRight)
     const textWidth = rowWidth - glyph.length
 
-    const rows: string[] = []
+    const rows: { text: string; wrap?: '' | ' ' }[] = []
     for (const paragraph of sanitizeText(text).split(/\r?\n/)) {
         if (!paragraph.trim()) {
-            rows.push('')
+            rows.push({ text: '' })
             continue
         }
         for (const line of wrapSegments([{ text: paragraph, style }], textWidth)) {
-            rows.push(line.map((seg) => seg.text).join(''))
+            rows.push({ text: line.map((seg) => seg.text).join(''), wrap: lineWrap(line) })
         }
     }
 
-    return rows.map((rowText, i) => {
+    // The glyph, the indent under it and the end of the band are drawn only: a copy of the
+    // prompt holds its text, with wrapped rows joined
+    return rows.map((row, i) => {
         const prefix = i === 0 ? glyph : ' '.repeat(glyph.length)
-        const pad = ' '.repeat(Math.max(0, rowWidth - prefix.length - stringWidth(rowText)))
+        const pad = ' '.repeat(Math.max(0, rowWidth - prefix.length - stringWidth(row.text)))
         return [
-            { text: prefix, style: { fg: THEME.colors.brand, bg } },
-            ...promptRowSegments(rowText, bg),
-            { text: pad, style: { bg } },
+            { text: prefix, style: { fg: THEME.colors.brand, bg }, copy: '', wrap: row.wrap },
+            ...promptRowSegments(row.text, bg),
+            { text: pad, style: { bg }, copy: '' },
         ]
     })
 }
@@ -228,13 +238,14 @@ export function formatDiffRow(
     const maxText = Math.max(0, width - prefixLen - 1)
     // Code lines hold tabs; widths are terminal columns, so wide text is cut where it is drawn
     const text = sliceToWidth(sanitizeText(content), maxText)
+    // A copy takes the sign and the text: the line number and the end of the band are drawn only
     const tokens: FormattedLine = [
-        { text: `${num} `, style: { fg: THEME.colors.dim, bg } },
+        { text: `${num} `, style: { fg: THEME.colors.dim, bg }, copy: '' },
         { text: sign, style: { fg: signColor, bg } },
         { text, style: { fg: textColor, bg } },
     ]
     const pad = bg ? Math.max(0, width - 1 - prefixLen - stringWidth(text)) : 0
-    if (pad > 0) tokens.push({ text: ' '.repeat(pad), style: { bg } })
+    if (pad > 0) tokens.push({ text: ' '.repeat(pad), style: { bg }, copy: '' })
     return tokens
 }
 
@@ -302,7 +313,7 @@ function pendingRow(m: MessageItem, width: number): FormattedLine[] {
     }
     return [
         [
-            { text: `${THEME.glyphs.step} `, style: { fg: THEME.colors.warning } },
+            { text: `${THEME.glyphs.step} `, style: { fg: THEME.colors.warning }, copy: '' },
             { text: verb, style: { fg: THEME.colors.muted } },
             ...(target
                 ? [
@@ -316,13 +327,14 @@ function pendingRow(m: MessageItem, width: number): FormattedLine[] {
     ]
 }
 
+/** The dot is drawn only: a copy of the row starts at its text */
 function stepRow(color: string, parts: TextSegment[]): FormattedLine {
-    return [{ text: `${THEME.glyphs.step} `, style: { fg: color } }, ...parts]
+    return [{ text: `${THEME.glyphs.step} `, style: { fg: color }, copy: '' }, ...parts]
 }
 
 function resultLine(text: string, width: number, color: string = THEME.colors.dim): FormattedLine {
     return [
-        { text: `    ${THEME.glyphs.result} `, style: { fg: THEME.colors.dim } },
+        { text: `    ${THEME.glyphs.result} `, style: { fg: THEME.colors.dim }, copy: '' },
         { text: truncate(text, Math.max(10, width - 6)), style: { fg: color } },
     ]
 }
@@ -593,20 +605,23 @@ function commandRows(m: MessageItem, ctx: RowContext): FormattedLine[] {
             const wrapped = wrapSegments(
                 [{ text: shown[0]!, style: {} }],
                 Math.max(10, ctx.width - 8)
-            )
-                .slice(0, 3)
-                .map((l) => l.map((s) => s.text).join(''))
-            wrapped.forEach((text, i) => {
+            ).slice(0, 3)
+            wrapped.forEach((row, i) => {
+                const text = row.map((s) => s.text).join('')
                 lines.push(
                     i === 0
                         ? [
                               {
                                   text: `    ${THEME.glyphs.result} `,
                                   style: { fg: THEME.colors.dim },
+                                  copy: '',
                               },
                               { text, style: { fg: THEME.colors.error } },
                           ]
-                        : [{ text: `      ${text}`, style: { fg: THEME.colors.error } }]
+                        : [
+                              { text: '      ', style: {}, copy: '' },
+                              { text, style: { fg: THEME.colors.error }, wrap: lineWrap(row) },
+                          ]
                 )
             })
             const moreErrors = body.slice(firstErr + 1).filter((l) => /error/i.test(l)).length
@@ -1029,7 +1044,7 @@ function taskNoticeLines(msg: MessageItem, width: number): FormattedLine[] {
     const text = (msg.content || msg.text || '').replace(/\s+/g, ' ').trim()
     return [
         [
-            { text: `${THEME.glyphs.status} `, style: { fg: dotColor } },
+            { text: `${THEME.glyphs.status} `, style: { fg: dotColor }, copy: '' },
             { text: truncate(text, Math.max(1, width - 2)), style: { fg: THEME.colors.muted } },
         ],
         blank(),
@@ -1045,7 +1060,7 @@ function errorLines(msg: MessageItem, width: number): FormattedLine[] {
     const part = (text: string | undefined, color: string, onlyPlain = false): FormattedLine[] =>
         text
             ? formatMarkdownToLines(text, width - 4).map((line) => [
-                  { text: '  ', style: {} },
+                  { text: '  ', style: {}, copy: '' },
                   ...line.map((seg) =>
                       onlyPlain && seg.style?.fg && seg.style.fg !== THEME.colors.text
                           ? seg
@@ -1060,7 +1075,11 @@ function errorLines(msg: MessageItem, width: number): FormattedLine[] {
         ...part(parsed.hint, THEME.colors.muted, true),
     ]
     if (lines[0]) {
-        lines[0][0] = { text: `${THEME.glyphs.step} `, style: { fg: THEME.colors.error } }
+        lines[0][0] = {
+            text: `${THEME.glyphs.step} `,
+            style: { fg: THEME.colors.error },
+            copy: '',
+        }
     }
     lines.push(blank())
     return lines

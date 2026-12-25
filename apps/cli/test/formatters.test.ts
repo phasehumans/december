@@ -93,6 +93,9 @@ describe('formatters', () => {
             expect(getToolSummary('browser', JSON.stringify({ action: 'launch' }))).toBe(
                 'Browser(launch)'
             )
+            expect(getToolSummary('view_image', JSON.stringify({ path: 'docs/shot.png' }))).toBe(
+                'ViewImage(docs/shot.png)'
+            )
         })
 
         test('handles unknown tools with automatic PascalCase', () => {

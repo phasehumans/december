@@ -199,6 +199,35 @@ describe('environment block (P3)', () => {
         expect(info.gitStatus).toBeUndefined()
     })
 
+    test('a test sign-in of the user gives its names, never its values (#706)', () => {
+        const saved = { ...process.env }
+        try {
+            delete process.env.TEST_LOGIN_EMAIL
+            delete process.env.TEST_LOGIN_PASSWORD
+            delete process.env.TEST_LOGIN_TOTP
+            const none = collectLocalEnvironment(dir)
+            expect(none.testLogin).toBeUndefined()
+            expect(formatEnvironmentBlock(dir, none)).not.toContain('Test sign-in')
+
+            process.env.TEST_LOGIN_EMAIL = 'qa@app.example'
+            process.env.TEST_LOGIN_PASSWORD = 'value-of-the-password'
+            const info = collectLocalEnvironment(dir)
+            expect(info.testLogin).toEqual(['TEST_LOGIN_EMAIL', 'TEST_LOGIN_PASSWORD'])
+            const block = formatEnvironmentBlock(dir, info)
+            expect(block).toContain(
+                'Test sign-in: the environment of the user has $TEST_LOGIN_EMAIL, $TEST_LOGIN_PASSWORD.'
+            )
+            expect(block).toContain('such as "$TEST_LOGIN_EMAIL"')
+            expect(block).not.toContain('qa@app.example')
+            expect(block).not.toContain('value-of-the-password')
+        } finally {
+            for (const name of ['TEST_LOGIN_EMAIL', 'TEST_LOGIN_PASSWORD', 'TEST_LOGIN_TOTP']) {
+                if (saved[name] === undefined) delete process.env[name]
+                else process.env[name] = saved[name]
+            }
+        }
+    })
+
     test('a folder that does not exist does not throw', () => {
         const info = collectLocalEnvironment(path.join(dir, 'gone'))
         expect(info.isGitRepo).toBe(false)

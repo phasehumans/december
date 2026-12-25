@@ -63,6 +63,7 @@ December searches your code with [ripgrep](https://github.com/BurntSushi/ripgrep
 | `-y`, `--yes`           | In a one-prompt run, approve destructive commands too.      |
 | `--print`               | Print plain text in a one-prompt run. No destructive calls. |
 | `--json`                | Print JSON events for a one-prompt run.                     |
+| `--max-cost <dollars>`  | Stop a one-prompt run when its cost reaches this amount.    |
 | `--session-id <id>`     | Use this session ID.                                        |
 | `--scope <dir>`         | Keep December inside one folder, such as a package.         |
 | `--cwd <dir>`           | Set the working folder.                                     |
@@ -83,7 +84,7 @@ December searches your code with [ripgrep](https://github.com/BurntSushi/ripgrep
 - `Shift + Tab`: Turn plan mode on or off.
 - `Alt + Enter` or `Shift + Enter`: Add a new line to the prompt.
 - `Ctrl + Y`: Copy the last response.
-- `Shift + drag`: Select text with the mouse. In iTerm2, use `Option + drag`. Then copy with the copy key of your terminal.
+- `Drag`: Select text with the mouse. December copies the text when you release the button. `Shift + drag` (`Option + drag` in iTerm2) uses the selection of your terminal.
 - `Ctrl + B`: Move the running shell command to the background. In tmux, press `Ctrl + B` two times.
 - `@` and a file name: Add a file to the prompt.
 - `!` and a command: Run a shell command directly, for example `!git status`.

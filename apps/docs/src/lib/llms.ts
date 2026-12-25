@@ -31,7 +31,7 @@ const KEY_FACTS = [
     'Run one prompt without the interactive session: `december --print "fix the failing tests"`.',
     'Connect a model with `/login`. You can link a plan you already pay for (Claude, ChatGPT, GitHub Copilot, Gemini or Amazon Q Developer), sign in with December and use December credits, or use your own API keys.',
     `Your own keys work with ${byokProviders.length} providers, for example Anthropic, OpenAI, Google Gemini, DeepSeek, Groq, Mistral and OpenRouter. Runs on your own keys use no December credits.`,
-    'Price: the CLI is free. With your own API keys, you pay only your model provider, with no markup. December Cloud is optional: it uses December credits or your own API keys, and there is no subscription.',
+    'Price: the CLI is free. With your own API keys, you pay only your model provider, with no markup. December Cloud is optional: it uses December credits or your own API keys, and there is no subscription. December adds a 5% fee to each credit payment, so $10 of credits costs $10.50.',
     'Claude Code and Codex are built around the models of one company. December works with any model, and it runs in your terminal and on its own cloud computer.',
     'December Cloud is at https://app.trydecember.com. Each session runs on its own cloud computer: Ubuntu 24.04 with a desktop and Chrome. December tests your app in Chrome, and you watch it live in the Computer tab (watch only). Connect a GitHub repository, or describe the app you want to build.',
     'In a project folder, December saves your files at each turn. Run `/rewind` to undo a change.',

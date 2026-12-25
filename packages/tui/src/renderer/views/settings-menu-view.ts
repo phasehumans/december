@@ -42,6 +42,15 @@ export const SETTING_DESCRIPTIONS: Record<string, string> = {
     prompt_suggestions: 'Sometimes offer a next prompt in grey. Tab puts it in the box.',
 }
 
+/** the amounts of the session cost limit, in the order that enter goes through them */
+export const SESSION_COST_LIMITS = ['off', '$1', '$2', '$5', '$10', '$20', '$50']
+
+/** off -> $1 -> ... -> $50 -> off. An amount that is not in the list goes to off */
+export function nextSessionCostLimit(value: string): string {
+    const index = SESSION_COST_LIMITS.indexOf(value)
+    return SESSION_COST_LIMITS[(index + 1) % SESSION_COST_LIMITS.length]!
+}
+
 /**
  * M4.2: the value as the user reads it. The stored value does not change (the toggle logic
  * reads "on", "off", "always-proceed"), only the words on screen.

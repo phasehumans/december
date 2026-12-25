@@ -9,12 +9,12 @@ import {
     classifyModelsFailure,
     extractProviderMessage,
     formatModelLabel,
+    modelsRequestHeaders,
     parseModelsResponse,
     resolveModelsRequest,
 } from './model-endpoints.ts'
 import { getModelDetails } from './model-metadata.ts'
 import { MODEL_CATALOG } from './models.ts'
-import { getVertexAccessToken, parseVertexCredential } from './providers/vertex.ts'
 
 import type { ModelOption, ModelsFailureReason } from './model-endpoints.ts'
 import type { ModelState } from '@december/shared'
@@ -42,6 +42,11 @@ export const LEARNED_STATE_TTL_MS = 7 * 24 * 60 * 60 * 1000
 export const isCreditsProvider = (provider?: string | null): boolean => {
     const normalized = (provider || '').toLowerCase().trim()
     return normalized === 'december' || normalized === 'december_proxy'
+}
+
+const isVertexProvider = (provider: string): boolean => {
+    const normalized = (provider || '').toLowerCase().trim()
+    return normalized === 'vertex' || normalized === 'google-vertex'
 }
 
 const canonicalProvider = (provider: string): string => {
@@ -105,6 +110,10 @@ export function catalogModelRecords(
  * provider when the list has it, then the other models December ships in their order, then
  * the newest model that can call tools. Never a model that cannot be picked, and never one
  * of `exclude` (the model that just failed).
+ *
+ * Vertex: never a Claude model when the list has another one. A project runs a Claude model
+ * only after it is enabled in Model Garden, so a new key must not start on one, or be
+ * checked with one.
  */
 export function pickPreferredRecord(
     provider: string,
@@ -112,9 +121,13 @@ export function pickPreferredRecord(
     exclude: readonly string[] = []
 ): ModelOption | undefined {
     const excluded = new Set(exclude.map((m) => m.toLowerCase().trim()))
-    const usable = records.filter(
+    const pickable = records.filter(
         (r) => isPickableModel(r) && r.value !== 'default' && !excluded.has(r.value.toLowerCase())
     )
+    const ownModels = isVertexProvider(provider)
+        ? pickable.filter((r) => !r.value.toLowerCase().startsWith('claude-'))
+        : pickable
+    const usable = ownModels.length > 0 ? ownModels : pickable
     if (isCreditsProvider(provider)) return usable[0]
     const entry = MODEL_CATALOG.providers[canonicalProvider(provider)]
     const byId = new Map<string, ModelOption>()
@@ -174,13 +187,7 @@ export async function fetchProviderModelRecords(
                 }
             }
         }
-        if (
-            (provider === 'vertex' || provider === 'google-vertex') &&
-            !request.headers.Authorization
-        ) {
-            const token = await getVertexAccessToken(parseVertexCredential(apiKey), fetchFn)
-            request.headers = { ...request.headers, Authorization: `Bearer ${token}` }
-        }
+        request.headers = await modelsRequestHeaders(provider, apiKey, request.headers, fetchFn)
         const res = await fetchFn(request.url, {
             method: request.method,
             headers: request.headers,

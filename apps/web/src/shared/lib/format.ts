@@ -7,6 +7,13 @@ export const formatUsd = (cents: number): string => `$${(cents / 100).toFixed(2)
 export const formatCredit = (cents: number): string =>
     cents % 100 === 0 ? `$${cents / 100}` : formatUsd(cents)
 
+/** an amount in INR paise: "₹945", or "₹973.14" when it has paise */
+export const formatInr = (paise: number): string =>
+    `₹${(paise / 100).toLocaleString('en-IN', {
+        minimumFractionDigits: paise % 100 === 0 ? 0 : 2,
+        maximumFractionDigits: 2,
+    })}`
+
 /**
  * The date of a list row (Secrets, API keys, Billing history): "Dec 6" for a date in the
  * current year, "Dec 6, 2025" for an older one. '' when the text is not a date.

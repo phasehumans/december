@@ -33,6 +33,8 @@ export interface ParsedCliArgs {
     perf: boolean
     /** `december agents --needs-you`: open the list on the first session waiting on you */
     needsYou?: boolean
+    /** `--max-cost <dollars>` as it was typed: a one-prompt run stops at this cost */
+    maxCost?: string
     positionals: string[]
 }
 
@@ -160,6 +162,7 @@ export function parseCliArgs(args: string[]): ParsedCliArgs {
                 eager: { type: 'boolean' },
                 perf: { type: 'boolean' },
                 'needs-you': { type: 'boolean' },
+                'max-cost': { type: 'string' },
             },
             allowPositionals: true,
             strict: false,
@@ -252,6 +255,8 @@ export function parseCliArgs(args: string[]): ParsedCliArgs {
             isLocal,
             resume: isResume || command === 'resume',
             needsYou: Boolean(values['needs-you']),
+            // a flag with no value is "true" here: the check of the amount refuses it
+            maxCost: values['max-cost'] === undefined ? undefined : String(values['max-cost']),
             isInline,
             model,
             provider,
@@ -326,6 +331,7 @@ Options:
   --json                            Output structured JSON events
   --rpc                             Run in headless RPC mode streaming NDJSON over stdio (default headless)
   --print                           Print raw output text to stdout instead of NDJSON RPC stream (refuses destructive commands)
+  --max-cost <dollars>              Stop a one-prompt run when its cost reaches this amount
   --fix                             Automatically fix detected PATH collisions and stale links
   -m, --model <model>               Override target LLM model
   -p, --provider <provider>         Override target LLM provider

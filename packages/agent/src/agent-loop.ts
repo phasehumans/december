@@ -506,7 +506,7 @@ async function runOuterLoop(
         const innerEnd = await runInnerLoop(agent, eventQueue, signal, options)
 
         // a run at its turn limit ends here: queued messages wait for the next run
-        if (signal.aborted || innerEnd === 'turn_limit') break
+        if (signal.aborted || innerEnd === 'turn_limit' || innerEnd === 'stopped') break
 
         // A prompt steered while the model gave its last answer runs in this turn (#621).
         // The inner loop drains it, so the steering mode and SteerInjected apply.
@@ -532,7 +532,7 @@ async function runInnerLoop(
     eventQueue: AsyncQueue<AgentEvent>,
     signal: AbortSignal,
     options?: { readOnly?: boolean; maxTurns?: number }
-): Promise<'turn_limit' | 'finished' | undefined> {
+): Promise<'turn_limit' | 'finished' | 'stopped' | undefined> {
     const maxTurns = Math.min(options?.maxTurns ?? MAX_TURNS_PER_RUN, MAX_TURNS_PER_RUN)
     let isDone = false
     // true when the model ended the turn with an answer, not an error, a stop hook or the step limit
@@ -554,6 +554,17 @@ async function runInnerLoop(
     )
 
     while (!isDone && turnCount < maxTurns && !signal.aborted) {
+        // the host can end the run before a model call (the cost limit of the terminal)
+        if (agent.hooks?.beforeModelCall) {
+            const before = (await agent.hooks.beforeModelCall()) as { stop?: boolean } | undefined
+            if (before?.stop) {
+                // a prompt that got no answer must not be answered by the next run
+                hideUnansweredUserMessage(agent.messages)
+                await agent.saveContext()
+                return 'stopped'
+            }
+            if (signal.aborted) break
+        }
         turnCount++
 
         try {
@@ -1781,6 +1792,8 @@ async function executeSingleTool(
     let errorStr = undefined
     // images a tool returned with its text (ToolOutput); a plain string result has none
     let images: ToolImage[] = []
+    // what the tool measured of its own work; it goes to the tracer only
+    let timing: Record<string, number> | undefined
 
     if (options?.readOnly && !READ_ONLY_TOOLS.has(toolCall.name)) {
         errorStr = `Tool execution blocked: '${toolCall.name}' is not permitted in read-only / ask mode.`
@@ -1885,6 +1898,9 @@ async function executeSingleTool(
                 onStream: (chunk) => {
                     eventQueue.push({ type: 'ToolExecutionUpdate', toolCallId: toolCall.id, chunk })
                 },
+                onTiming: (parts) => {
+                    timing = { ...timing, ...parts }
+                },
             })
             if (isToolOutput(output)) {
                 resultStr = output.text
@@ -1925,6 +1941,7 @@ async function executeSingleTool(
             output: toolResult.result,
             error: toolResult.error,
             durationMs: toolDuration,
+            ...(timing ? { timing } : {}),
         })
     } catch {
         // Intentionally swallowed: Telemetry tool execution recording must not disrupt agent loop

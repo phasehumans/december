@@ -1,4 +1,4 @@
-// Made by scripts/sync-skills.ts from phasehumans/skills. Do not edit it here.
+// Made by scripts/sync-skills.ts from trydecember/skills. Do not edit it here.
 
 /** the SKILL.md of each skill that every session has */
 export const CORE_SKILLS: string[] = [

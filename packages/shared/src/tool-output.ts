@@ -114,3 +114,34 @@ export function pruneToolImages<T extends Pick<Message, 'content' | 'images'>>(
     }
     return dropped
 }
+
+/** the picture formats that view_image knows by the first bytes of a file */
+export type PictureKind = 'png' | 'jpeg' | 'gif' | 'webp' | 'bmp'
+
+/** the kind of picture from the first bytes of a file; null for a file that is no picture */
+export function sniffPictureKind(bytes: Uint8Array): PictureKind | null {
+    if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+        return 'png'
+    }
+    if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpeg'
+    // "GIF8"
+    if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) {
+        return 'gif'
+    }
+    // "RIFF", four bytes of size, "WEBP"
+    if (
+        bytes[0] === 0x52 &&
+        bytes[1] === 0x49 &&
+        bytes[2] === 0x46 &&
+        bytes[3] === 0x46 &&
+        bytes[8] === 0x57 &&
+        bytes[9] === 0x45 &&
+        bytes[10] === 0x42 &&
+        bytes[11] === 0x50
+    ) {
+        return 'webp'
+    }
+    // "BM", and the reserved bytes of the header are zero
+    if (bytes[0] === 0x42 && bytes[1] === 0x4d && bytes[6] === 0 && bytes[7] === 0) return 'bmp'
+    return null
+}

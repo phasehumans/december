@@ -15,8 +15,20 @@ describe('CdpBrowserSession (Unit)', () => {
     let mockChromeScript: string
     let tempDir: string
     /** the field of the fake page: tests change it, and the fake browser types into it */
-    const page = { polls: 0, appearsAfter: 0, type: 'text', value: '', keeps: true }
+    const page = {
+        polls: 0,
+        appearsAfter: 0,
+        type: 'text',
+        value: '',
+        keeps: true,
+        focused: true,
+        href: 'http://localhost:3000/login?next=1',
+        /** what the page adds to a typed text (a field that formats its value) */
+        adds: '',
+    }
     const sent: string[] = []
+    /** every text the browser was told to type */
+    const typed: string[] = []
 
     beforeAll(async () => {
         tempDir = path.join(
@@ -126,7 +138,12 @@ describe('CdpBrowserSession (Unit)', () => {
                                 value = {
                                     tagName: 'INPUT',
                                     type: page.type,
-                                    kind: page.type === 'checkbox' ? 'none' : 'text',
+                                    kind:
+                                        page.type === 'checkbox'
+                                            ? 'none'
+                                            : page.type === 'date'
+                                              ? 'set'
+                                              : 'text',
                                     connected: true,
                                     disabled: false,
                                     readOnly: false,
@@ -137,10 +154,15 @@ describe('CdpBrowserSession (Unit)', () => {
                                 }
                             } else if (source.includes('.click()')) {
                                 value = { tagName: 'BUTTON', text: 'Submit Button' }
+                            } else if (source.includes('location.href')) {
+                                value = page.href
+                            } else if (source.includes('activeElement')) {
+                                value = page.focused
                             }
                             ws.send(JSON.stringify({ id, result: { result: { value } } }))
                         } else if (method === 'Input.insertText') {
-                            if (page.keeps) page.value = params.text
+                            typed.push(params.text)
+                            if (page.keeps) page.value = params.text + page.adds
                             ws.send(JSON.stringify({ id, result: {} }))
                         } else if (method === 'Page.captureScreenshot') {
                             const mockPngBase64 = Buffer.from('fake-png-screenshot-bytes').toString(
@@ -213,6 +235,11 @@ describe('CdpBrowserSession (Unit)', () => {
             const shotRes = await session.screenshot(false)
             expect(shotRes.success).toBe(true)
             expect(shotRes.screenshotPath).toBeDefined()
+            // the model gets the file name, and is told how to see the picture
+            expect(shotRes.output).toContain('open the saved file with view_image')
+            expect(path.basename(shotRes.screenshotPath!)).toMatch(
+                /^december-screenshot-[\w-]+\.png$/
+            )
             expect(shotRes.screenshotBase64).toBeDefined()
             if (shotRes.screenshotPath) {
                 const exists = await fs
@@ -272,4 +299,71 @@ describe('CdpBrowserSession (Unit)', () => {
         expect(checkbox.error).toContain('Use click')
         await session.close()
     })
+
+    test.skipIf(isWindows)(
+        'types the value of a name, and shows only the name (#706)',
+        async () => {
+            const session = new CdpBrowserSession({ chromePath: mockChromeScript })
+            await session.launch()
+            const value = 'S3cret-value-9'
+            const secret = { name: 'TEST_LOGIN_PASSWORD', page: 'http://localhost:3000' }
+            const reset = (change: Partial<typeof page> = {}) => {
+                typed.length = 0
+                Object.assign(page, { appearsAfter: 0, type: 'text', value: '', keeps: true })
+                Object.assign(page, {
+                    focused: true,
+                    href: 'http://localhost:3000/login',
+                    adds: '',
+                })
+                Object.assign(page, change)
+            }
+
+            // a normal text field shows its value for a normal text, but not for a name
+            reset()
+            const done = await session.type('#user', value, secret)
+            expect(typed).toEqual([value])
+            expect(done.success).toBe(true)
+            expect(done.output).toBe(
+                'Typed $TEST_LOGIN_PASSWORD into <INPUT> (#user). The field has the value of $TEST_LOGIN_PASSWORD (the value is not shown).'
+            )
+
+            // the page changed the text: the new text can hold a part of the value
+            reset({ adds: '!' })
+            const changed = await session.type('#user', value, secret)
+            expect(changed.output).toContain('has another text than the value')
+
+            reset({ keeps: false })
+            const empty = await session.type('#user', value, secret)
+            expect(empty.error).toBe(
+                '<INPUT> (#user) did not keep the value of $TEST_LOGIN_PASSWORD. It is empty.'
+            )
+
+            // the focus went to another field: the browser would type there
+            reset({ focused: false })
+            const noFocus = await session.type('#user', value, secret)
+            expect(noFocus.error).toBe(
+                '<INPUT> (#user) did not keep the focus, so $TEST_LOGIN_PASSWORD was not typed.'
+            )
+            expect(typed).toEqual([])
+
+            // another site than the one in the question
+            reset({ href: 'https://other.example/login' })
+            const moved = await session.type('#user', value, secret)
+            expect(moved.error).toBe(
+                'The page is now https://other.example, not http://localhost:3000, so $TEST_LOGIN_PASSWORD was not typed.'
+            )
+            expect(typed).toEqual([])
+
+            // a date field takes a set value, not typed text
+            reset({ type: 'date' })
+            const date = await session.type('#day', value, secret)
+            expect(date.error).toContain('goes only into a text field')
+            expect(typed).toEqual([])
+
+            for (const result of [done, changed, empty, noFocus, moved, date]) {
+                expect(JSON.stringify(result)).not.toContain(value)
+            }
+            await session.close()
+        }
+    )
 })

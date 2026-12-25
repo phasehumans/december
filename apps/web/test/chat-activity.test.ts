@@ -133,6 +133,53 @@ describe('the live line states', () => {
         expect(view.slow).toBe(true)
     })
 
+    // #677: a long thought with nothing to show is not a silent provider
+    test('a model that says it works is not called silent', () => {
+        const tracker = new ActivityTracker()
+        const blocks: MessageBlock[] = [
+            { type: 'thinking', content: 'Let me think.', isStreaming: true },
+        ]
+        const at = (offset: number) => ({
+            ...times(offset, { lastActivityAt: T0 + 6000 }),
+            modelAliveAt: T0 + 62_000,
+        })
+        // nothing to show for 60s, but the model said 4s ago that it works
+        const thinking = tracker.view({ blocks }, at(66_000))
+        expect(thinking.sentence).toBe('Thinking')
+        expect(thinking.meta).toBe('1m 06s')
+        expect(thinking.warn).toBe(false)
+        expect(thinking.slow).toBe(false)
+        // the model itself went silent: now the provider gives no response
+        const silent = tracker.view({ blocks }, at(90_000))
+        expect(silent.sentence).toBe('Still waiting on the provider')
+        expect(silent.meta).toBe('1m 30s · no response for 28s')
+        expect(silent.warn).toBe(true)
+    })
+
+    test('before the first token, a model that says it works is not waited for', () => {
+        const tracker = new ActivityTracker()
+        const view = tracker.view(
+            { blocks: [] },
+            { ...times(30_000, { firstTokenAt: 0, lastActivityAt: T0 }), modelAliveAt: T0 + 27_000 }
+        )
+        expect(view.sentence).toBe('Thinking')
+        expect(view.meta).toBe('30s')
+        expect(view.warn).toBe(false)
+    })
+
+    test('a model that said it works before the agent started again is still waited for', () => {
+        const tracker = new ActivityTracker()
+        const view = tracker.view(
+            { blocks: [] },
+            {
+                ...times(121_000, { firstTokenAt: 0, lastActivityAt: T0 }),
+                agentStartedAt: T0 + 112_000,
+                modelAliveAt: T0 + 50_000,
+            }
+        )
+        expect(view.meta).toBe('2m 01s · waiting on provider')
+    })
+
     test('a retry status names the reason, the next try and the attempt', () => {
         const tracker = new ActivityTracker()
         const view = tracker.view(

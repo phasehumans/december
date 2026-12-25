@@ -1,5 +1,13 @@
 import { THEME } from '../../theme'
-import { sliceToWidth } from '../cell'
+import {
+    highlightLine,
+    linesSelectionText,
+    selectedColumns,
+    selectionRange,
+    writeLine,
+    type SegmentSpan,
+    type SelectionPoint,
+} from '../selection'
 
 import { HeaderView, type HeaderViewProps } from './header-view'
 import { type FormattedLine } from './markdown'
@@ -94,6 +102,29 @@ export interface MessageListViewProps {
      * back down (G).
      */
     turnFloor?: TurnFloor
+    /** A mouse drag that selects chat text: the selected text is drawn inverted */
+    selection?: ChatSelection
+}
+
+/**
+ * A mouse drag over the chat. The start is a line of the history, so it stays on its text
+ * when the chat scrolls. The other end is the cell under the pointer.
+ */
+export interface ChatSelection {
+    /** Where the drag began: `row` is a line of the history, `col` a screen column */
+    anchor: SelectionPoint
+    /** The screen cell the pointer is on now */
+    pointer: { x: number; y: number }
+}
+
+export interface MessageListResult {
+    totalLines: number
+    maxScroll: number
+    complete: boolean
+    /** The line of the history on the first row of the view */
+    scroll: number
+    /** The text of props.selection, as a copy takes it */
+    selectedText?: () => string
 }
 
 export interface TurnFloor {
@@ -146,10 +177,7 @@ function sliceSegments(
 }
 
 export const MessageListView = {
-    render(
-        buffer: ScreenBuffer,
-        props: MessageListViewProps
-    ): { totalLines: number; maxScroll: number; complete: boolean } {
+    render(buffer: ScreenBuffer, props: MessageListViewProps): MessageListResult {
         const x = props.x ?? 0
         const y = props.y ?? 0
         const width = props.width
@@ -239,18 +267,27 @@ export const MessageListView = {
         // 2. Slice lines for current visible viewport
         const visibleLines = sliceSegments(segments, scroll, scroll + height, totalLines)
 
+        // The pointer of a drag gives a row of this view, and the scroll gives its line. Under
+        // the view, the pointer selects to the end of the last row.
+        const layout = { x: contentX, maxX: x + width }
+        const pointer = props.selection?.pointer
+        const selected =
+            props.selection && pointer
+                ? selectionRange(props.selection.anchor, {
+                      row: scroll + Math.max(0, Math.min(height - 1, pointer.y - y)),
+                      col: pointer.y >= y + height ? layout.maxX : pointer.x,
+                  })
+                : undefined
+
         let currY = y
         for (let i = 0; i < visibleLines.length && currY < y + height; i++) {
             const line = visibleLines[i]
-            let currX = contentX
-            for (const seg of line) {
-                if (currX >= x + width) break
-                const available = Math.max(0, x + width - currX)
-                // Clip by terminal columns so wide characters never spill onto the next row
-                const textToWrite = sliceToWidth(seg.text, available)
-                if (textToWrite) {
-                    currX = buffer.write(currX, currY, textToWrite, seg.style).x
-                }
+            if (selected) {
+                const spans: SegmentSpan[] = []
+                writeLine(buffer, line, layout.x, currY, layout.maxX, spans)
+                highlightLine(buffer, currY, spans, selectedColumns(selected, scroll + i))
+            } else {
+                writeLine(buffer, line, layout.x, currY, layout.maxX)
             }
             currY += 1
         }
@@ -284,6 +321,18 @@ export const MessageListView = {
             }
         }
 
-        return { totalLines, maxScroll, complete }
+        return {
+            totalLines,
+            maxScroll,
+            complete,
+            scroll,
+            selectedText: selected
+                ? () => {
+                      const end = Math.min(totalLines, selected.end.row + 1)
+                      const lines = sliceSegments(segments, selected.start.row, end, totalLines)
+                      return linesSelectionText(lines, selected, layout)
+                  }
+                : undefined,
+        }
     },
 }

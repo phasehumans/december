@@ -448,6 +448,13 @@ const handleWebhook = asyncHandler(async (req: Request, res: Response) => {
         }
     }
 
+    // the state of the checks on december pull requests (#672); never fails the webhook
+    try {
+        await pullRequestService.syncPullRequestChecks({ event: String(event), payload })
+    } catch (err) {
+        console.error('[GitHubApp Webhook] pull request checks sync failed:', err)
+    }
+
     // inbox notices (replies, reviews, mentions, failed checks) never fail the webhook
     const activity = toGithubActivity(event, payload)
     if (activity) {

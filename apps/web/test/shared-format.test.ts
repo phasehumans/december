@@ -2,7 +2,13 @@ import { describe, expect, test } from 'bun:test'
 
 import { ApiError } from '../src/shared/api/client'
 import { apiErrorMessage } from '../src/shared/lib/apiErrorMessage'
-import { formatCredit, formatListDate, formatTokenCount, formatUsd } from '../src/shared/lib/format'
+import {
+    formatCredit,
+    formatInr,
+    formatListDate,
+    formatTokenCount,
+    formatUsd,
+} from '../src/shared/lib/format'
 
 // review D10: one helper for each format, in place of the copies in the components
 describe('shared formats', () => {
@@ -15,6 +21,13 @@ describe('shared formats', () => {
     test('formatCredit shows cents only when the amount has them', () => {
         expect(formatCredit(500)).toBe('$5')
         expect(formatCredit(250)).toBe('$2.50')
+    })
+
+    test('formatInr shows paise only when the amount has them', () => {
+        expect(formatInr(94500)).toBe('₹945')
+        expect(formatInr(97314)).toBe('₹973.14')
+        expect(formatInr(486570)).toBe('₹4,865.70')
+        expect(formatInr(9731)).toBe('₹97.31')
     })
 
     test('formatTokenCount is short', () => {

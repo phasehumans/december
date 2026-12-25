@@ -12,6 +12,8 @@ const PAID_HOSTS = [
     'openai.com',
     'generativelanguage.googleapis.com',
     'aiplatform.googleapis.com',
+    'aiplatform.us.rep.googleapis.com',
+    'aiplatform.eu.rep.googleapis.com',
     'openrouter.ai',
     'deepseek.com',
     'groq.com',

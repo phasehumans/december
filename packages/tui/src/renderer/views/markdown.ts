@@ -6,9 +6,27 @@ import type { CellStyle } from '../types'
 export interface TextSegment {
     text: string
     style?: CellStyle
+    /**
+     * What a mouse selection copies in place of the text. An empty string is for text that
+     * is only drawn: a border, a line number, an indent, padding.
+     */
+    copy?: string
+    /**
+     * On one segment of a row that goes on from the row above (a wrap). A mouse selection
+     * joins the two rows with this text, not with a line break.
+     */
+    wrap?: '' | ' '
 }
 
 export type FormattedLine = TextSegment[]
+
+/** How a row joins the row above it in a copy, or undefined when the row starts a new line */
+export function lineWrap(line: FormattedLine): '' | ' ' | undefined {
+    for (const seg of line) {
+        if (seg.wrap !== undefined) return seg.wrap
+    }
+    return undefined
+}
 
 /**
  * Formats a single line containing inline markdown like **bold**, *italic*, and `code`
@@ -209,7 +227,7 @@ function wrapListItem(
         const prefix: FormattedLine =
             i === 0
                 ? [...(lead ? [{ text: lead, style: {} }] : []), marker]
-                : [{ text: ' '.repeat(hang), style: {} }]
+                : [{ text: ' '.repeat(hang), style: {}, copy: '' }]
         return [...prefix, ...row]
     })
 }
@@ -224,6 +242,11 @@ export function wrapSegments(segments: FormattedLine, maxWidth: number): Formatt
     let currentLine: FormattedLine = []
     let currentLen = 0
     const targetWidth = Math.max(10, Number.isFinite(maxWidth) ? maxWidth : 80)
+    // White space came before the next token. A row that starts there joins the row above
+    // with one space in a copy; a row that starts inside a long token joins with nothing.
+    let afterSpace = false
+    const rowStart = (): Pick<TextSegment, 'wrap'> =>
+        lines.length > 0 ? { wrap: afterSpace ? ' ' : '' } : {}
 
     for (const seg of segments) {
         // Control characters and escape sequences never reach a cell; tabs become spaces
@@ -244,6 +267,7 @@ export function wrapSegments(segments: FormattedLine, maxWidth: number): Formatt
                     currentLine = []
                     currentLen = 0
                     token = token.slice(fitted.length)
+                    afterSpace = false
                 } else {
                     if (currentLen > 0) {
                         lines.push(currentLine)
@@ -251,8 +275,9 @@ export function wrapSegments(segments: FormattedLine, maxWidth: number): Formatt
                         currentLen = 0
                     }
                     const chunk = sliceToWidth(token, targetWidth)
-                    lines.push([{ text: chunk, style: seg.style }])
+                    lines.push([{ text: chunk, style: seg.style, ...rowStart() }])
                     token = token.slice(chunk.length)
+                    afterSpace = false
                 }
                 tokenWidth = stringWidth(token)
             }
@@ -265,17 +290,22 @@ export function wrapSegments(segments: FormattedLine, maxWidth: number): Formatt
                 currentLen = 0
             }
 
-            if (currentLen === 0 && token.trim() === '') {
+            const isSpace = token.trim() === ''
+            if (currentLen === 0 && isSpace) {
+                afterSpace = true
                 continue
             }
 
             const lastSeg = currentLine[currentLine.length - 1]
             if (lastSeg && areStylesEqual(lastSeg.style ?? {}, seg.style ?? {})) {
                 lastSeg.text += token
+            } else if (currentLine.length === 0) {
+                currentLine.push({ text: token, style: seg.style, ...rowStart() })
             } else {
                 currentLine.push({ text: token, style: seg.style })
             }
             currentLen += tokenWidth
+            afterSpace = isSpace
         }
     }
 
@@ -298,7 +328,7 @@ function highlightCodeLine(lineText: string, language: string): FormattedLine {
     }
 
     // Code blocks sit 2 columns in from the reply text, with no gutter
-    const segments: TextSegment[] = [{ text: CODE_INDENT, style: {} }]
+    const segments: TextSegment[] = [{ text: CODE_INDENT, style: {}, copy: '' }]
     // Match comments, strings, keywords, numbers, types, or words
     const regex =
         /(\/\/[^\n]*|#[^\n]*)|("(?:\\.|[^"\\])*"|'[^']*'|`[^`]*`)|(\b(?:const|let|var|function|return|import|export|from|if|else|for|while|class|type|interface|async|await|def|lambda|with|as|try|except|finally|public|private|protected|static|readonly|case|switch|break|continue|default|throw|catch|new|this|typeof|instanceof|true|false|null|undefined|None|True|False)\b)|(\b\d+(?:\.\d+)?\b)|(\b[A-Z][a-zA-Z0-9_]*\b)|([^\s"'\`\d\w#\/]+|\s+|[a-z_][a-zA-Z0-9_]*)/g
@@ -326,7 +356,7 @@ function highlightCodeLine(lineText: string, language: string): FormattedLine {
 
     return segments.length > 1
         ? segments
-        : [{ text: CODE_INDENT + lineText, style: { fg: THEME.colors.text } }]
+        : [segments[0]!, { text: lineText, style: { fg: THEME.colors.text } }]
 }
 
 /** Narrowest a table column may shrink to before the table switches to a list */
@@ -517,6 +547,7 @@ function formatMarkdownTable(tableLines: string[], maxWidth: number): FormattedL
         {
             text: left + colWidths.map((w) => '─'.repeat(w + 2)).join(mid) + right,
             style: { fg: THEME.colors.border },
+            copy: '',
         },
     ]
 
@@ -531,16 +562,24 @@ function formatMarkdownTable(tableLines: string[], maxWidth: number): FormattedL
         }
         const height = Math.max(...row.map((cell) => cell.length))
         for (let i = 0; i < height; i++) {
-            const lineSegs: FormattedLine = [{ text: '│', style: { fg: THEME.colors.border } }]
+            // A copy takes the cells with one tab between them, and no borders or padding
+            const lineSegs: FormattedLine = [
+                { text: '│', style: { fg: THEME.colors.border }, copy: '' },
+            ]
             row.forEach((cell, c) => {
                 const segs = cell[i] ?? []
-                lineSegs.push({ text: ' ', style: {} })
+                lineSegs.push({ text: ' ', style: {}, copy: '' })
                 lineSegs.push(...segs)
                 lineSegs.push({
                     text: ' '.repeat(colWidths[c] - segmentsWidth(segs) + 1),
                     style: {},
+                    copy: '',
                 })
-                lineSegs.push({ text: '│', style: { fg: THEME.colors.border } })
+                lineSegs.push({
+                    text: '│',
+                    style: { fg: THEME.colors.border },
+                    copy: c < row.length - 1 ? '\t' : '',
+                })
             })
             output.push(lineSegs)
         }

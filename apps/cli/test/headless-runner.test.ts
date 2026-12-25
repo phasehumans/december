@@ -323,6 +323,44 @@ describe('runHeadlessTask', () => {
         expect(answers[3].reason).toContain('Non-workspace access')
     })
 
+    it('a typed $NAME: --print refuses, --yes allows, and a key stays blocked (#706)', async () => {
+        const typed = (text: string) => ({
+            name: 'browser_action',
+            input: JSON.stringify({ action: 'type', selector: '#password', text }),
+        })
+        const run = async (options: Record<string, unknown>) => {
+            const answers: any[] = []
+            mockRunAgentLoop.mockImplementation(async function* () {
+                for (const text of ['$TEST_LOGIN_PASSWORD', '$5', '$OPENAI_API_KEY']) {
+                    answers.push(await mockAgent.operations.ui.requestPermission(typed(text)))
+                }
+                yield { type: 'StreamChunk', content: 'done' }
+            })
+            await runHeadlessTask('test prompt', {
+                agent: mockAgent,
+                runLoop: mockRunAgentLoop,
+                stdin: mockStdin as any,
+                stdout: mockStdout as any,
+                stderr: mockStderr as any,
+                ...options,
+            })
+            return answers
+        }
+
+        const print = await run({ print: true })
+        expect(print.map((answer) => answer.block)).toEqual([true, false, true])
+        expect(print[0].reason).toContain(
+            '"browser_action: type $TEST_LOGIN_PASSWORD into #password" gives a page the value of $TEST_LOGIN_PASSWORD'
+        )
+        expect(print[0].reason).toContain('--yes')
+        expect(print[2].reason).toContain(
+            '$OPENAI_API_KEY is a key, a token or a secret by its name'
+        )
+
+        const yes = await run({ print: true, yes: true, nonInteractive: true })
+        expect(yes.map((answer) => answer.block)).toEqual([false, false, true])
+    })
+
     it('does not wait for an answer when the input has ended', async () => {
         const answers: any[] = []
         mockRunAgentLoop.mockImplementation(async function* () {

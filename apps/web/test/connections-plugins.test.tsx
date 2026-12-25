@@ -277,7 +277,7 @@ describe('plugins tab', () => {
         expect(await screen.findByText('Playwright')).toBeDefined()
         expect(screen.getByText('GitHub')).toBeDefined()
         expect(screen.getByRole('link', { name: 'View on GitHub ↗' }).getAttribute('href')).toBe(
-            'https://github.com/phasehumans/skills'
+            'https://github.com/trydecember/skills'
         )
         expect(shows('Demo')).toBe(false)
         expect(calls.some((call) => call.path === '/connections/plugins/marketplace')).toBe(true)

@@ -497,6 +497,8 @@ export type PullRequestStateEvent = {
     closedAt?: string | null
     /** the last change of the pull request on github */
     updatedAt?: string | null
+    /** the head commit of the pull request */
+    headSha?: string
 }
 
 /** an install from github's /user/installations list */

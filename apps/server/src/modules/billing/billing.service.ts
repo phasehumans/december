@@ -1,4 +1,5 @@
 import { findMetadataModelName } from '@december/providers'
+import { creditPayment } from '@december/shared'
 
 import { razorpay } from '../../config/razorpay'
 import { env } from '../../env'
@@ -23,8 +24,8 @@ import {
     receiptFileName,
     referralConfig,
     referralLink,
+    savedFeeInCents,
     toUsageDays,
-    toPaise,
     toTransactionItem,
     toUsageHours,
     usageDayBuckets,
@@ -107,9 +108,13 @@ const createRazorpayOrder = async (data: CreateRazorpayOrder) => {
     const { userId, amountInCents } = data
 
     // razorpay requires inr to enable upi and domestic payment options. the order is in
-    // paise worked out here: the amount the client sent is only the usd cents to credit
+    // paise worked out here: the amount the client sent is only the usd cents to credit.
+    // the fee goes on top (#668): the order charges the credits plus the fee
     const rate = usdToInrRate()
-    const amountInPaise = toPaise(amountInCents, rate)
+    const { feeInCents, amountInPaise } = creditPayment({
+        creditInCents: amountInCents,
+        usdToInrRate: rate,
+    })
     const keyId = getRazorpayKeyId()
 
     let order: any
@@ -119,7 +124,9 @@ const createRazorpayOrder = async (data: CreateRazorpayOrder) => {
             currency: 'INR',
             notes: {
                 userId,
+                // the credits for the wallet. the fee is not in it
                 amountInCents: amountInCents.toString(),
+                feeInCents: feeInCents.toString(),
             },
         })
     } catch (err: any) {
@@ -150,8 +157,11 @@ const createRazorpayOrder = async (data: CreateRazorpayOrder) => {
         provider: 'RAZORPAY',
         providerOrderId: order.id,
         metadata: {
+            // what razorpay charges for the order: the credits plus the fee. verify compares
+            // the payment with this saved number and never works it out again
             amountInPaise,
             usdToInrRate: rate,
+            feeInCents,
         },
     })
 
@@ -192,6 +202,8 @@ const completePaidTopUp = async (data: CompletePaidTopUp) => {
     if (result.alreadyProcessed) return { alreadyProcessed: true, user: result.user }
 
     const amount = `$${(amountInCents / 100).toFixed(2)}`
+    // what the user paid: the credits plus the fee of the order (#668)
+    const paid = `$${((amountInCents + savedFeeInCents(transaction.metadata)) / 100).toFixed(2)}`
     await auditService.recordForUser({ userId, action: 'billing.top_up', target: amount })
     try {
         await notificationService.sendNotificationToUser({
@@ -209,7 +221,7 @@ const completePaidTopUp = async (data: CompletePaidTopUp) => {
         const contact = await billingRepository.findUserContact(userId)
         await notificationService.sendNotificationToAdmins({
             title: `Top-up: ${amount}`,
-            message: `${contact?.email ?? userId} paid ${amount} with Razorpay.`,
+            message: `${contact?.email ?? userId} paid ${paid} with Razorpay.`,
             type: 'SUCCESS',
             link: `${getAdminPath()}#users`,
         })
@@ -481,6 +493,7 @@ const getReceipt = async (data: GetReceipt) => {
         amountInCents: transaction.amountInCents,
         currency: transaction.currency,
         amountInPaise: typeof paise === 'number' && paise > 0 ? paise : undefined,
+        feeInCents: savedFeeInCents(transaction.metadata) || undefined,
         paymentId: transaction.providerPaymentId,
         orderId: transaction.providerOrderId,
         name: transaction.user.name,

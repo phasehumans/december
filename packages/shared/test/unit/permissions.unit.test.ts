@@ -50,6 +50,19 @@ describe('Permission & Security Matrix (Unit)', () => {
             )
         })
 
+        it('gives view_image the rules of read_file, with the input as the JSON text of the model', () => {
+            const call = (file: string) => ({
+                name: 'view_image',
+                input: JSON.stringify({ path: file }),
+            })
+            expect(classifyOperation(call('shots/home.png')).tier).toBe('safe')
+            expect(classifyOperation(call('/etc/ssl/logo.png')).isSystemBlocked).toBe(true)
+            expect(classifyOperation(call('~/.ssh/id_rsa')).isSystemBlocked).toBe(true)
+            const secret = classifyOperation(call('.env'))
+            expect(secret.isSecretAccess).toBe(true)
+            expect(secret.tier).toBe('modifying')
+        })
+
         it('classifies read-only inspection shell commands as safe', () => {
             expect(isSafeCommand('git status')).toBe(true)
             expect(isSafeCommand('git diff')).toBe(true)
@@ -120,6 +133,47 @@ describe('Permission & Security Matrix (Unit)', () => {
             expect(
                 classifyOperation({ name: 'run_command', input: { CommandLine: 'git add .' } }).tier
             ).toBe('modifying')
+        })
+    })
+
+    describe('a browser types a name of the environment (#706)', () => {
+        const type = (text: string, extra: Record<string, unknown> = {}) =>
+            // the input as the loop sends it: the JSON text of the model
+            classifyOperation({
+                name: 'browser_action',
+                input: JSON.stringify({ action: 'type', selector: '#pw', text, ...extra }),
+            })
+
+        it('asks as a secret file does, and names the variable', () => {
+            for (const text of ['$TEST_LOGIN_PASSWORD', '${TEST_LOGIN_PASSWORD}']) {
+                const result = type(text)
+                expect(result.tier).toBe('modifying')
+                expect(result.isSecretAccess).toBe(true)
+                expect(result.secretEnvName).toBe('TEST_LOGIN_PASSWORD')
+            }
+            // the setting of the path guard does not turn this question off
+            expect(
+                classifyOperation(
+                    {
+                        name: 'browser_action',
+                        input: { action: 'type', selector: '#pw', text: '$APP_PW' },
+                    },
+                    { pathGuard: false }
+                ).secretEnvName
+            ).toBe('APP_PW')
+        })
+
+        it('does not ask for normal text, a price, or another action', () => {
+            for (const text of ['hello', '$5', '$19.99', 'pay $TOTAL now']) {
+                const result = type(text)
+                expect(result.isSecretAccess).toBeUndefined()
+                expect(result.secretEnvName).toBeUndefined()
+            }
+            const click = classifyOperation({
+                name: 'browser_action',
+                input: JSON.stringify({ action: 'click', selector: '$TEST_LOGIN_PASSWORD' }),
+            })
+            expect(click.secretEnvName).toBeUndefined()
         })
     })
 

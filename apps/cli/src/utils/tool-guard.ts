@@ -4,11 +4,13 @@ import path from 'node:path'
 import {
     classifyOperation,
     extractTargetPaths,
+    isPastedPicture,
     parseToolInput,
     SkillDiscoveryEngine,
     type OperationClassification,
 } from '@december/shared'
 
+import { typedSecretProblem } from './browser/typed-secret'
 import { findRuleRoot } from './learn-target'
 import { findDenyRule } from './permission-rules'
 
@@ -24,6 +26,7 @@ const READ_FILE_TOOLS = new Set([
     'list_dir',
     'find_files',
     'grep_search',
+    'view_image',
 ])
 const WRITE_FILE_TOOLS = new Set([
     'write_to_file',
@@ -57,10 +60,12 @@ const workspaceFolders = (cwd: string, start: string): string[] => {
 
 /** files outside the project that December itself tells the model to read */
 const isGivenFile = (file: string): boolean => {
-    // the full text of a long result (truncateOutput)
+    // the full text of a long result (truncateOutput), and a screenshot of the browser tool
     if (path.dirname(file) === path.resolve(os.tmpdir())) {
-        return /^december-output-[\w-]+\.log$/.test(path.basename(file))
+        return /^december-(output-[\w-]+\.log|screenshot-[\w-]+\.png)$/.test(path.basename(file))
     }
+    // a picture that the user pasted into the prompt
+    if (isPastedPicture(file)) return true
     return (
         new SkillDiscoveryEngine()
             .discoverAllSkills()
@@ -100,11 +105,15 @@ export function guardToolCall<T extends { name: string; input?: any }>(
         workspaceDir?: string
         pathGuard?: boolean
         nonWorkspaceAccess?: boolean
+        /** the site in the browser now: the question about a typed `$NAME` names it */
+        browserPage?: string
     }
 ): GuardedToolCall<T> {
     const { cwd, workspaceDir = process.cwd(), pathGuard, nonWorkspaceAccess } = options
     const call = { ...toolCall, input: parseToolInput(toolCall.input) }
     const classification = classifyOperation(call, { cwd, pathGuard })
+    // the question and an "always" rule are for this name, this field and this site
+    if (classification.secretEnvName) call.input = { ...call.input, page: options.browserPage }
     const result = { call, classification }
 
     if (classification.isInvalidInput) {
@@ -113,6 +122,9 @@ export function guardToolCall<T extends { name: string; input?: any }>(
     if (classification.isSystemBlocked) {
         return { ...result, blocked: `Access denied: ${classification.reason}` }
     }
+    const secretProblem =
+        classification.secretEnvName && typedSecretProblem(classification.secretEnvName)
+    if (secretProblem) return { ...result, blocked: secretProblem }
     if (!nonWorkspaceAccess && isOutside(call, cwd, workspaceDir)) {
         return {
             ...result,

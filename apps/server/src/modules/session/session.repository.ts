@@ -10,9 +10,13 @@ import {
     encodePullRequestCursor,
     searchedPullRequestNumber,
     splitRepoFilter,
+    summarizeCheckSuites,
+    toPullRequestChecks,
 } from './session.utils'
 
 import type {
+    PullRequestChecksDetail,
+    PullRequestChecksRow,
     PullRequestCursor,
     PullRequestFilters,
     RemovedPin,
@@ -701,7 +705,16 @@ export async function touchSandboxActivity(sessionId: string) {
 export async function findSessionRunStatus(sessionId: string) {
     return prisma.session.findUnique({
         where: { id: sessionId },
-        select: { id: true, userId: true, vmStatus: true, pendingQuestionAt: true },
+        select: {
+            id: true,
+            userId: true,
+            vmStatus: true,
+            pendingQuestionAt: true,
+            // the checks of its pull request travel with the run state (#672)
+            prNumber: true,
+            prChecks: true,
+            prChecksDetail: true,
+        },
     })
 }
 
@@ -1068,6 +1081,40 @@ export async function updatePullRequestFields(
 
 /** tries of one pull request write when the session changes at the same moment */
 const PR_WRITE_ATTEMPTS = 3
+
+/**
+ * Changes the saved checks of the pull request of these sessions (#672). `change` gets the
+ * saved columns and returns the new detail, or null for no change. The row is locked from
+ * the read to the write: two webhooks at the same moment (two check suites of one push)
+ * do not lose the suite of the other. The session keeps its updatedAt, so a check does not
+ * move it up the lists. Returns the sessions whose state in the lists changed.
+ */
+export async function updatePullRequestChecks(
+    where: Prisma.SessionWhereInput,
+    change: (row: PullRequestChecksRow) => PullRequestChecksDetail | null
+) {
+    const sessions = await prisma.session.findMany({
+        where,
+        select: { id: true, userId: true },
+    })
+    const changed = await Promise.all(
+        sessions.map((session) =>
+            prisma.$transaction(async (tx) => {
+                const [row] = await tx.$queryRaw<
+                    PullRequestChecksRow[]
+                >`SELECT "prNumber", "prChecks", "prChecksDetail" FROM "Session" WHERE "id" = ${session.id} FOR UPDATE`
+                // deleted in between: nothing to write
+                if (!row) return null
+                const detail = change(row)
+                if (!detail) return null
+                const prChecks = summarizeCheckSuites(detail.suites)
+                await tx.$executeRaw`UPDATE "Session" SET "prChecks" = ${prChecks}, "prChecksDetail" = ${JSON.stringify(detail)}::jsonb WHERE "id" = ${session.id}`
+                return toPullRequestChecks(row) === prChecks ? null : session
+            })
+        )
+    )
+    return changed.filter((session): session is NonNullable<typeof session> => session !== null)
+}
 
 /**
  * A session is archived when its pull request merges (#637): archives the given sessions,
@@ -1555,6 +1602,7 @@ export const sessionRepository = {
     countOpenPullRequests,
     findStalePullRequests,
     updatePullRequestFields,
+    updatePullRequestChecks,
     findSessionPullRequestRows,
     saveNewestPullRequestRow,
     updatePullRequestRows,

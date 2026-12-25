@@ -230,6 +230,8 @@ export type ReceiptData = {
     currency: string
     // the amount charged in INR paise, when the payment was in INR
     amountInPaise?: number
+    // the fee of the payment in USD cents (#668). a payment from before the fee has none
+    feeInCents?: number
     paymentId?: string | null
     orderId?: string | null
     name: string
@@ -257,7 +259,14 @@ export type SettleReferral = {
 
 /** an order razorpay says is paid: what verify and the webhook both finish */
 export type CompletePaidTopUp = {
-    transaction: { id: string; userId: string; amountInCents: number; status: string }
+    // amountInCents is the credits the wallet gets. the fee of the order is in the metadata
+    transaction: {
+        id: string
+        userId: string
+        amountInCents: number
+        status: string
+        metadata?: unknown
+    }
     paymentId: string
     // 'verify' or 'webhook', for the log line of a failed notification
     source: string

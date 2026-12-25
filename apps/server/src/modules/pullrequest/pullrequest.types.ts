@@ -227,6 +227,16 @@ export type PullRequestWebhookTarget = {
 
 export type FindSessionsForPullRequests = PullRequestWebhookTarget
 
+/** a check suite started or finished on the head commit of pull requests (#672) */
+export type PullRequestChecksEvent = PullRequestWebhookTarget & {
+    /** the commit the suite ran on: the head of each pull request in `numbers` */
+    headSha: string
+    suiteId: string
+    state: 'pending' | 'passing' | 'failing'
+    /** when the suite got this state on GitHub */
+    at: string | null
+}
+
 export type HasSessionPullRequest = { sessionId: string; number: number }
 
 export type SavePullRequestState = {
@@ -277,6 +287,8 @@ export type SetPullRequestFileViewed = PullRequestSessionInput & { path: string;
 export type DeletePullRequestBranch = PullRequestSessionInput
 
 export type NotifyPullRequestWebhook = { event: string; payload: unknown }
+
+export type SyncPullRequestChecks = { event: string; payload: unknown }
 
 // service-private helper inputs
 export type LoadPullRequestContext = PullRequestSessionInput

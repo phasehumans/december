@@ -22,6 +22,7 @@ import {
     orderAgentRows,
     outcomeLine,
     previewHeaderMeta,
+    prLines,
     type AgentRow,
 } from '../../src/renderer/views/agents-view'
 import { THEME } from '../../src/theme'
@@ -156,6 +157,35 @@ describe('agents view helpers', () => {
         expect(meta('draft').color).toBe(THEME.colors.dim)
         expect(meta('merged').text).toBe('merged')
         expect(meta(undefined)).toEqual({ text: '#671', color: THEME.colors.muted })
+    })
+
+    it('colours the PR number by its checks: yellow while they run or fail, green when they pass', () => {
+        const meta = (prState: AgentRow['prState'], prChecks: AgentRow['prChecks']) =>
+            agentRowMeta({ ...done, prState, prChecks }).at(-1)!
+        expect(meta('open', 'pending')).toEqual({ text: '#671', color: THEME.colors.warning })
+        expect(meta('open', 'failing')).toEqual({ text: '#671', color: THEME.colors.warning })
+        expect(meta('open', 'passing')).toEqual({ text: '#671', color: THEME.colors.success })
+        expect(meta('draft', 'pending').color).toBe(THEME.colors.warning)
+        expect(meta('draft', 'passing').color).toBe(THEME.colors.success)
+        expect(meta(undefined, 'failing').color).toBe(THEME.colors.warning)
+        expect(meta(undefined, 'passing').color).toBe(THEME.colors.success)
+        // no checks known: the colour of the state, as before
+        expect(meta('open', undefined).color).toBe(THEME.colors.success)
+        expect(meta('draft', undefined).color).toBe(THEME.colors.dim)
+        // merged and closed keep their own colour
+        expect(meta('merged', 'failing')).toEqual({ text: 'merged', color: THEME.colors.muted })
+        expect(meta('closed', 'failing')).toEqual({ text: '#671', color: THEME.colors.dim })
+        expect(meta('closed', 'passing').color).toBe(THEME.colors.dim)
+    })
+
+    it('the PR tab colours the number of a merged pull request as before, whatever its checks', () => {
+        const number = (prChecks: AgentRow['prChecks']) =>
+            prLines({ ...done, prState: 'merged', prChecks }, 80)[0]![0]
+        expect(number('failing')).toEqual(number(undefined))
+        expect(prLines({ ...done, prState: 'open', prChecks: 'failing' }, 80)[0]![0]).toEqual({
+            text: '#671',
+            style: { fg: THEME.colors.warning },
+        })
     })
 
     it('O5-A groups by repo, the repo with a waiting session first', () => {

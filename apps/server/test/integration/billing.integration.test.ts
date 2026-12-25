@@ -192,7 +192,7 @@ describe('Billing Integration Tests', () => {
         createdOrderId = `order_${Date.now()}`
         spyOn(razorpay.orders, 'create').mockImplementation((async () => ({
             id: createdOrderId,
-            amount: 190520,
+            amount: 200046,
             currency: 'INR',
         })) as any)
 
@@ -214,7 +214,9 @@ describe('Billing Integration Tests', () => {
         expect(dbTx?.amountInCents).toBe(2000)
         expect(dbTx?.currency).toBe('USD')
         expect(dbTx?.provider).toBe('RAZORPAY')
-        expect((dbTx?.metadata as any)?.amountInPaise).toBe(190520)
+        // $20 and the 5% fee of $1 (#668), at 95.26
+        expect((dbTx?.metadata as any)?.amountInPaise).toBe(200046)
+        expect((dbTx?.metadata as any)?.feeInCents).toBe(100)
     })
 
     it('POST /api/v1/billing/wallet/order/razorpay - respects USD_TO_INR_RATE environment variable override', async () => {
@@ -241,8 +243,9 @@ describe('Billing Integration Tests', () => {
 
             expect(res.status).toBe(201)
             expect(res.body.data.usdToInrRate).toBe(100.0)
-            expect(res.body.data.amount).toBe(150000)
-            expect(passedAmountInPaise).toBe(150000)
+            // $15 and the 5% fee of $0.75, at 100
+            expect(res.body.data.amount).toBe(157500)
+            expect(passedAmountInPaise).toBe(157500)
 
             const dbTx = await prisma.walletTransaction.findFirst({
                 where: { providerOrderId: customOrderId },
@@ -360,7 +363,8 @@ describe('Billing Integration Tests', () => {
         const adminItem = await prisma.notification.findFirst({
             where: { userId: testUserId, title: 'Top-up: $20.00' },
         })
-        expect(adminItem?.message).toBe(`${testEmail} paid $20.00 with Razorpay.`)
+        // the admin reads what the user paid: the credits plus the fee
+        expect(adminItem?.message).toBe(`${testEmail} paid $21.00 with Razorpay.`)
     })
 
     it('POST /api/v1/billing/wallet/verify/razorpay - is idempotent on already verified order without double-crediting balance', async () => {

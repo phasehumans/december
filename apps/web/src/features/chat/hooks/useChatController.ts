@@ -313,6 +313,12 @@ export const useChatController = (
                 if (step && messageId) useAppStore.getState().setAssistantSetupStep(messageId, step)
                 return true
             }
+            if (event.type === 'ModelAlive') {
+                // a long thought with nothing to show: the provider is not silent
+                const messageId = activeAssistantMessageIdRef.current
+                if (messageId) useAppStore.getState().markModelAlive(messageId)
+                return true
+            }
             if (event.type === 'TurnStart') {
                 // the computer is up and the model is asked now: the live line may name it
                 const messageId = activeAssistantMessageIdRef.current

@@ -283,6 +283,41 @@ describe('a new message while December works', () => {
         expect(live()).not.toContain('provider')
     })
 
+    // #677: a long thought with nothing to show is not a silent provider
+    test('the live line does not call a model silent that says it works', async () => {
+        renderSession()
+        const live = () => document.querySelector('[data-live-line]')?.textContent ?? ''
+        const realNow = Date.now
+        let ahead = 0
+        const clock = spyOn(Date, 'now').mockImplementation(() => realNow() + ahead)
+        try {
+            send('build the page')
+            await waitFor(() => expect(server.prompts).toHaveLength(1))
+            server.agent({ type: 'TurnStart' })
+            await waitFor(() => expect(live()).toContain('Thinking…'))
+
+            // the model thinks and shows nothing, but the worker says that it works
+            for (let pulse = 0; pulse < 5; pulse++) {
+                ahead += 10_000
+                server.agent({ type: 'ModelAlive', sessionId: SESSION })
+            }
+            expect(live()).toContain('Thinking…50s')
+            expect(live()).not.toContain('provider')
+            expect(live()).not.toContain('no response')
+
+            // the model itself goes silent: the line says so at its next tick
+            ahead += 25_000
+            await waitFor(() => expect(live()).toContain('no response for 25s'), {
+                timeout: 3000,
+            })
+            expect(live()).toContain('Still waiting on the provider…')
+        } finally {
+            clock.mockRestore()
+        }
+        // no stream of this test stays open for the tests after it
+        server.runEnds()
+    })
+
     test('queue: a message sent during a run waits, and goes out when the run ends', async () => {
         renderSession()
         send('build the page')

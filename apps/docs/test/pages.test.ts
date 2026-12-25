@@ -471,6 +471,12 @@ describe('apps/docs page content & layout tests', () => {
             expect(sectionHtml).toMatch(/>\s*From \$1\s*</)
             // three short points a card (decided 12 Dec 2026)
             expect(sectionHtml).toContain('Uses no credits')
+            // a credit payment has a 5% fee (#668). the lines about your own keys stay
+            expect(sectionHtml).toContain(
+                'Pay for the tokens you use, plus a 5% fee on each payment'
+            )
+            expect(sectionHtml).not.toContain('Pay only for the tokens you use')
+            expect(sectionHtml).toContain('No December fee')
             // phones: no box around a plan, the price on the right of the name; from sm up each plan is a card
             const cards =
                 sectionHtml.match(/<div class="grid grid-cols-\[minmax\(0,1fr\)_auto\][^"]*"/g) ??
@@ -1288,6 +1294,22 @@ describe('apps/docs page content & layout tests', () => {
             expect(privacy).toContain('December uses cookies only to keep you signed in.')
             const terms = readFileSync(join(distDir, 'terms/index.html'), 'utf-8')
             expect(terms).toContain('December credits pay for Anthropic (Claude) models only')
+        })
+
+        it('terms, refund, the docs and llms.txt say that a credit payment has a 5% fee (#668)', () => {
+            const fee =
+                'December adds a 5% fee to each credit payment, so $10 of credits costs $10.50.'
+            const terms = readFileSync(join(distDir, 'terms/index.html'), 'utf-8')
+            expect(terms).toContain(fee)
+            expect(terms).toContain(
+                'A refund of a duplicate or failed payment includes the 5% fee.'
+            )
+            const refund = readFileSync(join(distDir, 'refund/index.html'), 'utf-8')
+            expect(refund).toContain(fee)
+            expect(refund).toContain('The refund includes the 5% fee.')
+            const docs = readFileSync(join(distDir, 'docs/integrations/index.html'), 'utf-8')
+            expect(docs).toContain(fee)
+            expect(readFileSync(join(distDir, 'llms.txt'), 'utf-8')).toContain(fee)
         })
 
         it('privacy page renders policy sections and security contact', () => {

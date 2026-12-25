@@ -2,7 +2,7 @@ import { screenKeys } from '@december/shared'
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
 
 import { COMPUTER_PROMPT_LINE, createComputerTool } from '../../src/computer-tool'
-import { createStepQueue } from '../../src/step-queue'
+import { END_WAIT_MS, createStepQueue, reportedBeforeEnd } from '../../src/step-queue'
 
 import { fakeScreen } from './computer-fake-screen'
 
@@ -204,23 +204,125 @@ describe('one command for a step', () => {
         expect(scripts).toHaveLength(3)
     })
 
-    it('logs the times of the parts', async () => {
+    /** the log lines of one call: a report of an earlier test can end late */
+    const logLines = () => {
         const lines: unknown[][] = []
         spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
             lines.push(args)
         })
-        const { run } = setup()
-        await run({ action: 'left_click', x: 1, y: 1 })
-        expect(lines[0]![0]).toBe('[ComputerTool] step')
-        expect(JSON.parse(lines[0]![1] as string)).toEqual({
-            sessionId: SESSION,
-            action: 'left_click',
+        return (name: string, toolCallId: string) =>
+            lines
+                .filter((line) => line[0] === `[ComputerTool] ${name}`)
+                .map((line) => JSON.parse(line[1] as string))
+                .filter((line) => line.toolCallId === toolCallId)
+    }
+
+    it('logs the times of the parts', async () => {
+        const of = logLines()
+        const { tool } = setup()
+        await tool.execute({ action: 'left_click', x: 1, y: 1 }, { toolCallId: 'call-t1' } as any)
+        expect(of('step', 'call-t1')).toEqual([
+            {
+                sessionId: SESSION,
+                toolCallId: 'call-t1',
+                action: 'left_click',
+                sizeMs: 3,
+                actionMs: 5,
+                settleMs: 80,
+                captureMs: 20,
+                readMs: expect.any(Number),
+                execMs: expect.any(Number),
+                pictureBytes: SHOT.byteLength,
+                totalMs: expect.any(Number),
+                commands: 1,
+            },
+        ])
+        // the report ends after the result: its time has its own line
+        expect(of('report', 'call-t1')).toEqual([])
+        await tool.drainSteps()
+        expect(of('report', 'call-t1')).toEqual([
+            {
+                sessionId: SESSION,
+                toolCallId: 'call-t1',
+                steps: 1,
+                waitMs: expect.any(Number),
+                reportMs: expect.any(Number),
+            },
+        ])
+    })
+
+    it('the time of the sandbox command and of a slow report are measured', async () => {
+        const of = logLines()
+        const screen = fakeScreen({ shot: SHOT })
+        const { tool } = setup(
+            {},
+            {
+                exec: async (command) => {
+                    await Bun.sleep(30)
+                    return screen.exec(command)
+                },
+                publish: async () => {
+                    await Bun.sleep(30)
+                },
+            }
+        )
+        await tool.execute({ actions: FORM } as any, { toolCallId: 'call-t2' } as any)
+        await tool.execute({ action: 'key', keys: 'Return' }, { toolCallId: 'call-t3' } as any)
+        await tool.drainSteps()
+        const [batch] = of('step', 'call-t2')
+        expect(batch.execMs).toBeGreaterThanOrEqual(25)
+        expect(batch.totalMs).toBeGreaterThanOrEqual(batch.execMs)
+        expect(batch).toMatchObject({ action: 'batch', sizeMs: 3, actionMs: 15, settleMs: 240 })
+        expect(of('step', 'call-t3')[0]).toMatchObject({
+            action: 'key',
             actionMs: 5,
             settleMs: 80,
-            captureMs: 20,
-            totalMs: expect.any(Number),
-            commands: 1,
         })
+        // three reports of 30 ms each, one after the other
+        const [first] = of('report', 'call-t2')
+        expect(first.steps).toBe(3)
+        expect(first.reportMs).toBeGreaterThanOrEqual(75)
+        // the report of the second call waited behind those of the first
+        const [second] = of('report', 'call-t3')
+        expect(second.steps).toBe(1)
+        expect(second.waitMs).toBeGreaterThanOrEqual(25)
+    })
+
+    it('gives the numbers to the tracer of the call, and the model reads none of them', async () => {
+        spyOn(console, 'log').mockImplementation(() => {})
+        const { tool } = setup()
+        const timings: Array<Record<string, number>> = []
+        const result = (await tool.execute({ action: 'left_click', x: 1, y: 1 }, {
+            toolCallId: 'call-9',
+            onTiming: (parts: Record<string, number>) => timings.push(parts),
+        } as any)) as any
+        expect(timings).toEqual([
+            {
+                sizeMs: 3,
+                actionMs: 5,
+                settleMs: 80,
+                captureMs: 20,
+                readMs: expect.any(Number),
+                execMs: expect.any(Number),
+                pictureBytes: SHOT.byteLength,
+                totalMs: expect.any(Number),
+                commands: 1,
+            },
+        ])
+        expect(Object.keys(result).sort()).toEqual(['images', 'text'])
+        expect(result.text).toBe('Clicked at 1, 1.')
+    })
+
+    it('a failed action is timed too, with no picture', async () => {
+        spyOn(console, 'log').mockImplementation(() => {})
+        const { tool } = setup({ failOn: 'click' })
+        const timings: Array<Record<string, number>> = []
+        const result = await tool.execute({ action: 'left_click', x: 1, y: 1 }, {
+            onTiming: (parts: Record<string, number>) => timings.push(parts),
+        } as any)
+        expect(result).toStartWith('Error: Clicked at 1, 1 failed')
+        expect(timings).toHaveLength(1)
+        expect(timings[0]).toMatchObject({ actionMs: 0, pictureBytes: 0, commands: 1 })
     })
 })
 
@@ -288,5 +390,121 @@ describe('steps are reported in the background', () => {
         queue.add(() => new Promise(() => {}))
         await queue.drain(20)
         expect(warn.mock.calls.at(-1)?.[0]).toContain('did not end in time')
+    })
+})
+
+describe('the end of a run waits for the steps', () => {
+    /** a tool whose reports wait at a gate, and the labels that reached the tab */
+    const gated = () => {
+        const seen: unknown[] = []
+        let release = () => {}
+        const gate = new Promise<void>((resolve) => {
+            release = resolve
+        })
+        const { run, tool } = setup(
+            {},
+            {
+                publish: async (event) => {
+                    await gate
+                    seen.push(event.label)
+                },
+            }
+        )
+        return { run, tool, seen, release }
+    }
+    async function* loop(events: Array<Record<string, unknown>>) {
+        yield* events
+    }
+    /** the events that came out, in order, with the steps that were in the tab by then */
+    const read = async (
+        events: AsyncIterable<Record<string, unknown>>,
+        seen: unknown[],
+        out: Array<[unknown, number]>
+    ) => {
+        for await (const event of events) out.push([event.type, seen.length])
+    }
+
+    it('the last step is in the tab before the chat hears of the end', async () => {
+        const { run, tool, seen, release } = gated()
+        await run({ action: 'type', text: 'one' })
+        await run({ action: 'type', text: 'last' })
+        const out: Array<[unknown, number]> = []
+        const done = read(
+            reportedBeforeEnd({
+                events: loop([{ type: 'TurnEnd' }, { type: 'AgentEnd' }]),
+                drain: (maxMs) => tool.drainSteps(maxMs),
+            }),
+            seen,
+            out
+        )
+        await Bun.sleep(10)
+        // the events before the end do not wait
+        expect(out).toEqual([['TurnEnd', 0]])
+        release()
+        await done
+        expect(out).toEqual([
+            ['TurnEnd', 0],
+            ['AgentEnd', 2],
+        ])
+        expect(seen).toEqual(["Typed 'one'", "Typed 'last'"])
+    })
+
+    it('a stopped run ends at once, and the close of the run still waits', async () => {
+        const { run, tool, seen, release } = gated()
+        await run({ action: 'type', text: 'last' })
+        const out: Array<[unknown, number]> = []
+        await read(
+            reportedBeforeEnd({
+                events: loop([{ type: 'AgentInterrupt' }, { type: 'AgentEnd', stopped: true }]),
+                drain: (maxMs) => tool.drainSteps(maxMs),
+            }),
+            seen,
+            out
+        )
+        expect(out).toEqual([
+            ['AgentInterrupt', 0],
+            ['AgentEnd', 0],
+        ])
+        release()
+        await tool.drainSteps()
+        expect(seen).toEqual(["Typed 'last'"])
+    })
+
+    it('a report that hangs holds the end for the limit only', async () => {
+        const warn = spyOn(console, 'warn').mockImplementation(() => {})
+        const { run, tool, seen } = gated()
+        await run({ action: 'type', text: 'stuck' })
+        const waits: number[] = []
+        const out: Array<[unknown, number]> = []
+        await read(
+            reportedBeforeEnd({
+                events: loop([{ type: 'AgentError', error: 'no' }, { type: 'AgentEnd' }]),
+                drain: (maxMs) => {
+                    waits.push(maxMs)
+                    return tool.drainSteps(20)
+                },
+            }),
+            seen,
+            out
+        )
+        expect(waits).toEqual([END_WAIT_MS])
+        expect(out.map(([type]) => type)).toEqual(['AgentError', 'AgentEnd'])
+        expect(warn.mock.calls.at(-1)?.[0]).toContain('did not end in time')
+    })
+
+    it('a reader that leaves early closes the loop under it', async () => {
+        let closed = false
+        async function* events() {
+            try {
+                yield { type: 'TurnStart' }
+                yield { type: 'AgentEnd' }
+            } finally {
+                closed = true
+            }
+        }
+        for await (const event of reportedBeforeEnd({ events: events(), drain: async () => {} })) {
+            if (event.type === 'TurnStart') break
+        }
+        expect(closed).toBe(true)
     })
 })

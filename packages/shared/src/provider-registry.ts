@@ -336,7 +336,7 @@ export const PROVIDER_REGISTRY: readonly ProviderRegistryEntry[] = [
         envVar: 'GOOGLE_APPLICATION_CREDENTIALS',
         keyUrl: 'https://console.cloud.google.com/iam-admin/serviceaccounts',
         keyHint: 'Paste Service Account JSON (optional "location", default us-central1)',
-        modelsDev: ['google-vertex'],
+        modelsDev: ['google-vertex', 'google-vertex-anthropic'],
         cloud: true,
     },
     {

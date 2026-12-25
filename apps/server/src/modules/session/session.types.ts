@@ -106,6 +106,73 @@ export type ApplyPullRequestEvent = {
     closedAt?: string | null
     /** the last change of the pull request on the host */
     updatedAt?: string | null
+    /** the head commit of the pull request; a new one clears the state of its checks */
+    headSha?: string
+}
+
+/** the state of the checks on the head commit of a pull request (#672) */
+export type PullRequestChecksState = 'pending' | 'passing' | 'failing'
+
+/** one check suite of the head commit: its state, and when the host gave it (epoch ms) */
+export type CheckSuiteState = {
+    state: PullRequestChecksState
+    at: number
+}
+
+/** Session.prChecksDetail: what Session.prChecks is made from */
+export type PullRequestChecksDetail = {
+    /** the pull request the checks are of: a later pull request of the session starts new */
+    number: number
+    /** the head commit the suites ran on */
+    sha: string
+    /** when this commit became the head, as far as the server knows (epoch ms) */
+    at: number
+    suites: Record<string, CheckSuiteState>
+}
+
+/** the columns of a session that keep the checks of its pull request */
+export type PullRequestChecksRow = {
+    prNumber: number | null
+    prChecks: string | null
+    prChecksDetail: unknown
+}
+
+/** a check suite started or finished on one pull request */
+export type PullRequestCheckEvent = {
+    number: number
+    headSha: string
+    suiteId: string
+    state: PullRequestChecksState
+    /** when the suite got this state on the host (epoch ms) */
+    at: number
+}
+
+/** the server learnt the head commit of a pull request */
+export type PullRequestHeadCommit = {
+    number: number
+    sha: string
+    /** when the host saw the commit (epoch ms) */
+    at: number
+}
+
+/** a check suite started or finished on the head commit of these pull requests (#672) */
+export type ApplyPullRequestChecks = {
+    gitProvider: 'GITHUB' | 'GITLAB'
+    /** the host's id of the repository; rows that saved one match only by it */
+    repoId?: string
+    repoOwner: string
+    repoName: string
+    numbers: number[]
+    headSha: string
+    suiteId: string
+    state: PullRequestChecksState
+    /** when the suite got this state on the host; now when the event has no time */
+    at?: string | null
+}
+
+/** sessions whose saved checks state just changed */
+export type AnnounceChecksChange = {
+    sessions: { id: string; userId: string }[]
 }
 
 export type GetUserSessions = {
@@ -286,6 +353,8 @@ export type SessionStatusEvent = {
     sessionId: string
     vmStatus: string
     needsAnswer: boolean
+    /** the checks of the session's pull request, so open lists follow them (#672) */
+    prChecks: PullRequestChecksState | null
 }
 
 /** the event and the user whose tabs get it */

@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
+import { TOOL_IMAGE_MARKER } from '@december/shared'
 import { describe, test, expect, beforeEach, afterEach } from 'bun:test'
 
 import { ConversationManager } from '../../src/conversation-manager'
@@ -328,6 +329,60 @@ describe('ConversationManager (Unit)', () => {
             expect(manager.messages[1]!.content).toContain('[COMPACTED HISTORY SUMMARY]')
             expect(manager.messages[1]!.content).toContain('Completed turns 1 to 8')
             expect(manager.messages.length).toBeLessThan(33)
+        })
+    })
+
+    describe('old screenshots', () => {
+        const shotTurn = (manager: ConversationManager, n: number) => {
+            manager.addMessage({ role: 'user', content: `Turn ${n}` })
+            manager.addMessage({
+                role: 'assistant',
+                content: '',
+                toolCalls: [{ id: `call_${n}`, name: 'computer', input: '{}' }],
+            })
+            manager.addMessage({
+                role: 'tool',
+                content: `Clicked at ${n}, ${n}.`,
+                toolCallId: `call_${n}`,
+                toolName: 'computer',
+                images: [{ mediaType: 'image/png', data: `IMG${n}` }],
+            })
+            manager.addMessage({ role: 'assistant', content: `Turn ${n} answer` })
+        }
+        const pictures = (manager: ConversationManager) =>
+            manager.messages.flatMap((m) => (m.images ?? []).map((image) => image.data))
+
+        test('the cut is worked out from the messages: a compacted or a loaded context goes on the same', async () => {
+            const manager = new ConversationManager([{ role: 'system', content: 'System' }])
+            for (let n = 1; n <= 16; n++) shotTurn(manager, n)
+            // cut at the 9th and at the 15th picture
+            expect(pictures(manager)).toEqual(['IMG13', 'IMG14', 'IMG15', 'IMG16'])
+
+            const llm = new MockLLM()
+            llm.pushResponse('Structured Checkpoint')
+            const result = await manager.compactIfNeeded(llm, undefined, undefined, undefined, {
+                maxTurns: 15,
+            })
+            expect(result.compacted).toBe(true)
+            // the summary took the old turns; the turns that stay keep their pictures
+            expect(manager.messages.length).toBeLessThan(65)
+            expect(pictures(manager)).toEqual(['IMG13', 'IMG14', 'IMG15', 'IMG16'])
+            const cut = manager.messages.find((m) => m.toolCallId === 'call_12')
+            expect(cut?.content).toBe(`Clicked at 12, 12.\n${TOOL_IMAGE_MARKER}`)
+
+            // a new process with the same messages, as after a restart of the run
+            const loaded = new ConversationManager()
+            loaded.messages = structuredClone(manager.messages)
+
+            for (const each of [manager, loaded]) {
+                for (let n = 17; n <= 20; n++) shotTurn(each, n)
+                expect(pictures(each)).toHaveLength(8)
+                shotTurn(each, 21)
+                expect(pictures(each)).toEqual(['IMG19', 'IMG20', 'IMG21'])
+            }
+            const text = (each: ConversationManager) =>
+                each.messages.map((m) => [m.role, m.content, m.images?.length ?? 0])
+            expect(text(loaded)).toEqual(text(manager))
         })
     })
 })

@@ -27,7 +27,12 @@ export interface EnvironmentInfo {
     tools?: string[]
     /** the commands the user saved for the repository, by what they do: setup, test, lint */
     commands?: Record<string, string>
+    /** the test sign-in names that are set on the machine of the user, never their values */
+    testLogin?: string[]
 }
+
+/** the names of a test sign-in, the same ones as the secrets of a cloud session */
+const TEST_LOGIN_NAMES = ['TEST_LOGIN_EMAIL', 'TEST_LOGIN_PASSWORD', 'TEST_LOGIN_TOTP']
 
 export const ENVIRONMENT_TREE_MAX_ENTRIES = 200
 export const ENVIRONMENT_STATUS_MAX_LINES = 40
@@ -129,6 +134,11 @@ export function formatEnvironmentBlock(workspaceDir: string, info?: EnvironmentI
     if (commands.length > 0) {
         lines.push(
             `Commands of this project, saved by the user:\n${commands.map(([name, command]) => `${name}: ${command}`).join('\n')}`
+        )
+    }
+    if (info?.testLogin && info.testLogin.length > 0) {
+        lines.push(
+            `Test sign-in: the environment of the user has ${info.testLogin.map((name) => `$${name}`).join(', ')}. To type one into the app, give browser_action the action "type" with only the name as the text, such as "$${info.testLogin[0]}". The browser fills in the value, and the user is asked first. Never print these values.`
         )
     }
     if (info?.isGitRepo && info.gitStatus !== undefined) {
@@ -329,5 +339,7 @@ export function collectLocalEnvironment(
     }
 
     if (!large) info.tree = readTopOfTree(workspaceDir)
+    const testLogin = TEST_LOGIN_NAMES.filter((name) => Boolean(process.env[name]))
+    if (testLogin.length > 0) info.testLogin = testLogin
     return info
 }

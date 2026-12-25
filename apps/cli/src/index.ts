@@ -277,6 +277,25 @@ async function main() {
 
     const isHeadless = Boolean(parsedArgs.prompt || parsedArgs.rpc || parsedArgs.print)
 
+    // --max-cost: checked before anything runs, so a wrong value never means "no limit"
+    let maxCostUsd: number | undefined
+    if (parsedArgs.maxCost !== undefined) {
+        const { parseCostLimit } = await import('./utils/cost-limit')
+        maxCostUsd = parseCostLimit(parsedArgs.maxCost)
+        if (maxCostUsd === undefined) {
+            console.error(
+                'Error: Give --max-cost an amount in dollars above 0, such as --max-cost 2.\n'
+            )
+            process.exit(1)
+        }
+        if (!isHeadless) {
+            console.error(
+                'Error: --max-cost is for a one-prompt run. For a session, set the limit in /settings.\n'
+            )
+            process.exit(1)
+        }
+    }
+
     // Safety: Verify workspace trust before executing headless tasks or entering interactive TUI
     const { ensureWorkspaceTrust } = await import('./utils/workspace-trust')
     await ensureWorkspaceTrust({
@@ -390,6 +409,8 @@ async function main() {
             config.thinkingLevel ||
             defaultReasoningLevelFor(initialModel, initialModelOptions.reasoningLevels)
 
+        // #706: the model opens a picture of this computer with view_image, in ask mode too
+        const { ViewImageTool } = await import('./utils/view-image')
         const effectiveTools = isAskMode
             ? [
                   toolsModule.ReadFileTool,
@@ -397,8 +418,9 @@ async function main() {
                   toolsModule.FindFilesTool,
                   toolsModule.GrepSearchTool,
                   toolsModule.SearchToolsTool,
+                  ViewImageTool,
               ]
-            : toolsModule.CORE_TOOLS
+            : [...toolsModule.CORE_TOOLS, ViewImageTool]
 
         const deferredTools = isAskMode ? [] : toolsModule.DEFERRED_TOOLS
         const workspaceDir = parsedArgs.scope
@@ -457,6 +479,8 @@ async function main() {
             rpc: isRpc,
             print: isPrint,
             readOnly: isAskMode,
+            maxCostUsd,
+            authMethod: providerConfig?.authMethod,
         })
         await mcpClientManager.disconnectAll().catch(() => {
             // Intentionally swallowed: ignore disconnect errors on headless exit
@@ -612,6 +636,8 @@ async function main() {
     const config = await loadConfig()
     // A6-A: grey next-prompt suggestions, on unless turned off in /settings
     let promptSuggestionsOn = config.promptSuggestions !== false
+    // #706: the session cost limit of /settings in dollars; undefined is off
+    let sessionCostLimitUsd = config.sessionCostLimit
     let suggestionAbort: AbortController | null = null
     const dropPromptSuggestion = () => {
         suggestionAbort?.abort()
@@ -675,10 +701,11 @@ async function main() {
     const { setupRipgrep } = await import('./utils/ripgrep')
     void setupRipgrep({ onInstalled: resetRipgrepCheck })
 
+    const { ViewImageTool } = await import('./utils/view-image')
     const harness = new AgentHarness({
         llm: llm,
-        // #706: one-prompt runs do not get this one, because nobody is there to answer
-        tools: [...toolsModule.CORE_TOOLS, toolsModule.AskQuestionTool],
+        // #706: one-prompt runs do not get ask_question, because nobody is there to answer
+        tools: [...toolsModule.CORE_TOOLS, toolsModule.AskQuestionTool, ViewImageTool],
         deferredTools: toolsModule.DEFERRED_TOOLS,
         mcpClientManager,
         operations: localOperations,
@@ -825,6 +852,7 @@ async function main() {
                 promptAbort = new AbortController()
                 const { signal } = promptAbort
                 const resolved = await resolveContextMentions(executionPrompt, process.cwd(), {
+                    viewImages: true,
                     checkProblems: () => {
                         differentialApp.setStatusMessage('Checking for problems...')
                         return checkProblems(process.cwd(), { signal }).finally(() =>
@@ -1473,6 +1501,9 @@ async function main() {
                 cfg.showThinking = newValue as 'short' | 'full' | 'off'
             } else if (settingId === 'prompt_suggestions') {
                 cfg.promptSuggestions = newValue === 'on'
+            } else if (settingId === 'session_cost_limit') {
+                const { parseCostLimit } = await import('./utils/cost-limit')
+                cfg.sessionCostLimit = parseCostLimit(newValue)
             }
             await saveConfig(cfg)
 
@@ -1487,6 +1518,8 @@ async function main() {
             } else if (settingId === 'prompt_suggestions') {
                 promptSuggestionsOn = newValue === 'on'
                 if (!promptSuggestionsOn) dropPromptSuggestion()
+            } else if (settingId === 'session_cost_limit') {
+                sessionCostLimitUsd = cfg.sessionCostLimit
             }
         },
         onModelMenuOpen: () => {
@@ -2695,6 +2728,26 @@ async function main() {
     setupAgentInterceptors(agent, differentialApp)
     const { askOneAtATime } = await import('./ask-question')
     askOneAtATime(agent)
+
+    // #706: at the cost limit of /settings the session asks before the next model call.
+    // No limit on a linked plan or with a model that has no published price
+    const { createSessionCostLimit } = await import('./utils/cost-limit')
+    agent.hooks = {
+        ...agent.hooks,
+        beforeModelCall: createSessionCostLimit({
+            limitUsd: () => sessionCostLimitUsd,
+            sessionId: () => agent.sessionId,
+            costCents: (id) => {
+                const usage = sessionUsage.get(
+                    id,
+                    differentialApp.state.authMethod !== 'subscription'
+                )
+                return usage ? usage.costCents : 0
+            },
+            confirm: (question) =>
+                agent.askPermission(() => differentialApp.requestConfirm(question)),
+        }),
+    }
 
     // before the user's Stop hooks and the task notes: they wrap the hooks they find
     const { addStopChecks } = await import('./stop-checks')

@@ -12,6 +12,17 @@ import {
 /** SZ1-C: the size is sent this long after the stage stops changing */
 export const SCREEN_FIT_WAIT_MS = 1000
 
+/**
+ * A size the server did not take (the screen was busy, a command failed, the network
+ * dropped) is sent again after these waits, then no more. An object so tests can shorten it
+ */
+export const screenFitRetry = { waitsMs: [3_000, 10_000] }
+
+/** the same request gets the same answer: the size is wrong, or the session is not the user's */
+const NEVER_TAKEN = new Set([400, 401, 403, 404])
+const canSendAgain = (error: unknown): boolean =>
+    !NEVER_TAKEN.has((error as { status?: number } | null)?.status ?? 0)
+
 /** POST /screen/size, and the store takes the size the server answers */
 export const sendScreenSize = async (
     sessionId: string,
@@ -31,8 +42,10 @@ export const sendScreenSize = async (
  * starts or ends) the tab's size goes to the server once, only while `enabled` (the screen is
  * live, the tab shows, not a phone, no step picture is open), and only when it is more than
  * 16 px away from the screen's size now. While the stage still changes, the picture only
- * scales (noVNC scaleViewport). A size the server did not take is not asked again until the
- * stage changes again. TK1-B: the user picks no size of their own
+ * scales (noVNC scaleViewport). A size the server did not take is sent again two times
+ * (`screenFitRetry`): the screen must not stay in another shape with black bars around it.
+ * After that it is not asked again until the stage changes. TK1-B: the user picks no size
+ * of their own
  */
 export const useScreenFit = ({
     sessionId,
@@ -62,7 +75,10 @@ export const useScreenFit = ({
     // it has stopped for 1 s
     React.useEffect(() => {
         if (!canSend || !sessionId) return
-        const timer = setTimeout(() => {
+        // a new wanted size, a hidden tab or a closed stream ends the tries for this size
+        let ended = false
+        let timer: ReturnType<typeof setTimeout>
+        const fit = (sentBefore: number) => {
             const now = currentRef.current
             const isFar =
                 Math.abs(targetWidth - now.width) > SCREEN_SIZE_SLACK_PX ||
@@ -71,10 +87,17 @@ export const useScreenFit = ({
             sendScreenSize(sessionId, { width: targetWidth, height: targetHeight }).catch(
                 (error: unknown) => {
                     console.warn('[computer] could not fit the screen to the tab', error)
+                    const waitMs = screenFitRetry.waitsMs[sentBefore]
+                    if (ended || waitMs === undefined || !canSendAgain(error)) return
+                    timer = setTimeout(() => fit(sentBefore + 1), waitMs)
                 }
             )
-        }, SCREEN_FIT_WAIT_MS)
-        return () => clearTimeout(timer)
+        }
+        timer = setTimeout(() => fit(0), SCREEN_FIT_WAIT_MS)
+        return () => {
+            ended = true
+            clearTimeout(timer)
+        }
     }, [canSend, sessionId, targetWidth, targetHeight])
 
     return { target }

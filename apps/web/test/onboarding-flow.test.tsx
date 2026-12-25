@@ -209,9 +209,12 @@ describe('OnboardingPage', () => {
         expect(queryByText(/Request \$5/)).toBeNull()
 
         fireEvent.click(getByText('Add credits to your wallet'))
-        expect(getByText('Add $10 (about ₹900)')).not.toBeNull()
+        // #668: the fee shows before the payment, and the button has the total with the fee
+        expect(getByText('Includes a 5% fee ($0.50)')).not.toBeNull()
+        expect(getByText('Pay $10.50 (about ₹945)')).not.toBeNull()
         fireEvent.click(getByText('$1'))
-        expect(getByText('Add $1 (about ₹90)')).not.toBeNull()
+        expect(getByText('Includes a 5% fee ($0.05)')).not.toBeNull()
+        expect(getByText('Pay $1.05 (about ₹94.50)')).not.toBeNull()
         expect(getByText('$5')).not.toBeNull()
         expect(queryByText('$25')).toBeNull()
         expect(queryByText('$50')).toBeNull()
@@ -231,6 +234,8 @@ describe('OnboardingPage', () => {
         // nothing typed yet: the button waits for an amount
         const payButton = getByText('Add credits').closest('button') as HTMLButtonElement
         expect(payButton.disabled).toBe(true)
+        // no amount yet: the fee line has no amount
+        expect(getByText('Includes a 5% fee')).not.toBeNull()
     })
 
     test('the own key form picks Anthropic first and another provider can be chosen', () => {

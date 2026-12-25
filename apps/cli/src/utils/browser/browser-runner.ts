@@ -1,5 +1,8 @@
+import { secretRefName } from '@december/shared'
+
 import { CdpBrowserSession } from './cdp-client'
 import { findSystemChrome } from './detector'
+import { maskTypedSecrets, typedSecretProblem } from './typed-secret'
 
 import type {
     BrowserActionInput,
@@ -10,6 +13,10 @@ import type {
 class BrowserRunner {
     private activeSession: CdpBrowserSession | null = null
     private cleanupRegistered = false
+    /** the values typed by name in this process: a later result shows the name in their place */
+    private typedSecrets = new Map<string, string>()
+    /** the site in the last question about a typed `$NAME` */
+    private secretPage: string | undefined
 
     private registerCleanup(): void {
         if (this.cleanupRegistered) return
@@ -125,7 +132,7 @@ class BrowserRunner {
         const session = await this.getSession()
         if (session) {
             try {
-                return await session.navigate(url)
+                return this.masked(await session.navigate(url))
             } catch {
                 // Intentionally swallowed: fallback to static fetch if navigation throws in CDP
             }
@@ -134,7 +141,47 @@ class BrowserRunner {
         return this.staticFallbackFetch(url)
     }
 
+    /** the site of the page in the browser now, for the question about a typed `$NAME` */
+    public pageLabel(): string | undefined {
+        return this.activeSession?.pageLabel()
+    }
+
+    /** the site the user saw in the question: the next typed `$NAME` goes to no other one */
+    public expectSecretPage(page: string | undefined): void {
+        this.secretPage = page
+    }
+
+    /** a page can print a typed value (console, failed request, its own text): show the name */
+    private masked<T extends object>(result: T): T {
+        if (this.typedSecrets.size === 0) return result
+        const mask = (value: unknown): unknown =>
+            typeof value === 'string'
+                ? maskTypedSecrets(value, this.typedSecrets)
+                : Array.isArray(value)
+                  ? value.map(mask)
+                  : value
+        const copy: Record<string, unknown> = {}
+        for (const [key, value] of Object.entries(result)) {
+            // a picture is not text
+            copy[key] = key === 'screenshotBase64' ? value : mask(value)
+        }
+        return copy as T
+    }
+
     public action = async (params: BrowserActionInput): Promise<BrowserActionResult> => {
+        try {
+            return this.masked(await this.run(params))
+        } catch (err: any) {
+            // the error of a browser command can hold its text
+            return this.masked({
+                success: false,
+                action: params.action,
+                error: String(err?.message ?? err),
+            })
+        }
+    }
+
+    private run = async (params: BrowserActionInput): Promise<BrowserActionResult> => {
         const { action, url, selector, text, fullPage } = params
 
         // Action: navigate
@@ -224,7 +271,29 @@ class BrowserRunner {
                         error: 'Action "type" requires a "selector" parameter.',
                     }
                 }
-                const res = await session.type(selector, text || '')
+                // "$NAME" alone: the value comes from the environment of the user now, at the
+                // moment of typing. It is not in the call, the result or the saved session
+                const secretName = secretRefName(text || '')
+                let res
+                if (secretName) {
+                    const page = this.secretPage
+                    this.secretPage = undefined
+                    const value = process.env[secretName]
+                    const problem =
+                        typedSecretProblem(secretName) ??
+                        (value ? undefined : `$${secretName} is not set in your environment.`)
+                    if (problem || !value) {
+                        return {
+                            success: false,
+                            action: 'type',
+                            error: `${problem} Nothing was typed.`,
+                        }
+                    }
+                    this.typedSecrets.set(secretName, value)
+                    res = await session.type(selector, value, { name: secretName, page })
+                } else {
+                    res = await session.type(selector, text || '')
+                }
                 return {
                     success: res.success,
                     action: 'type',

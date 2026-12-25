@@ -27,6 +27,8 @@ export interface CloudSessionItem {
     branch?: string | null
     prNumber?: number | null
     prState?: string | null
+    /** the checks on its newest commit: pending, passing or failing; an older server sends none */
+    prChecks?: string | null
     prUrl?: string | null
     prTitle?: string | null
     prAdditions?: number | null
@@ -47,6 +49,32 @@ export interface CloudSessionState {
 
 export function isWorkingVmStatus(status: CloudSessionItem['vmStatus']): boolean {
     return status === 'PROVISIONING' || status === 'RUNNING'
+}
+
+/** the server's `session_status` event: the run state of one session, and its checks */
+export interface CloudStatusEvent {
+    sessionId: string
+    vmStatus: string
+    needsAnswer: boolean
+    /** an older server does not send it */
+    prChecks?: string | null
+}
+
+/**
+ * Puts a `session_status` event on the row of its session. A change of the run state is
+ * news, so the row counts as changed now. A change of the checks alone is not: the row
+ * keeps its date, and does not come back as done.
+ */
+export function applyCloudStatus(item: CloudSessionItem, event: CloudStatusEvent, now: number) {
+    const checksOnly =
+        event.prChecks !== undefined &&
+        event.prChecks !== (item.prChecks ?? null) &&
+        event.vmStatus === item.vmStatus &&
+        event.needsAnswer === item.needsAnswer
+    if (event.prChecks !== undefined) item.prChecks = event.prChecks
+    item.vmStatus = event.vmStatus as CloudSessionItem['vmStatus']
+    item.needsAnswer = event.needsAnswer
+    if (!checksOnly) item.updatedAt = new Date(now).toISOString()
 }
 
 /** C7-b: running, waiting, or changed in the last 24 hours; never archived */
@@ -212,23 +240,18 @@ export class CloudSessions {
             this.joinLiveRooms()
             if (this.watched) this.join(this.watched.id)
         })
-        socket.on(
-            'session_status',
-            (event: { sessionId: string; vmStatus: string; needsAnswer: boolean }) => {
-                const state = this.sessions.get(event.sessionId)
-                if (state) {
-                    state.item.vmStatus = event.vmStatus as CloudSessionItem['vmStatus']
-                    state.item.needsAnswer = event.needsAnswer
-                    state.item.updatedAt = new Date(this.now()).toISOString()
-                    if (!event.needsAnswer) state.waiting = undefined
-                    if (!isWorkingVmStatus(state.item.vmStatus)) state.activity = undefined
-                    if (event.needsAnswer) void this.fetchPending(event.sessionId)
-                    this.options.onChange()
-                }
-                // a new session, a title, a pull request: the list has them
-                this.scheduleList()
+        socket.on('session_status', (event: CloudStatusEvent) => {
+            const state = this.sessions.get(event.sessionId)
+            if (state) {
+                applyCloudStatus(state.item, event, this.now())
+                if (!event.needsAnswer) state.waiting = undefined
+                if (!isWorkingVmStatus(state.item.vmStatus)) state.activity = undefined
+                if (event.needsAnswer) void this.fetchPending(event.sessionId)
+                this.options.onChange()
             }
-        )
+            // a new session, a title, a pull request: the list has them
+            this.scheduleList()
+        })
         socket.on('agent_event', (event: any) => {
             const id = event?.sessionId
             const state = id ? this.sessions.get(id) : undefined

@@ -110,6 +110,9 @@ export function getToolSummary(name: string, inputStr: string): string {
                 const action = args.action || args.actionType || args.url || ''
                 return `Browser(${action})`.trim()
             }
+            case 'view_image': {
+                return `ViewImage(${toRelativePath(args.path || '')})`.trim()
+            }
             case 'code_intelligence': {
                 const query = args.symbol || args.query || args.path || ''
                 return `CodeIntel(${query})`.trim()

@@ -524,6 +524,7 @@ describe('referral payout', () => {
         const { inviter, invitee } = await newReferral('small')
 
         await topUp(invitee.token, 100)
+        // with the 5% fee (#668) $9.99 of credits costs $10.49: the minimum is for the credits
         await topUp(invitee.token, 999)
 
         expect(await balanceOf(invitee.userId)).toBe(1099)
