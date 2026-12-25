@@ -2569,7 +2569,7 @@ describe('Interactive Differential TUI Views (Renderer)', () => {
         })
 
         it('renders dedicated AI subscriptions menu', () => {
-            const buffer = new ScreenBuffer(80, 9)
+            const buffer = new ScreenBuffer(80, 8)
             AuthMenuView.render(buffer, {
                 x: 0,
                 y: 0,
@@ -2580,12 +2580,11 @@ describe('Interactive Differential TUI Views (Renderer)', () => {
 
             expect(buffer.getLine(0)).toContain('AI Subscriptions')
             expect(buffer.getLine(2)).toContain('❭ Amazon (Q Developer)')
-            expect(buffer.getLine(3)).toContain('Anthropic (Claude)')
-            expect(buffer.getLine(4)).toContain('GitHub (Copilot)')
-            expect(buffer.getLine(5)).toContain('Google (Antigravity)')
-            expect(buffer.getLine(6)).toContain('OpenAI (ChatGPT)')
-            expect(buffer.getLine(8)).toContain('enter connect')
-            expect(buffer.getLine(8)).toContain('esc back')
+            expect(buffer.getLine(3)).toContain('GitHub (Copilot)')
+            expect(buffer.getLine(4)).toContain('Google (Antigravity)')
+            expect(buffer.getLine(5)).toContain('OpenAI (ChatGPT)')
+            expect(buffer.getLine(buffer.height - 1)).toContain('enter connect')
+            expect(buffer.getLine(buffer.height - 1)).toContain('esc back')
         })
 
         it('renders provider selection with search and active indicator', () => {
@@ -2660,30 +2659,30 @@ describe('Interactive Differential TUI Views (Renderer)', () => {
         })
 
         it('renders connected badges, disconnect shortcut, and delete confirmation for subscriptions', () => {
-            const buffer = new ScreenBuffer(80, 9)
+            const buffer = new ScreenBuffer(80, 8)
             AuthMenuView.render(buffer, {
                 x: 0,
                 y: 0,
                 width: 80,
                 mode: 'subscription',
                 providerSelectedIndex: 0,
-                configuredSubscriptionValues: ['claude', 'gemini'],
-                selectedProvider: 'claude',
+                configuredSubscriptionValues: ['copilot', 'gemini'],
+                selectedProvider: 'copilot',
                 authMethod: 'subscription',
-                confirmDeleteValue: 'subscription:claude',
+                confirmDeleteValue: 'subscription:copilot',
             })
 
-            expect(buffer.getLine(3)).toContain('Anthropic (Claude)')
+            expect(buffer.getLine(3)).toContain('GitHub (Copilot)')
             expect(buffer.getLine(3)).toContain('active')
             expect(buffer.getLine(3)).toContain('[Disconnect? (y/n)]')
-            expect(buffer.getLine(5)).toContain('Google (Antigravity)')
-            expect(buffer.getLine(5)).toContain('connected')
+            expect(buffer.getLine(4)).toContain('Google (Antigravity)')
+            expect(buffer.getLine(4)).toContain('connected')
             expect(buffer.getLine(buffer.height - 1)).toContain('confirm')
             expect(buffer.getLine(buffer.height - 1)).toContain('cancel')
         })
 
         it('renders active badge in green and label in standard text color, and connected badge in muted color', () => {
-            const buffer = new ScreenBuffer(80, 9)
+            const buffer = new ScreenBuffer(80, 8)
             AuthMenuView.render(buffer, {
                 x: 0,
                 y: 0,
@@ -2695,23 +2694,22 @@ describe('Interactive Differential TUI Views (Renderer)', () => {
                 authMethod: 'subscription',
             })
 
-            expect(buffer.getLine(3)).toContain('Anthropic (Claude)')
-            expect(buffer.getLine(4)).toContain('GitHub (Copilot) connected')
-            expect(buffer.getLine(5)).toContain('Google (Antigravity) active')
+            expect(buffer.getLine(3)).toContain('GitHub (Copilot) connected')
+            expect(buffer.getLine(4)).toContain('Google (Antigravity) active')
 
-            const labelCell = buffer.get(4, 5)
+            const labelCell = buffer.get(4, 4)
             expect(labelCell?.char).toBe('G')
             expect(labelCell?.fg).toBe(THEME.colors.text)
 
-            const activeLine = buffer.getLine(5)
+            const activeLine = buffer.getLine(4)
             const activeIdx = activeLine.indexOf('active')
-            const activeBadgeCell = buffer.get(activeIdx, 5)
+            const activeBadgeCell = buffer.get(activeIdx, 4)
             expect(activeBadgeCell?.char).toBe('a')
             expect(activeBadgeCell?.fg).toBe(THEME.colors.success)
 
-            const connectedLine = buffer.getLine(4)
+            const connectedLine = buffer.getLine(3)
             const connectedIdx = connectedLine.indexOf('connected')
-            const connectedBadgeCell = buffer.get(connectedIdx, 4)
+            const connectedBadgeCell = buffer.get(connectedIdx, 3)
             expect(connectedBadgeCell?.char).toBe('c')
             expect(connectedBadgeCell?.fg).toBe(THEME.colors.muted)
         })

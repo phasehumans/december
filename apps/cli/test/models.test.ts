@@ -479,25 +479,21 @@ describe('models utils', () => {
             }
         })
 
-        it('uses Bearer and oauth-beta header for Claude subscription tokens', async () => {
-            clearProviderModelsCache()
-            let capturedHeaders: any = {}
-            const mockFetch = async (_url: string, init?: any) => {
-                capturedHeaders = init?.headers || {}
-                return json({ data: [{ id: 'claude-custom-v1' }] })
+        it('refuses a Claude plan token as an Anthropic key, with no request sent', async () => {
+            let requests = 0
+            const mockFetch = async () => {
+                requests++
+                return json({ data: [] })
             }
-
-            const result = await fetchLiveProviderModels(
-                'claude',
-                'mock-oauth-session-token',
+            const check = await checkProviderKey(
+                'anthropic',
+                'sk-ant-oat01-plan-token',
                 undefined,
                 mockFetch as any
             )
-            expect(capturedHeaders['Authorization']).toBe('Bearer mock-oauth-session-token')
-            expect(capturedHeaders['anthropic-beta']).toBe('claude-code-20250219,oauth-2024-06-20')
-            expect(
-                result.ok === true && result.models.some((m) => m.value === 'claude-custom-v1')
-            ).toBe(true)
+            if (check.status !== 'rejected') throw new Error(`the token was ${check.status}`)
+            expect(check.message).toContain('December cannot use a Claude plan')
+            expect(requests).toBe(0)
         })
 
         it('uses x-api-key without oauth-beta header for standard Anthropic API keys', async () => {

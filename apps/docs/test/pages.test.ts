@@ -13,6 +13,7 @@ import { byokProviders, landingProviders } from '../src/lib/byok-providers'
 import {
     headlinesFor,
     recentHeadlines,
+    shortHeadline,
     releaseCount,
     releases,
     type ChangelogRelease,
@@ -268,12 +269,17 @@ describe('apps/docs page content & layout tests', () => {
             expect(html).not.toContain('Global rank')
         })
 
-        it('has no release badge above the heading (removed 15 Dec 2026)', () => {
+        it('shows the short newest headline in the release pill above the heading, from sm up (25 Dec 2026)', () => {
             const html = getLandingHtml()
             const heroHtml = html.slice(0, html.indexOf('<h1'))
+            const pill =
+                heroHtml.match(/<a[^>]*title="View latest release changelog"[\s\S]*?<\/a>/)?.[0] ??
+                ''
 
-            expect(html).not.toContain('title="View latest release changelog"')
-            expect(heroHtml).not.toContain('>New<')
+            expect(pill).toContain('href="/docs/changelog/"')
+            expect(pill).toContain('hidden sm:inline-flex')
+            expect(pill).toContain('>New<')
+            expect(pill).toContain(`>${shortHeadline(recentHeadlines[0]!.headline)}<`)
         })
 
         it('names 70+ providers in the models strip of the hero', () => {
@@ -1305,8 +1311,8 @@ describe('apps/docs page content & layout tests', () => {
         // the date of the last change to the text: privacy and terms were checked against the code (L3)
         const lastUpdated: Record<string, string> = {
             privacy: '12 December 2026',
-            terms: '12 December 2026',
-            refund: '11 December 2026',
+            terms: '25 December 2026',
+            refund: '25 December 2026',
         }
         for (const page of ['privacy', 'terms', 'refund']) {
             it(`${page} page has a last updated date, sentence case headings and a short breadcrumb`, () => {

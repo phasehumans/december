@@ -1,6 +1,6 @@
 /**
  * The user's saved skills and remote mcp servers in a cloud run (#632 section 2).
- * Skills the agent may run go into the user rules, skills picked for a message go into
+ * The agent loads a skill when a task matches (run-skills.ts), skills picked for a message go into
  * the turn prompt, and each mcp server that is on is connected for the run.
  */
 import { prisma } from '@december/database'
@@ -22,16 +22,6 @@ export type SkillRow = {
     enabled: boolean
 }
 
-/** skills are written in full up to this many characters, then by name and description */
-export const SKILL_RULES_LIMIT = 8000
-/** past this the section stops, so 100 skills with long descriptions stay bounded */
-export const SKILL_RULES_HARD_LIMIT = 16_000
-
-const SKILL_RULES_HEADING = [
-    '## Skills',
-    'The user saved these skills. When a task matches a skill, follow its steps.',
-].join('\n')
-
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim()
 
 /** a list of names from job data: anything that is not a list of strings is no names */
@@ -39,48 +29,6 @@ export const readNameList = (value: unknown): string[] =>
     Array.isArray(value)
         ? value.filter((item): item is string => typeof item === 'string' && item.length > 0)
         : []
-
-/**
- * The "skills" section of the user rules: every skill that is on and that the agent
- * may run by itself. A skill goes in full while the section stays under the limit.
- * A skill that does not fit is listed with its name and description only.
- */
-export const buildSkillRules = (skills: SkillRow[]): string => {
-    const usable = skills.filter((skill) => skill.enabled && skill.runs === 'agent')
-    if (usable.length === 0) return ''
-
-    const full: string[] = []
-    const short: string[] = []
-    let used = SKILL_RULES_HEADING.length
-    for (const skill of usable) {
-        const block = `### ${skill.name}\n${oneLine(skill.description)}\n\n${skill.body.trim()}`
-        if (used + block.length + 2 <= SKILL_RULES_LIMIT) {
-            full.push(block)
-            used += block.length + 2
-        } else {
-            short.push(`- ${skill.name}: ${oneLine(skill.description)}`)
-        }
-    }
-
-    const parts = [SKILL_RULES_HEADING, ...full]
-    if (short.length > 0) {
-        const listed: string[] = []
-        for (const line of short) {
-            if (used + line.length + 1 > SKILL_RULES_HARD_LIMIT) break
-            listed.push(line)
-            used += line.length + 1
-        }
-        const left = short.length - listed.length
-        parts.push(
-            [
-                'These skills did not fit here. Each one is sent in full when the user picks it with /name:',
-                ...listed,
-                ...(left > 0 ? [`and ${left} more.`] : []),
-            ].join('\n')
-        )
-    }
-    return parts.join('\n\n')
-}
 
 /**
  * The skills the user picked with /name for this message: saved skills that are on.

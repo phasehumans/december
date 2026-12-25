@@ -3,7 +3,7 @@ import fs from 'fs/promises'
 import os from 'os'
 import path from 'path'
 
-import { getDecemberDir, readExtensionPreferences } from '@december/shared'
+import { getDecemberDir, parseSkillContent, readExtensionPreferences } from '@december/shared'
 
 import type {
     PluginComponentSummary,
@@ -106,7 +106,11 @@ export function readPluginMcpServersFromDir(pluginDir: string): PluginMcpServerS
             commandOrUrl: isStdio
                 ? `${cfg.command}${cfg.args ? ' ' + cfg.args.join(' ') : ''}`
                 : cfg.url || cfg.endpoint || cfg.sse,
-            transport: isStdio ? 'stdio' : 'http',
+            transport: isStdio
+                ? 'stdio'
+                : (cfg.transport ?? cfg.type) === 'sse' || (cfg.sse && !cfg.url)
+                  ? 'sse'
+                  : 'http',
             config: cfg as McpServerConfig,
         })
     }
@@ -127,16 +131,17 @@ async function inspectPluginComponents(pluginDir: string): Promise<PluginCompone
             if (!entry.isDirectory()) continue
             const skillFile = path.join(skillsDir, entry.name, 'SKILL.md')
             try {
-                const skillContent = await fs.readFile(skillFile, 'utf8')
-                const nameMatch = skillContent.match(/name:\s*([^\n\r]+)/)
-                const descMatch = skillContent.match(/description:\s*([^\n\r]+)/)
+                const { metadata } = parseSkillContent(
+                    await fs.readFile(skillFile, 'utf8'),
+                    skillFile
+                )
                 summary.skills.push({
-                    name: nameMatch && nameMatch[1] ? nameMatch[1].trim() : entry.name,
-                    description: descMatch && descMatch[1] ? descMatch[1].trim() : undefined,
+                    name: metadata.name,
+                    description: metadata.description,
                     entryFilePath: skillFile,
                 })
             } catch {
-                // Intentionally swallowed: skill file missing or unreadable
+                // Intentionally swallowed: no skill file, or one the agent cannot load either
             }
         }
     } catch {

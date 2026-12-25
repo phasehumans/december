@@ -53,34 +53,20 @@ describe('Subscription Verification & Provider Selection (Unit & Integration)', 
         }
     })
 
-    it('auto-detects, verifies, and resolves local Claude Code credentials', async () => {
-        // Mock ~/.claude/.credentials.json
+    it('does not sign in with a Claude plan, and says what to use', async () => {
         const claudeDir = path.join(testConfigDir, '.claude')
         await fs.mkdir(claudeDir, { recursive: true })
         await fs.writeFile(
             path.join(claudeDir, '.credentials.json'),
-            JSON.stringify({
-                claudeAiOauth: {
-                    accessToken: 'sk-ant-valid-token',
-                    refreshToken: 'sk-ant-refresh-token',
-                    expiresAt: Date.now() + 3600 * 1000,
-                    subscriptionType: 'claude_pro',
-                    account: { email: 'developer@example.com', name: 'Claude Dev' },
-                },
-            }),
+            JSON.stringify({ claudeAiOauth: { accessToken: 'sk-ant-oat01-plan' } }),
             'utf-8'
         )
 
-        const bundle = await verifyAndResolveSubscription('claude')
-        expect(bundle).not.toBeNull()
-        expect(bundle?.provider).toBe('claude')
-        expect(bundle?.accessToken).toBe('sk-ant-valid-token')
-        expect(bundle?.subscriptionType).toBe('claude_pro')
-        expect(bundle?.email).toBe('developer@example.com')
-
-        const config = await loadConfig()
-        expect(config.subscriptions?.claude?.accessToken).toBe('sk-ant-valid-token')
-        expect(config.activeProvider).toBe('claude')
+        for (const name of ['claude', 'anthropic', 'Claude ']) {
+            expect(await verifyAndResolveSubscription(name)).toBeNull()
+            await expect(loginSubscription(name)).rejects.toThrow('add an Anthropic API key')
+        }
+        expect((await loadConfig()).subscriptions).toBeUndefined()
     })
 
     it('auto-detects, verifies, and resolves local GitHub Copilot credentials', async () => {
@@ -156,7 +142,7 @@ describe('Subscription Verification & Provider Selection (Unit & Integration)', 
     })
 
     it('returns null if no credentials exist and verification cannot proceed', async () => {
-        const bundle = await verifyAndResolveSubscription('claude')
+        const bundle = await verifyAndResolveSubscription('codex')
         expect(bundle).toBeNull()
     })
 

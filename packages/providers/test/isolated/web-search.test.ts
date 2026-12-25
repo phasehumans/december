@@ -504,12 +504,10 @@ describe('anthropicProvider.webSearch', () => {
         expect(anthropicProvider(undefined, 'sk-ant-api03-test').webSearch).toBeUndefined()
     })
 
-    it('is absent on a sign-in token', () => {
-        expect(anthropicProvider(undefined, 'sk-ant-oat01-token').webSearch).toBeUndefined()
-        expect(anthropicProvider(undefined, 'Bearer token').webSearch).toBeUndefined()
+    it('is absent on a bearer token', () => {
         expect(
             anthropicProvider(undefined, 'sk-ant-api03-test', {
-                'anthropic-beta': 'claude-code-20250219,oauth-2024-06-20',
+                'anthropic-beta': 'oauth-2024-11-18',
             }).webSearch
         ).toBeUndefined()
 

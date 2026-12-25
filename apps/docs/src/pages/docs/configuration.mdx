@@ -95,16 +95,34 @@ To change settings for one project only, make `.december/settings.json` in the p
 
 December reads these environment variables:
 
-| Variable                  | Description                                                        |
-| :------------------------ | :----------------------------------------------------------------- |
-| `DECEMBER_CONFIG_DIR`     | Use a different folder for `config.json` instead of `~/.december`  |
-| `CLAUDE_CODE_OAUTH_TOKEN` | Use your Claude plan, if you did not connect a model with `/login` |
+| Variable               | Description                                                       |
+| :--------------------- | :---------------------------------------------------------------- |
+| `DECEMBER_CONFIG_DIR`  | Use a different folder for `config.json` instead of `~/.december` |
+| `TAVILY_API_KEY`       | Search the web with Tavily. See [Web search](#web-search)         |
+| `BRAVE_SEARCH_API_KEY` | Search the web with Brave Search. See [Web search](#web-search)   |
+| `EXA_API_KEY`          | Search the web with Exa. See [Web search](#web-search)            |
 
 To use your own keys, run `/login` or `december key`. December saves the key in `config.json`:
 
 ```bash
 december key anthropic sk-ant-...
 ```
+
+### Web search
+
+When December searches the web, it uses the first source that works:
+
+1. The web search of your model provider. This works with an API key from Anthropic, OpenAI, or Google.
+2. Tavily, Brave Search, or Exa, if you set its key.
+3. DuckDuckGo, without a key. DuckDuckGo often blocks automatic searches.
+
+If your model provider has no web search, set one of the three keys in your shell. Then start December again:
+
+```bash
+export TAVILY_API_KEY=tvly-...
+```
+
+These keys work in the CLI only. December does not read them from the `.env` file of your project.
 
 ## 4. Ignored files (.decemberignore)
 

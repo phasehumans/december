@@ -303,6 +303,8 @@ describe('notification settings and delivery', () => {
                 body: 'Waiting for your answer',
             })
             expect(payload.url).toContain(`/sessions/${sessionId}`)
+            // the number on the installed app's icon: this question waits
+            expect(payload.waiting).toBeGreaterThanOrEqual(1)
         })
 
         it('removes a browser that the push service says is gone', async () => {

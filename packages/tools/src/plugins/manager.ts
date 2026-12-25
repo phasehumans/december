@@ -12,7 +12,13 @@ import {
     readPluginMcpServersFromDir,
 } from './discovery'
 import { isSafeName, MarketplaceRegistry } from './marketplace'
-import { cloneToTemp, copyPluginDir, removeTempClone, resolveSource } from './sources'
+import {
+    cloneToTemp,
+    copyPluginDir,
+    removeTempClone,
+    resolveInside,
+    resolveSource,
+} from './sources'
 
 import type { ResolvedSource } from './sources'
 import type {
@@ -84,7 +90,9 @@ async function stageSourceDir(data: {
         fsSync.existsSync(path.join(srcDir, 'marketplace.json')) ||
         fsSync.existsSync(path.join(srcDir, '.claude-plugin', 'marketplace.json'))
     if (isMarketplace) {
-        throw new Error('That source is a marketplace. Add it as a marketplace instead.')
+        throw new Error(
+            'That source is a marketplace. Add it with "december plugin marketplace add", then install a plugin from it.'
+        )
     }
 
     const skillsDir = path.join(srcDir, 'skills')
@@ -116,6 +124,52 @@ async function stageSourceDir(data: {
         'utf8'
     )
     return '1.0.0'
+}
+
+/** The skill folders a marketplace entry names, or null when it takes the whole source */
+const entrySkillDirs = (entry: MarketplacePluginEntry): string[] | null => {
+    if (entry.skills === undefined) return null
+    const listed = Array.isArray(entry.skills) ? entry.skills : [entry.skills]
+    return listed.filter((dir) => typeof dir === 'string')
+}
+
+/**
+ * Copies the files of an entry. A source with its own plugin.json, or an entry with no list
+ * of skills, is copied whole. With a list, only the listed skill folders are copied.
+ */
+async function copyEntryFiles(
+    entry: MarketplacePluginEntry,
+    srcDir: string,
+    dest: string
+): Promise<void> {
+    const listed = entrySkillDirs(entry)
+    if (!listed) return copyPluginDir(srcDir, dest)
+
+    await fs.mkdir(path.join(dest, 'skills'), { recursive: true })
+    for (const relative of listed) {
+        const dir = resolveInside(srcDir, relative)
+        const folders = hasSkillFile(dir)
+            ? [dir]
+            : fsSync
+                  .readdirSync(dir, { withFileTypes: true })
+                  .filter((item) => item.isDirectory() && hasSkillFile(path.join(dir, item.name)))
+                  .map((item) => path.join(dir, item.name))
+        for (const folder of folders) {
+            await copyPluginDir(folder, path.join(dest, 'skills', path.basename(folder)))
+        }
+    }
+}
+
+/** Writes the files that a built-in plugin has: its skills, with their scripts */
+async function writeBuiltInFiles(name: string, dest: string): Promise<void> {
+    // read only for an install: the module is big
+    const { PLUGIN_FILES } = await import('@december/shared/plugin-files')
+    for (const file of PLUGIN_FILES[name] ?? []) {
+        const target = path.join(dest, file.path)
+        await fs.mkdir(path.dirname(target), { recursive: true })
+        await fs.writeFile(target, file.content, file.base64 ? 'base64' : 'utf8')
+        if (file.executable) await fs.chmod(target, 0o755)
+    }
 }
 
 /** the servers of a marketplace entry without the arguments meant for a cloud session */
@@ -168,7 +222,7 @@ export class PluginManager {
                         : p.id === entry.name
                 )
 
-                let skillNames: string[] | undefined
+                let skillNames = entry.skillNames
                 let mcpServerNames = entry.mcpServers ? Object.keys(entry.mcpServers) : undefined
                 if (
                     typeof entry.source === 'string' &&
@@ -178,6 +232,9 @@ export class PluginManager {
                     const localDir = path.resolve(market.dirPath, entry.source)
                     skillNames = listSkillNames(localDir)
                     mcpServerNames = readPluginMcpServersFromDir(localDir).map((s) => s.name)
+                    // one source with many packs: this entry has only the skills it names
+                    const own = entrySkillDirs(entry)?.map((dir) => path.basename(dir))
+                    if (own) skillNames = own
                 }
 
                 result.push({
@@ -406,11 +463,18 @@ export class PluginManager {
         if (entry.source) {
             const resolved = resolveSource(entry.source, marketplace.dirPath || this.workspaceDir)
             if (resolved.kind === 'local') {
-                await copyPluginDir(resolved.path, dest)
+                await copyEntryFiles(entry, resolved.path, dest)
             } else {
-                const tempClone = await cloneToTemp({ url: resolved.url, ref: resolved.ref })
+                const tempClone = await cloneToTemp({
+                    url: resolved.url,
+                    ref: resolved.ref,
+                    sha: resolved.sha,
+                })
                 try {
-                    await copyPluginDir(tempClone, dest)
+                    const srcDir = resolved.subdir
+                        ? resolveInside(tempClone, resolved.subdir)
+                        : tempClone
+                    await copyEntryFiles(entry, srcDir, dest)
                 } finally {
                     await removeTempClone(tempClone)
                 }
@@ -418,6 +482,8 @@ export class PluginManager {
             sourceLabel = resolved.label
         } else {
             await fs.mkdir(dest, { recursive: true })
+            // the skills of a built-in plugin are in the bundle
+            if (marketplace.builtIn) await writeBuiltInFiles(entry.name, dest)
         }
 
         // Entries without their own plugin.json get one from the marketplace data

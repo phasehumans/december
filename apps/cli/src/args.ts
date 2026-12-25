@@ -305,7 +305,7 @@ Usage:
   december agents send <s> <text>   Send a message to a session (ID or title words)
   december agents read <s> [--json] Print the last answer of a session
   december auth [status|import]     Inspect active subscriptions and authentication status
-  december link <provider>          Link AI subscription (copilot, claude, chatgpt, gemini, etc.)
+  december link <provider>          Link AI subscription (copilot, chatgpt, gemini, etc.)
   december key <provider> [key]     Save BYOK API key (openai, anthropic, deepseek, etc.) [--base-url <url>]
   december login [provider]         Log in to December Cloud or subscription
   december logout [provider]        Remove saved authentication credentials

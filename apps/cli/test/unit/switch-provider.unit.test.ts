@@ -18,10 +18,10 @@ describe('Provider Switch Logic (Unit)', () => {
                 openai: 'gpt-5.5',
             },
             subscriptions: {
-                claude: {
-                    provider: 'claude',
-                    accessToken: 'token-claude',
-                    subscriptionType: 'claude-pro',
+                codex: {
+                    provider: 'codex',
+                    accessToken: 'token-codex',
+                    subscriptionType: 'chatgpt_plus',
                     email: 'dev@example.com',
                 },
             },
@@ -36,11 +36,11 @@ describe('Provider Switch Logic (Unit)', () => {
         const items = getConfiguredProviders(config)
         expect(items).toHaveLength(4)
 
-        const subItem = items.find((i) => i.value === 'subscription:claude')
+        const subItem = items.find((i) => i.value === 'subscription:codex')
         expect(subItem).toBeDefined()
         expect(subItem?.type).toBe('subscription')
-        expect(subItem?.label).toBe('Claude (Subscription)')
-        expect(subItem?.label).not.toContain('[claude_pro]')
+        expect(subItem?.label).toBe('ChatGPT (Subscription)')
+        expect(subItem?.label).not.toContain('[chatgpt_plus]')
         expect(subItem?.isActive).toBe(false)
 
         const walletItem = items.find((i) => i.value === 'decemberToken')
@@ -69,9 +69,9 @@ describe('Provider Switch Logic (Unit)', () => {
             activeProvider: 'openai',
             authPriority: 'byok',
             subscriptions: {
-                claude: {
-                    provider: 'claude',
-                    accessToken: 'token-claude',
+                codex: {
+                    provider: 'codex',
+                    accessToken: 'token-codex',
                 },
             },
             providers: {
@@ -80,21 +80,17 @@ describe('Provider Switch Logic (Unit)', () => {
             },
         }
 
-        // 'anthropic' query when both claude subscription and anthropic BYOK exist -> should pick claude subscription (Option A)
-        const resolvedAnthropic = resolveSwitchTarget(config, 'anthropic')
-        expect(resolvedAnthropic).toBeDefined()
-        expect(resolvedAnthropic?.authPriority).toBe('subscription')
-        expect(resolvedAnthropic?.provider).toBe('claude')
-
-        // Direct 'claude' query -> subscription
-        const resolvedClaude = resolveSwitchTarget(config, 'claude')
-        expect(resolvedClaude?.authPriority).toBe('subscription')
-        expect(resolvedClaude?.provider).toBe('claude')
-
-        // 'openai' query when only BYOK exists -> byok
+        // 'openai' with both a ChatGPT plan and an OpenAI key -> the plan (Option A)
         const resolvedOpenAI = resolveSwitchTarget(config, 'openai')
-        expect(resolvedOpenAI?.authPriority).toBe('byok')
-        expect(resolvedOpenAI?.provider).toBe('openai')
+        expect(resolvedOpenAI?.authPriority).toBe('subscription')
+        expect(resolvedOpenAI?.provider).toBe('codex')
+
+        // 'claude' and 'anthropic' are the Anthropic key: there is no Claude plan
+        for (const name of ['claude', 'anthropic']) {
+            const resolvedClaude = resolveSwitchTarget(config, name)
+            expect(resolvedClaude?.authPriority).toBe('byok')
+            expect(resolvedClaude?.provider).toBe('anthropic')
+        }
 
         // 'december' when not configured -> undefined
         expect(resolveSwitchTarget(config, 'december')).toBeUndefined()
@@ -102,10 +98,10 @@ describe('Provider Switch Logic (Unit)', () => {
 
     it('resolves explicit prefix switch values like subscription:xxx and provider:xxx', () => {
         const config: DecemberConfig = {
-            activeProvider: 'claude',
+            activeProvider: 'codex',
             authPriority: 'subscription',
             subscriptions: {
-                claude: { provider: 'claude', accessToken: 't' },
+                codex: { provider: 'codex', accessToken: 't' },
             },
             providers: {
                 anthropic: 'sk-ant',
@@ -117,9 +113,9 @@ describe('Provider Switch Logic (Unit)', () => {
         expect(byokDirect?.authPriority).toBe('byok')
         expect(byokDirect?.provider).toBe('anthropic')
 
-        const subDirect = resolveSwitchTarget(config, 'subscription:claude')
+        const subDirect = resolveSwitchTarget(config, 'subscription:codex')
         expect(subDirect?.authPriority).toBe('subscription')
-        expect(subDirect?.provider).toBe('claude')
+        expect(subDirect?.provider).toBe('codex')
 
         const walletDirect = resolveSwitchTarget(config, 'decemberToken')
         expect(walletDirect?.authPriority).toBe('december')

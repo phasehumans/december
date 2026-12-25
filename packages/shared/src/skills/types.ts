@@ -14,6 +14,10 @@ export interface SkillMetadata {
         skills?: string[]
     }
     allowedTools?: string[]
+    /** `disable-model-invocation: true`: only the user starts it, so the agent does not see it */
+    userOnly?: boolean
+    /** `context: fork`: it runs in a subagent. Any other skill is read into the chat */
+    context?: 'fork'
 }
 
 export type SkillOrigin =
@@ -28,7 +32,10 @@ export interface DiscoveredSkill {
     name: string
     metadata: SkillMetadata
     directoryPath: string
-    entryFilePath: string // Absolute path to SKILL.md
+    /** Absolute path to SKILL.md. Empty for a skill that is not a file on this machine */
+    entryFilePath: string
+    /** The text after the front matter, for a skill that is not a file on this machine */
+    content?: string
     origin: SkillOrigin
     scripts: string[]
     references: string[]

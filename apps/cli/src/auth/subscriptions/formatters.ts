@@ -3,9 +3,6 @@ import type { SubscriptionTokenBundle } from './types'
 export function formatSubscriptionDisplayName(provider?: string): string {
     const norm = (provider || '').toLowerCase().trim()
     switch (norm) {
-        case 'claude':
-        case 'anthropic':
-            return 'Anthropic Claude'
         case 'copilot':
         case 'github':
         case 'github_copilot':
@@ -31,12 +28,6 @@ export function formatSubscriptionDisplayName(provider?: string): string {
 export function formatSubscriptionPlan(bundle: Partial<SubscriptionTokenBundle>): string {
     const rawType = (bundle.subscriptionType || '').toLowerCase().trim()
     const provider = (bundle.provider || '').toLowerCase().trim()
-
-    if (provider === 'claude' || provider === 'anthropic') {
-        if (rawType.includes('team')) return 'Claude Team'
-        if (rawType.includes('max') || rawType.includes('enterprise')) return 'Claude Enterprise'
-        return 'Claude Pro'
-    }
 
     if (provider === 'codex' || provider === 'chatgpt' || provider === 'openai') {
         if (rawType.includes('pro')) return 'ChatGPT Pro'

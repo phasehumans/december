@@ -1,7 +1,7 @@
 export * from './types'
 export * from './subscription-manager'
 export * from './formatters'
-export { claudeAdapter } from './adapters/claude'
+export * from './claude-plan'
 export { codexAdapter } from './adapters/codex'
 export { copilotAdapter } from './adapters/copilot'
 export { geminiAdapter } from './adapters/gemini'

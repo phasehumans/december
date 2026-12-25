@@ -66,8 +66,10 @@ export interface PluginItem {
  */
 export type MarketplacePluginSource =
     | string
-    | { source: 'github'; repo: string; ref?: string }
-    | { source: 'url' | 'git'; url: string; ref?: string }
+    | { source: 'github'; repo: string; ref?: string; sha?: string }
+    | { source: 'url' | 'git'; url: string; ref?: string; sha?: string }
+    /** one folder of a repository; `url` can be owner/repo */
+    | { source: 'git-subdir'; url: string; path: string; ref?: string; sha?: string }
 
 export interface MarketplacePluginEntry {
     name: string
@@ -82,6 +84,13 @@ export interface MarketplacePluginEntry {
     env?: string[]
     /** Suggested install scope */
     defaultScope?: PluginInstallScope
+    /**
+     * Folders with a SKILL.md, from the source. With a list, only these are installed: one
+     * repository can hold many skill packs (the format of anthropics/skills)
+     */
+    skills?: string | string[]
+    /** The names of its skills, for a built-in plugin */
+    skillNames?: string[]
 }
 
 export interface MarketplaceManifest {

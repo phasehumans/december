@@ -13,6 +13,7 @@ import path from 'node:path'
 
 import { SessionUsage } from './agents/session-usage'
 import { parseCliArgs, getHelpText } from './args'
+import { CLAUDE_PLAN_MESSAGE } from './auth/subscriptions/claude-plan'
 import { AUTH_REQUIRED_NOTICE } from './constants/messages'
 import { CLI_NETWORK_WAIT_MS } from './constants/network'
 import releaseHighlights from './constants/release-highlights.json' with { type: 'json' }
@@ -294,7 +295,7 @@ async function main() {
             { openaiProvider },
             toolsModule,
             { FileSessionRepository },
-            { getProviderConfig, loadConfig },
+            { getProviderConfig, hadSavedClaudePlan, loadConfig, saveConfig },
             { runHeadlessTask },
             { localOperations, resetRipgrepCheck, setActiveScopeDir },
             { instantiateProvider },
@@ -353,6 +354,12 @@ async function main() {
         }
         const sessionId = targetSessionId || `session-${Date.now()}`
         const config = await loadConfig()
+        if (hadSavedClaudePlan()) {
+            console.error(CLAUDE_PLAN_MESSAGE)
+            await saveConfig(config).catch(() => {
+                // Intentionally swallowed: the plan is not used, and the next start removes it
+            })
+        }
         const activeProvider = providerConfig?.provider || config.activeProvider || 'gemini'
         // G2: headless runs pick their model from what the provider serves now (D1, D5)
         // a fresh cached list answers at once; a slow network costs at most 3s before the run
@@ -466,6 +473,7 @@ async function main() {
         { FileSessionRepository },
         {
             getProviderConfig,
+            hadSavedClaudePlan,
             loadConfig,
             saveConfig,
             getAuthStatus,
@@ -2858,7 +2866,13 @@ async function main() {
     const isNewVersion =
         !config.lastSeenVersion || compareVersions(pkg.version, config.lastSeenVersion) > 0
 
-    if (isNewVersion) {
+    // an older version saved a Claude plan: say once why it is gone. The save removes its token
+    const claudePlanRemoved = hadSavedClaudePlan()
+    if (claudePlanRemoved) {
+        differentialApp.state.messages.push({ role: 'assistant', content: CLAUDE_PLAN_MESSAGE })
+    }
+
+    if (isNewVersion || claudePlanRemoved) {
         config.lastSeenVersion = pkg.version
         saveConfig(config).catch(() => {
             // Intentionally swallowed: config save failure should not block cli startup

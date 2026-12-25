@@ -31,6 +31,21 @@ import { cn } from '@/shared/lib/utils'
 
 export const RUNS_COMMANDS = 'Plugins can run commands in your sessions.'
 
+/** the public skills repository, where the plugins of the marketplace are */
+export const CATALOG_URL = 'https://github.com/phasehumans/skills'
+
+/** the link beside the Marketplace heading */
+export const CatalogLink: React.FC = () => (
+    <a
+        href={CATALOG_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-[13px] text-[#87B2F4] hover:underline whitespace-nowrap"
+    >
+        View on GitHub ↗
+    </a>
+)
+
 /** the colour of the line under a row's name */
 export type RowTone = 'dim' | 'warn' | 'off' | 'error'
 
@@ -111,13 +126,17 @@ export const FlatGrid: React.FC<{ children: React.ReactNode; oneColumn?: boolean
     </div>
 )
 
-/** what a search matches: the brand name, the install name, the line and the category (P1-B) */
+/** what a search matches: the names, the line, the category (P1-B) and the skills */
 export const matchesEntry = (query: string, entry: ApiMarketplacePlugin) => {
     const q = query.trim().toLowerCase()
     if (!q) return true
-    return [entry.title, entry.name, entry.description, entry.category].some((value) =>
-        value.toLowerCase().includes(q)
-    )
+    return [
+        entry.title,
+        entry.name,
+        entry.description,
+        entry.category,
+        ...entry.skills.map((skill) => skill.name),
+    ].some((value) => value.toLowerCase().includes(q))
 }
 
 /** A to Z by the name people see (C3-A) */
@@ -139,7 +158,11 @@ export const MarketplaceSection: React.FC<{
 
     return (
         <section id="marketplace" className="flex flex-col scroll-mt-4" aria-label="Marketplace">
-            <SettingsSectionHeading title="Marketplace" description="Picked by December." />
+            <SettingsSectionHeading
+                title="Marketplace"
+                description="Picked by December."
+                action={<CatalogLink />}
+            />
             {sorted.length === 0 ? (
                 <ListBox>
                     <div className={listEmptyClass}>
@@ -197,7 +220,7 @@ export const NameRows: React.FC<{
     /** names of servers and secrets are code; the Details labels are words */
     plain?: boolean
 }> = ({ rows, plain }) => (
-    <div className="rounded-xl border border-[#2A2A2A] bg-[#1F1F1F] flex flex-col divide-y divide-[#2A2A2A]">
+    <div className="rounded-xl border border-[#2A2A2A] bg-[#1F1F1F] flex flex-col divide-y divide-[#2A2A2A] max-h-[264px] overflow-y-auto">
         {rows.map((row) => (
             <div
                 key={row.key}
@@ -227,13 +250,20 @@ const SubHeading: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 export const serverWhere = (server: ApiMarketplacePlugin['servers'][number]) =>
     server.kind === 'hosted' ? `Hosted · ${server.target}` : `Runs ${server.target}`
 
-/** what an entry adds: its MCP servers and where each one runs */
-const contentsRows = (entry: ApiMarketplacePlugin) =>
-    entry.servers.map((server) => ({
+/** what an entry adds: its MCP servers and where each one runs, then its skills and who
+ * wrote the ones that are not ours */
+const contentsRows = (entry: ApiMarketplacePlugin) => [
+    ...entry.servers.map((server) => ({
         key: `mcp-${server.name}`,
         name: server.name,
         right: <span className="truncate">{serverWhere(server)}</span>,
-    }))
+    })),
+    ...entry.skills.map((skill) => ({
+        key: `skill-${skill.name}`,
+        name: skill.name,
+        right: <span className="truncate">{skill.from ? `Skill · ${skill.from}` : 'Skill'}</span>,
+    })),
+]
 
 const secretRows = (
     entry: ApiMarketplacePlugin,
@@ -308,7 +338,7 @@ export const PluginDetailsModal: React.FC<{
                     >
                         {busy === shown.name ? 'Installing' : 'Install'}
                     </PrimaryButton>
-                    {shown.servers.length > 0 && (
+                    {shown.servers.length + shown.skills.length > 0 && (
                         <div>
                             <SubHeading>What it adds</SubHeading>
                             <NameRows rows={contentsRows(shown)} />
@@ -427,7 +457,9 @@ export const InstallPluginModal: React.FC<{
                 }}
                 className="flex flex-col gap-4"
             >
-                {shown && shown.servers.length > 0 && <NameRows rows={contentsRows(shown)} />}
+                {shown && shown.servers.length + shown.skills.length > 0 && (
+                    <NameRows rows={contentsRows(shown)} />
+                )}
                 {fields.map((field, index) => (
                     <div key={field.name} className="flex flex-col gap-1.5">
                         <div className="flex items-baseline justify-between gap-3">

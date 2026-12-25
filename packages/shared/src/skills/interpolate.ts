@@ -9,19 +9,14 @@ export function interpolateSkillPrompt(
 
     let result = body
 
-    // Replace standard placeholders if present: $FILE, $PKG, $ARG, $@, $*, $1..$9
-    result = result.replaceAll('$FILE', firstArg || fullArgs)
-    result = result.replaceAll('$PKG', firstArg || fullArgs)
-    result = result.replaceAll('$ARG', firstArg || fullArgs)
-    result = result.replaceAll('$@', fullArgs)
-    result = result.replaceAll('$*', fullArgs)
-
-    for (let i = 0; i < 9; i++) {
-        const placeholder = `$${i + 1}`
-        if (result.includes(placeholder)) {
-            result = result.replaceAll(placeholder, args[i] || '')
-        }
-    }
+    // $ARGUMENTS (the Agent Skills name), $FILE, $PKG, $ARG, $@, $* and $1..$9. Only whole
+    // names: $FILENAME in a shell example stays. A replacer function keeps "$&" in an
+    // argument as it is.
+    result = result.replace(/\$ARGUMENTS\b/g, () => fullArgs)
+    result = result.replace(/\$(?:FILE|PKG|ARG)\b/g, () => firstArg || fullArgs)
+    result = result.replace(/\$[@*]/g, () => fullArgs)
+    // a number with no argument stays: it is part of a command, like awk '{print $1}'
+    result = result.replace(/\$([1-9])(?!\d)/g, (match, index) => args[Number(index) - 1] ?? match)
 
     const header = fullArgs
         ? `[Skill Invocation: /${skillName} ${fullArgs}]`

@@ -219,7 +219,7 @@ describe('Anthropic provider replays the exact content of an answer', () => {
         const options: any[] = []
         const client: any = {
             _options: {
-                defaultHeaders: { 'anthropic-beta': 'claude-code-20250219,oauth-2024-06-20' },
+                defaultHeaders: { 'anthropic-beta': 'some-beta-2026-01-01,oauth-2024-11-18' },
             },
             messages: {
                 create: async (_payload: any, requestOptions: any) => {
@@ -235,7 +235,7 @@ describe('Anthropic provider replays the exact content of an answer', () => {
             })
         )
         expect(options[0].headers['anthropic-beta']).toBe(
-            'claude-code-20250219,oauth-2024-06-20,thinking-binding-controls-2026-08-01'
+            'some-beta-2026-01-01,oauth-2024-11-18,thinking-binding-controls-2026-08-01'
         )
     })
 

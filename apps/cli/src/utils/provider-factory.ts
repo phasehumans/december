@@ -118,13 +118,6 @@ export function instantiateProvider(
         }
         case 'claude':
         case 'anthropic': {
-            if (options?.authMethod === 'subscription' || options?.subscription) {
-                const endpoint = options?.baseURL || options?.subscription?.endpoint
-                return anthropicProvider(endpoint, apiKey, {
-                    ...options?.headers,
-                    'anthropic-beta': 'claude-code-20250219,oauth-2024-06-20',
-                })
-            }
             if (options?.baseURL || options?.headers) {
                 return anthropicProvider(options?.baseURL, apiKey, options?.headers)
             }

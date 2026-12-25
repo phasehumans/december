@@ -11,8 +11,6 @@ import {
 describe('Subscription Formatters (Unit)', () => {
     describe('formatSubscriptionDisplayName', () => {
         it('formats provider names into clean brand display names', () => {
-            expect(formatSubscriptionDisplayName('claude')).toBe('Anthropic Claude')
-            expect(formatSubscriptionDisplayName('anthropic')).toBe('Anthropic Claude')
             expect(formatSubscriptionDisplayName('copilot')).toBe('GitHub Copilot')
             expect(formatSubscriptionDisplayName('github')).toBe('GitHub Copilot')
             expect(formatSubscriptionDisplayName('codex')).toBe('OpenAI ChatGPT')
@@ -27,22 +25,6 @@ describe('Subscription Formatters (Unit)', () => {
     })
 
     describe('formatSubscriptionPlan', () => {
-        it('formats Claude plans correctly', () => {
-            expect(
-                formatSubscriptionPlan({ provider: 'claude', subscriptionType: 'claude_pro' })
-            ).toBe('Claude Pro')
-            expect(
-                formatSubscriptionPlan({ provider: 'claude', subscriptionType: 'claude_team' })
-            ).toBe('Claude Team')
-            expect(
-                formatSubscriptionPlan({
-                    provider: 'claude',
-                    subscriptionType: 'claude_enterprise',
-                })
-            ).toBe('Claude Enterprise')
-            expect(formatSubscriptionPlan({ provider: 'claude' })).toBe('Claude Pro')
-        })
-
         it('formats ChatGPT plans correctly', () => {
             expect(
                 formatSubscriptionPlan({ provider: 'codex', subscriptionType: 'chatgpt_plus' })
@@ -96,15 +78,15 @@ describe('Subscription Formatters (Unit)', () => {
     })
 
     describe('formatSubscriptionToast', () => {
-        it('formats Claude toast with email and model, without checkmark symbol', () => {
+        it('formats ChatGPT toast with email and model, without checkmark symbol', () => {
             const toast = formatSubscriptionToast(
-                { provider: 'claude', subscriptionType: 'claude_pro', email: 'alex@example.com' },
-                'claude-sonnet-5'
+                { provider: 'codex', subscriptionType: 'chatgpt_plus', email: 'alex@example.com' },
+                'gpt-5.5'
             )
-            expect(toast).toBe('Connected to Claude Pro (alex@example.com) • claude-sonnet-5')
+            expect(toast).toBe('Connected to ChatGPT Plus (alex@example.com) • gpt-5.5')
             expect(toast).not.toContain('✔')
-            expect(toast).not.toContain('CLAUDE')
-            expect(toast).not.toContain('claude_pro')
+            expect(toast).not.toContain('CODEX')
+            expect(toast).not.toContain('chatgpt_plus')
         })
 
         it('formats Copilot toast with username handle and model, without checkmark symbol', () => {
@@ -149,8 +131,8 @@ describe('Subscription Formatters (Unit)', () => {
             expect(formatSubscriptionSuccessMessage('copilot')).toBe(
                 'GitHub Copilot connected successfully'
             )
-            expect(formatSubscriptionSuccessMessage('claude')).toBe(
-                'Anthropic Claude connected successfully'
+            expect(formatSubscriptionSuccessMessage('codex')).toBe(
+                'OpenAI ChatGPT connected successfully'
             )
             expect(formatSubscriptionSuccessMessage('chatgpt')).toBe(
                 'OpenAI ChatGPT connected successfully'
@@ -164,10 +146,10 @@ describe('Subscription Formatters (Unit)', () => {
     describe('formatSubscriptionCard', () => {
         it('formats compact plan card with email identity', () => {
             const card = formatSubscriptionCard(
-                { provider: 'claude', subscriptionType: 'claude_pro', email: 'alex@example.com' },
-                'claude-sonnet-5'
+                { provider: 'codex', subscriptionType: 'chatgpt_plus', email: 'alex@example.com' },
+                'gpt-5.5'
             )
-            expect(card).toBe('Plan: Claude Pro (alex@example.com)')
+            expect(card).toBe('Plan: ChatGPT Plus (alex@example.com)')
         })
 
         it('formats Copilot card with @handle as markdown link in parentheses', () => {

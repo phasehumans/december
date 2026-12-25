@@ -84,6 +84,8 @@ export type ApiMarketplacePlugin = {
     secrets: ApiCatalogSecret[]
     mcpServers: string[]
     servers: ApiCatalogServer[]
+    /** `from` is the repository of a skill that December did not write */
+    skills: { name: string; description: string; from: string | null }[]
     installed: boolean
     updateAvailable: boolean
 }

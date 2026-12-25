@@ -3,6 +3,20 @@ type DocsIndexEntry = { slug: string; title: string; keywords: string[] }
 
 export const DOCS_INDEX: DocsIndexEntry[] = [
     {
+        slug: 'computer',
+        title: 'Agent computer',
+        keywords: [
+            'in december cloud, each session runs on its own cloud computer. watch december use it and test your app.',
+            'its own computer',
+            'set up your repository',
+            'watch december work',
+            'open your app',
+            'sign in to your app',
+            'limits',
+            'computer settings',
+        ],
+    },
+    {
         slug: 'agent-loop',
         title: 'Agent loop',
         keywords: [
@@ -41,6 +55,7 @@ export const DOCS_INDEX: DocsIndexEntry[] = [
             'notifications',
             'settings for one project',
             'environment variables',
+            'web search',
             'ignored files (.decemberignore)',
         ],
     },
@@ -95,16 +110,6 @@ export const DOCS_INDEX: DocsIndexEntry[] = [
         keywords: [
             'december is a coding agent. it reads your code, writes changes, and runs commands in your terminal or in december cloud.',
             'install',
-        ],
-    },
-    {
-        slug: 'previews',
-        title: 'Live previews',
-        keywords: [
-            'see your app running in december cloud with a live preview.',
-            'live browser previews',
-            'sandbox limits',
-            'sandbox settings',
         ],
     },
     {
@@ -164,6 +169,7 @@ export const DOCS_INDEX: DocsIndexEntry[] = [
             'marketplaces',
             'make a marketplace',
             'make a plugin',
+            'plugins in december cloud',
         ],
     },
     {
@@ -208,7 +214,7 @@ export const DOCS_INDEX: DocsIndexEntry[] = [
             'learn how december protects your code, files, and api keys.',
             'security & privacy model',
             'safety in the cli',
-            'sandboxes in december cloud',
+            'the agent computer in december cloud',
             'api keys',
             'secrets in december cloud',
         ],
@@ -251,6 +257,7 @@ export const DOCS_INDEX: DocsIndexEntry[] = [
             '`/hooks`',
             '`/github`',
             '`/keybindings`',
+            '`/agents`',
             'other commands',
             'slash commands in december cloud',
             'model and reasoning level',
@@ -266,11 +273,11 @@ export const DOCS_INDEX: DocsIndexEntry[] = [
         slug: 'architecture',
         title: 'System architecture',
         keywords: [
-            'learn how the cli, december cloud, and sandboxes work together.',
+            'learn how the cli, december cloud, and the agent computer work together.',
             'system overview',
             'the cli',
             'december cloud',
-            'sandboxes',
+            'the agent computer',
         ],
     },
     {

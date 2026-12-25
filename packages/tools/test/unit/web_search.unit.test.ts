@@ -7,6 +7,10 @@ import type { ToolExecuteContext } from '@december/shared'
 
 const READ_HINT = 'To read a page, call web_fetch with its URL.'
 
+const FAILED_HINT =
+    'The search did not run, so this does not say that there are no results. Do not search again in this turn. ' +
+    'If you know the URL, read it with web_fetch. If not, tell the user that web search does not work now.'
+
 const DUCK_HTML = `
     <div class="result">
         <a class="result__title">Example Title</a>
@@ -464,7 +468,7 @@ describe('web_search', () => {
                     new Response('busy', { status: 503, statusText: 'Service Unavailable' }),
             })
             expect(await WebSearchTool.execute({ query: 'test' }, createMockContext())).toBe(
-                'Web search failed for "test": DuckDuckGo failed (DuckDuckGo answered HTTP 503 Service Unavailable).'
+                `Web search failed for "test": DuckDuckGo failed (DuckDuckGo answered HTTP 503 Service Unavailable).\n${FAILED_HINT}`
             )
         })
 
@@ -478,6 +482,31 @@ describe('web_search', () => {
             ).toBe('No search results found for "nonexistent query 1234".')
         })
 
+        test('a robot check is a block, not an empty answer', async () => {
+            const page = '<div class="anomaly-modal__modal">bots use DuckDuckGo too</div>'
+            for (const status of [202, 200]) {
+                mockFetch({ 'html.duckduckgo.com': () => new Response(page, { status }) })
+                const result = String(
+                    await WebSearchTool.execute({ query: 'q' }, createMockContext())
+                )
+                expect(result).toBe(
+                    `Web search failed for "q": DuckDuckGo failed (it asked for a robot check and did not search).\n${FAILED_HINT}`
+                )
+                expect(result).not.toContain('No search results')
+            }
+        })
+
+        test('in the terminal, a failed search names the keys that make it work', async () => {
+            mockFetch({ 'html.duckduckgo.com': () => new Response('', { status: 202 }) })
+            const result = String(
+                await WebSearchTool.execute(
+                    { query: 'q' },
+                    contextWith({ env: { HOME: '/home/me' } })
+                )
+            )
+            expect(result).toContain('TAVILY_API_KEY, BRAVE_SEARCH_API_KEY, EXA_API_KEY')
+        })
+
         test('a network error is reported', async () => {
             mockFetch({
                 'html.duckduckgo.com': () => {
@@ -485,7 +514,7 @@ describe('web_search', () => {
                 },
             })
             expect(await WebSearchTool.execute({ query: 'test' }, createMockContext())).toBe(
-                'Web search failed for "test": DuckDuckGo failed (Network timeout).'
+                `Web search failed for "test": DuckDuckGo failed (Network timeout).\n${FAILED_HINT}`
             )
         })
 
@@ -505,7 +534,7 @@ describe('web_search', () => {
                 contextWith({ llm, env: { BRAVE_SEARCH_API_KEY: 'brave-key' } })
             )
             expect(result).toBe(
-                'Web search failed for "q": Claude web search failed (Claude answered without a web search.); Brave Search failed (Brave Search answered HTTP 429); DuckDuckGo found nothing.'
+                `Web search failed for "q": Claude web search failed (Claude answered without a web search.); Brave Search failed (Brave Search answered HTTP 429); DuckDuckGo failed (it asked for a robot check and did not search).\n${FAILED_HINT}`
             )
         })
     })

@@ -1,4 +1,4 @@
-import { SkillDiscoveryEngine } from '@december/shared'
+import { agentSkills, formatLoadedSkill, SkillDiscoveryEngine } from '@december/shared'
 import { Type, type Static } from '@december/tools'
 
 import { executeSkillInSubagent } from './skill-subagent'
@@ -16,14 +16,13 @@ const runSkillSchema = Type.Object({
     ),
     task: Type.Optional(
         Type.String({
-            description:
-                'Specific focus, instruction, or task description for the subagent to accomplish.',
+            description: 'What to do with the skill, in one or two sentences.',
         })
     ),
     isolation: Type.Optional(
         Type.Union([Type.Literal('inherit'), Type.Literal('worktree')], {
             description:
-                'Workspace isolation mode: "inherit" (default) uses parent workspace, "worktree" creates an isolated git worktree branch for safe modifications.',
+                'Leave it out to load the skill into this conversation. "inherit" runs it in a subagent in this workspace, "worktree" in a subagent on its own git worktree branch. A subagent does not see this conversation: put everything it needs in `task`.',
         })
     ),
     worktreeLifecycle: Type.Optional(
@@ -40,10 +39,10 @@ export function createRunSkillTool(skillResolver?: () => DiscoveredSkill[]): Too
     return {
         name: 'run_skill',
         description:
-            'Delegate a procedural or specialized task to an isolated child subagent that executes the skill procedures in a fresh context, returning only the final summary to prevent context bloat.',
+            'Load a skill from the available skills list. Returns its steps, which you then follow in this conversation. Call it before you start a task that a skill matches.',
         inputSchema: runSkillSchema,
         execute: async (
-            { skillName, args = [], task, isolation = 'inherit', worktreeLifecycle },
+            { skillName, args = [], task, isolation, worktreeLifecycle },
             context: ToolExecuteContext
         ) => {
             const parentAgent = context.agent
@@ -62,8 +61,23 @@ export function createRunSkillTool(skillResolver?: () => DiscoveredSkill[]): Too
             )
 
             if (!matchedSkill) {
-                const available = skills.map((s) => s.name).join(', ')
+                const available = agentSkills(skills)
+                    .map((s) => s.name)
+                    .join(', ')
                 return `Skill '${skillName}' not found. Available skills: ${available || 'none'}.`
+            }
+
+            // a skill is read into this conversation, where the agent has what the user said. it
+            // runs in a subagent only when the skill or the call asks for one. a subagent loads
+            // skills itself, so a skill that forks can never start itself again and again
+            const inSubagent = parentAgent.sessionId?.startsWith('subagent-') === true
+            const forks = matchedSkill.metadata.context === 'fork' || isolation !== undefined
+            if (!forks || inSubagent) {
+                try {
+                    return formatLoadedSkill({ skill: matchedSkill, args, task })
+                } catch (error) {
+                    return `Error: could not read the skill '${skillName}': ${error instanceof Error ? error.message : String(error)}`
+                }
             }
 
             const result = await executeSkillInSubagent({

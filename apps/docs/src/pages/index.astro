@@ -15,7 +15,7 @@ import ProviderMarquee from '../components/ProviderMarquee.astro';
 import ShippedSection from '../components/ShippedSection.astro';
 import CloudAgentPopup from '../components/CloudAgentPopup.astro';
 import { SITE_DESCRIPTION } from '../lib/site';
-import { releaseCount } from '../lib/changelog';
+import { latestShortHeadline, releaseCount } from '../lib/changelog';
 import { formatCount, npmStats, roundDownForText } from '../lib/npm-stats';
 import { landingFaq, faqParagraphHtml, landingFaqJsonLd } from '../lib/landing-faq';
 
@@ -139,6 +139,24 @@ const pricingPlans = [
         <div class="flex lg:min-h-[min(calc(100svh/var(--zoom)-6rem),820px)] flex-col justify-center pt-11 pb-0 sm:pt-10 sm:pb-8 lg:pb-24">
         <!-- Centered Hero Header & CLI Script -->
         <div data-dither-source class="text-center w-full max-w-3xl mx-auto flex flex-col items-center">
+        <!-- Release pill: "New" and the short form of the newest hand-written headline
+             (data/release-headlines.json), which scripts/release.ts asks for on each release.
+             From sm up only: phones do not show it. -->
+        {latestShortHeadline && (
+          <a
+            href="/docs/changelog/"
+            data-dither-hole="box"
+            class="group mb-6 hidden sm:inline-flex max-w-[300px] items-center gap-2 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] px-2 py-0.5 font-mono text-xs transition-colors whitespace-nowrap"
+            title="View latest release changelog"
+          >
+            <span class="font-semibold text-[#090a0f] shrink-0">New</span>
+            <span class="text-[#52525b] group-hover:text-[#090a0f] transition-colors truncate">{latestShortHeadline}</span>
+            <svg class="w-3 h-3 text-[#64748b] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5 12h14M12 5l7 7-7 7" />
+            </svg>
+          </a>
+        )}
+
         <!-- Headline -->
         <h1 data-dither-hole="text" class="text-[length:clamp(38px,min(13vw,6.4svh),56px)] sm:text-4xl md:text-5xl lg:text-[64px] font-medium tracking-[-0.035em] text-[#090a0f] leading-[1.08] text-center select-none">
           <span class="block">

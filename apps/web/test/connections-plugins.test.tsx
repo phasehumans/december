@@ -80,6 +80,10 @@ const catalogEntry = (name: string, installed = false) => ({
             ? { name, kind: 'hosted', target: 'api.githubcopilot.com' }
             : { name, kind: 'command', target: 'npx' },
     ],
+    skills:
+        name === 'github'
+            ? [{ name: 'triage-issues', description: 'Sorts issues.', from: null }]
+            : [{ name: 'page-tests', description: 'Tests.', from: 'acme/skills' }],
     installed,
     updateAvailable: false,
 })
@@ -272,8 +276,9 @@ describe('plugins tab', () => {
         expect(screen.getByText('Picked by December.')).toBeDefined()
         expect(await screen.findByText('Playwright')).toBeDefined()
         expect(screen.getByText('GitHub')).toBeDefined()
-        // no link to a skills repository on GitHub
-        expect(screen.queryByRole('link', { name: 'View on GitHub ↗' })).toBeNull()
+        expect(screen.getByRole('link', { name: 'View on GitHub ↗' }).getAttribute('href')).toBe(
+            'https://github.com/phasehumans/skills'
+        )
         expect(shows('Demo')).toBe(false)
         expect(calls.some((call) => call.path === '/connections/plugins/marketplace')).toBe(true)
         expect(describeContents({ skills: [], mcpServers: [] })).toBe('')
@@ -538,6 +543,7 @@ describe('plugins tab', () => {
         expect(screen.getByText('Someone · 1.0.0')).toBeDefined()
         expect(screen.getByText('What it adds')).toBeDefined()
         expect(screen.getByText('Hosted · api.githubcopilot.com')).toBeDefined()
+        expect(screen.getByText('triage-issues')).toBeDefined()
         expect(screen.getAllByText('GITHUB_PERSONAL_ACCESS_TOKEN').length).toBeGreaterThan(0)
         expect(await screen.findByText('Not set')).toBeDefined()
         expect(screen.getByRole('link', { name: /docs\.example\.com\/github/ })).toBeDefined()
@@ -622,12 +628,15 @@ describe('plugins tab', () => {
         expect(screen.getByText('Uninstall release?')).toBeDefined()
         expect(screen.getByText('Its 2 skills, 1 MCP are removed too.')).toBeDefined()
         fireEvent.click(screen.getByRole('button', { name: 'Uninstall' }))
+        // the open dialog hides the row at once, so wait for the request first
+        await waitFor(() =>
+            expect(writes()).toEqual([
+                { method: 'DELETE', path: '/connections/plugins/release', body: undefined },
+            ])
+        )
         await waitFor(() =>
             expect(screen.queryByRole('button', { name: 'Open release' })).toBeNull()
         )
-        expect(writes()).toEqual([
-            { method: 'DELETE', path: '/connections/plugins/release', body: undefined },
-        ])
     })
 })
 

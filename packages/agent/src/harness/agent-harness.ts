@@ -39,6 +39,8 @@ export interface HarnessConfig extends Omit<AgentConfig, 'systemPrompt'> {
      * repository and its home folder must never reach a user's run.
      */
     localDiscovery?: boolean
+    /** Skills given by the caller. A cloud run passes the account's, the repository's and the core ones. */
+    skills?: DiscoveredSkill[]
     availableSecrets?: string[]
     /**
      * The machine and the repository the agent works on, for the <environment> block of
@@ -62,12 +64,14 @@ export class AgentHarness {
         const localDiscovery = config.localDiscovery !== false
 
         // 1. discover structured skills
-        this.skills = localDiscovery
-            ? new SkillDiscoveryEngine({
-                  workspaceDir: config.workspaceDir,
-                  homeDir: config.homeDir,
-              }).discoverAllSkills()
-            : []
+        this.skills = config.skills
+            ? [...config.skills]
+            : localDiscovery
+              ? new SkillDiscoveryEngine({
+                    workspaceDir: config.workspaceDir,
+                    homeDir: config.homeDir,
+                }).discoverAllSkills()
+              : []
 
         // 2. project rules: the ones the caller read, or climb from the workspace to the root
         this.rules =

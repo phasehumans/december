@@ -4,6 +4,7 @@ import { Agent } from '../../src/agent'
 import {
     getModelStreamTimeouts,
     getModelStreamTimeoutMs,
+    hideRepeatedPrompt,
     hideUnansweredUserMessage,
     partialToolTarget,
     runAgentLoop,
@@ -36,6 +37,12 @@ describe('Stream Timeouts and Empty Responses (Unit)', () => {
         const standardTimeouts = getModelStreamTimeouts('gpt-4o', 'off')
         expect(standardTimeouts.firstTokenTimeoutMs).toBe(20000)
         expect(standardTimeouts.interTokenTimeoutMs).toBe(15000)
+    })
+
+    it('a model that thinks, or that no rule knows, gets the long wait at every level', () => {
+        for (const model of ['gemini-4-neon', 'google/gemini-4-carbon', 'gpt-6', 'grok-5']) {
+            expect(getModelStreamTimeouts(model, 'off').firstTokenTimeoutMs).toBe(90000)
+        }
     })
 
     it('getModelStreamTimeoutMs returns firstTokenTimeoutMs for backward compatibility', () => {
@@ -310,6 +317,122 @@ describe('Stream Timeouts and Empty Responses (Unit)', () => {
             true
         )
     })
+
+    /** runs one turn whose every model call fails with this error */
+    const failedTurn = async (error: unknown) => {
+        const restore = fastRetryWaits()
+        const llm: LLMProvider = {
+            id: 'anthropic',
+            stream: async function* () {
+                yield* []
+                throw error
+            },
+        }
+        const agent = new Agent({ systemPrompt: 'x', llm, tools: [], operations: {} as any })
+        try {
+            for await (const _ of runAgentLoop(agent, 'fix the login bug')) {
+                // drained
+            }
+        } finally {
+            restore()
+        }
+        return agent
+    }
+    const promptsSent = (agent: Agent) =>
+        agent
+            .convertToLlm(agent.messages)
+            .filter((m: any) => m.role === 'user')
+            .map((m: any) => m.content)
+
+    it('a timeout keeps the prompt, so "try again" has something to try', async () => {
+        const agent = await failedTurn(
+            new Error('Request to Gemini timed out after 20s without response.')
+        )
+        expect(promptsSent(agent)).toEqual(['fix the login bug'])
+
+        const requests: any[][] = []
+        agent.llm = {
+            id: 'anthropic',
+            stream: async function* (messages: any[]) {
+                requests.push(messages)
+                yield { type: 'text', text: 'ok' }
+            },
+        } as any
+        for await (const _ of runAgentLoop(agent, 'try again')) {
+            // drained
+        }
+        expect(JSON.stringify(requests[0])).toContain('fix the login bug')
+        expect(JSON.stringify(requests[0])).toContain('try again')
+    })
+
+    it('a prompt the provider refused is still hidden', async () => {
+        const agent = await failedTurn(
+            Object.assign(new Error('messages.0: content is not valid'), { status: 400 })
+        )
+        expect(promptsSent(agent)).toEqual([])
+    })
+
+    it('the same prompt sent again after a failed turn reaches the model once', async () => {
+        const agent = await failedTurn(new Error('Request timed out after 90s without response.'))
+        const requests: any[][] = []
+        agent.llm = {
+            id: 'anthropic',
+            stream: async function* (messages: any[]) {
+                requests.push(messages)
+                yield { type: 'text', text: 'ok' }
+            },
+        } as any
+        for await (const _ of runAgentLoop(agent, 'fix the login bug')) {
+            // drained
+        }
+        expect(JSON.stringify(requests[0]).split('fix the login bug')).toHaveLength(2)
+    })
+
+    it('hideRepeatedPrompt leaves a prompt that was answered', () => {
+        const messages: any[] = [
+            { role: 'user', content: 'go on' },
+            { role: 'assistant', content: 'done' },
+        ]
+        hideRepeatedPrompt(messages, 'go on')
+        expect(messages[0].isUI).toBeUndefined()
+    })
+
+    it('a request that times out is cancelled before its retry starts', async () => {
+        const realSetTimeout = globalThis.setTimeout
+        // the stream timers fire after 5 ms, the retry waits after 1 ms
+        ;(globalThis as any).setTimeout = (fn: () => void, ms?: number) =>
+            realSetTimeout(fn, ms && ms >= 15000 ? 5 : ms && ms >= 1000 ? 1 : ms)
+        const signals: AbortSignal[] = []
+        const abortedAtStart: boolean[][] = []
+        const llm: LLMProvider = {
+            id: 'anthropic',
+            stream: async function* (_messages, _tools, _system, _options, signal) {
+                abortedAtStart.push(signals.map((s) => s.aborted))
+                signals.push(signal!)
+                if (signals.length < 3) {
+                    await new Promise((_, reject) =>
+                        signal!.addEventListener('abort', () => reject(new Error('aborted')))
+                    )
+                }
+                yield { type: 'text', text: 'third time' }
+            },
+        }
+        const agent = new Agent({ systemPrompt: 'x', llm, tools: [], operations: {} as any })
+        const events: any[] = []
+        try {
+            for await (const event of runAgentLoop(agent, 'hello')) events.push(event)
+        } finally {
+            globalThis.setTimeout = realSetTimeout
+        }
+        expect(abortedAtStart).toEqual([[], [true], [true, true]])
+        expect(signals[2]!.aborted).toBe(false)
+        expect(events.find((e) => e.type === 'AgentInterrupt')).toBeUndefined()
+        expect(events.find((e) => e.type === 'AgentError')).toBeUndefined()
+        expect(events.filter((e) => e.type === 'StreamChunk').map((e) => e.content)).toEqual([
+            'third time',
+        ])
+    })
+
     it('ST4-B: a dropped stream is tried 3 times, with backoff, before the run fails', async () => {
         const restore = fastRetryWaits()
         let calls = 0

@@ -8,9 +8,11 @@ import type {
     PreviewTab,
 } from '@/features/preview/types'
 
-import { useChatDraft } from '@/features/chat/lib/chatDraft'
+import { openChatDraft, useChatDraft } from '@/features/chat/lib/chatDraft'
 
 interface UseWorkspaceScreenControllerArgs {
+    /** the open session: its unsent text is kept under this id */
+    sessionId?: string | null
     isGenerating: boolean
     generatedFiles?: Record<string, GeneratedProjectFile>
     activeGeneratedFilePath?: string | null
@@ -22,6 +24,7 @@ interface UseWorkspaceScreenControllerArgs {
 }
 
 export const useWorkspaceScreenController = ({
+    sessionId,
     isGenerating,
     activeOperation,
     onPromptSubmit,
@@ -33,6 +36,8 @@ export const useWorkspaceScreenController = ({
     const setEditPrompt = useChatDraft((s) => s.setDraft)
     // a closed workspace leaves an empty box for the next one, as when it was state here
     React.useEffect(() => () => useChatDraft.getState().setDraft(''), [])
+    // W4-A: the unsent text of this session comes back with it
+    React.useEffect(() => (sessionId ? openChatDraft(sessionId) : undefined), [sessionId])
     const [isApplyingEdit, setIsApplyingEdit] = React.useState(false)
     const [isChatSidebarCollapsed, setIsChatSidebarCollapsed] = React.useState(false)
     const iframeRef = React.useRef<HTMLIFrameElement>(null)

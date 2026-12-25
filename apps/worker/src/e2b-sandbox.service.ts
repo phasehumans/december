@@ -33,7 +33,6 @@ import {
     computerToolFor,
 } from './computer-tool'
 import {
-    buildSkillRules,
     connectAgentMcpServers,
     disconnectAgentMcpServers,
     loadPluginFiles,
@@ -88,6 +87,7 @@ import {
     setupFailedNote,
 } from './repo-setup'
 import { forgetSnapshot, markSnapshotUsed, refreshSnapshot, usableSnapshot } from './repo-snapshot'
+import { buildRunSkills, loadSandboxRepoSkills } from './run-skills'
 import { failedRunEvents, runKillableCommand, stoppableRun, untilStopped } from './run-stop'
 import { createCloudBeforeStop } from './run-stop-checks'
 import { runTiming } from './run-timing'
@@ -1994,53 +1994,69 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
 
     const secretKeys = Array.isArray(secrets) ? secrets.map((s) => s.key).filter(Boolean) : []
 
-    // the user's saved skills and mcp servers (#632): the skills the agent may run by
-    // itself go into the rules, the mcp servers connect when the run starts
+    // the user's saved skills and mcp servers (#632): the agent loads a skill when a task
+    // matches it, the mcp servers connect when the run starts
     // F2: these reads do not need each other, so they run together
     const runWorkspaceDir = workspaceDir || '/workspace'
     // #670: a stop during the setup does not wait for the slow steps in the computer. what is
     // left here are short reads, then the stream below ends the run as every stopped run ends
     const stopSignal = data.stop?.signal
-    const [connections, account, repoRules, pullRequestTool, suggestSetupTool, contextRow] =
-        await runTiming.step(sessionId, 'run context', () =>
-            Promise.all([
-                loadUserConnections(userId),
-                loadAccountContext(userId),
-                // the repository's own AGENTS.md / CLAUDE.md, read in the sandbox: the worker's
-                // disk is not the repository, so the harness does not look there
-                // (localDiscovery: false)
-                untilStopped({
-                    signal: stopSignal,
-                    run: () =>
-                        projectRules.loadSandboxProjectRules({
-                            fs: adapter.fs,
-                            workspaceDir: runWorkspaceDir,
-                        }),
-                }).then((read) => read?.value ?? []),
-                // a pull request only when the user asks for one: this tool saves the ask
-                loadOpenPullRequestTool(sessionId),
-                // the first run of a repository suggests its commands (#692)
-                freePlan ? null : loadSuggestSetupTool(sessionId),
-                // the real conversation of the session (AgentContext): every save of the agent
-                // writes it, and the next run goes on from it. a run with no prompt sequence
-                // keeps none
-                prisma.session
-                    .findUnique({
-                        where: { id: sessionId },
-                        select: {
-                            contextStartSequence: true,
-                            // the repository, named in the environment block (R1-a: the message
-                            // has no url)
-                            githubRepoOwner: true,
-                            githubRepoName: true,
-                            gitProvider: true,
-                            repoUrl: true,
-                            githubRepoUrl: true,
-                        },
-                    })
-                    .catch(() => null),
-            ])
-        )
+    const [
+        connections,
+        account,
+        repoRules,
+        repoSkills,
+        pullRequestTool,
+        suggestSetupTool,
+        contextRow,
+    ] = await runTiming.step(sessionId, 'run context', () =>
+        Promise.all([
+            loadUserConnections(userId),
+            loadAccountContext(userId),
+            // the repository's own AGENTS.md / CLAUDE.md, read in the sandbox: the worker's
+            // disk is not the repository, so the harness does not look there
+            // (localDiscovery: false)
+            untilStopped({
+                signal: stopSignal,
+                run: () =>
+                    projectRules.loadSandboxProjectRules({
+                        fs: adapter.fs,
+                        workspaceDir: runWorkspaceDir,
+                    }),
+            }).then((read) => read?.value ?? []),
+            // the repository's own skills, read in the sandbox too
+            untilStopped({
+                signal: stopSignal,
+                run: () =>
+                    loadSandboxRepoSkills({
+                        bash: adapter.bash,
+                        workspaceDir: runWorkspaceDir,
+                    }),
+            }).then((read) => read?.value ?? []),
+            // a pull request only when the user asks for one: this tool saves the ask
+            loadOpenPullRequestTool(sessionId),
+            // the first run of a repository suggests its commands (#692)
+            freePlan ? null : loadSuggestSetupTool(sessionId),
+            // the real conversation of the session (AgentContext): every save of the agent
+            // writes it, and the next run goes on from it. a run with no prompt sequence
+            // keeps none
+            prisma.session
+                .findUnique({
+                    where: { id: sessionId },
+                    select: {
+                        contextStartSequence: true,
+                        // the repository, named in the environment block (R1-a: the message
+                        // has no url)
+                        githubRepoOwner: true,
+                        githubRepoName: true,
+                        gitProvider: true,
+                        repoUrl: true,
+                        githubRepoUrl: true,
+                    },
+                })
+                .catch(() => null),
+        ])
+    )
     // installed plugins (connections page): their skills join the saved skills
     const runPlugins = activePlugins({
         plugins: connections.plugins,
@@ -2050,14 +2066,11 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
         ...connections.skills,
         ...pluginSkillRows({ plugins: runPlugins, ownSkills: connections.skills }),
     ]
-    const rulesWithSkills = [effectiveUserRules, buildSkillRules(runSkills)]
-        .filter(Boolean)
-        .join('\n\n')
 
     // the memory (connections): the user's memories that are on always go into the prompt;
     // December's own, and the memory tool that saves them, only while the user lets December
     // save memories
-    const accountRules = withAccountContext({ context: account, userRules: rulesWithSkills })
+    const accountRules = withAccountContext({ context: account, userRules: effectiveUserRules })
     const memoryTool =
         userId && account.memoryEnabled
             ? createMemoryTool({
@@ -2215,6 +2228,7 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
         workspaceDir: runWorkspaceDir,
         projectRules: repoRules,
         localDiscovery: false,
+        skills: buildRunSkills({ account: runSkills, repo: repoSkills }),
         ...(environment ? { environment } : {}),
         sessionId,
         userId,

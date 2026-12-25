@@ -1,16 +1,14 @@
 import { loadConfig, saveConfig } from '../../config'
 
 import { amazonQAdapter } from './adapters/amazon-q'
-import { claudeAdapter } from './adapters/claude'
 import { codexAdapter } from './adapters/codex'
 import { copilotAdapter } from './adapters/copilot'
 import { geminiAdapter } from './adapters/gemini'
+import { CLAUDE_PLAN_MESSAGE, isClaudePlanProvider } from './claude-plan'
 
 import type { SubscriptionAdapter, SubscriptionTokenBundle } from './types'
 
 const ADAPTERS: Record<string, SubscriptionAdapter> = {
-    claude: claudeAdapter,
-    anthropic: claudeAdapter,
     codex: codexAdapter,
     openai: codexAdapter,
     chatgpt: codexAdapter,
@@ -155,6 +153,7 @@ export async function loginSubscription(
     provider: string,
     onCode?: (code: string, uri: string) => void
 ): Promise<SubscriptionTokenBundle> {
+    if (isClaudePlanProvider(provider)) throw new Error(CLAUDE_PLAN_MESSAGE)
     const adapter = getSubscriptionAdapter(provider)
     if (!adapter || !adapter.loginOAuth) {
         throw new Error(`Subscription login is not supported for provider: ${provider}`)
@@ -199,7 +198,6 @@ export async function verifyAndResolveSubscription(
             const isUnlinked =
                 unlinked.includes(adapter.provider.toLowerCase()) ||
                 unlinked.includes(provider.toLowerCase()) ||
-                (adapter.provider === 'claude' && unlinked.includes('anthropic')) ||
                 (adapter.provider === 'codex' &&
                     (unlinked.includes('openai') || unlinked.includes('chatgpt'))) ||
                 (adapter.provider === 'gemini' &&

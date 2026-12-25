@@ -388,4 +388,78 @@ describe('PluginManager (Unit)', () => {
             expect(catalog.marketplaces[0]?.installedCount).toBe(1)
         })
     })
+
+    const skillText = (name: string) =>
+        `---\nname: ${name}\ndescription: >-\n  Does ${name}.\n  Use when asked.\n---\nsteps`
+
+    it('installs the skills of a built-in plugin, with scripts that run and no download', async () => {
+        const plugin = await manager.installPlugin('sentry')
+        expect(plugin.components.skills.map((s) => s.name)).toEqual(['fix-sentry-issue'])
+        expect(plugin.components.mcpServers).toEqual([])
+        const script = path.join(plugin.dirPath, 'skills/fix-sentry-issue/scripts/sentry.mjs')
+        expect((await fs.stat(script)).mode & 0o111).toBeGreaterThan(0)
+
+        const files = await manager.installPlugin('frontend')
+        const pdf = await fs.readFile(
+            path.join(files.dirPath, 'skills/theme-factory/theme-showcase.pdf')
+        )
+        expect(pdf.subarray(0, 5).toString()).toBe('%PDF-')
+    })
+
+    it('installs only the listed skills of a repository, at the commit that is named', async () => {
+        const repo = path.join(tmpDir, 'pack')
+        const git = (...args: string[]) =>
+            runGit(['-c', 'user.name=t', '-c', 'user.email=t@t.t', ...args], repo)
+        for (const name of ['one', 'two', 'three']) {
+            await fs.mkdir(path.join(repo, 'skills', name), { recursive: true })
+            await fs.writeFile(path.join(repo, 'skills', name, 'SKILL.md'), skillText(name))
+        }
+        await runGit(['init', '-q', repo])
+        await git('add', '.')
+        await git('commit', '-qm', 'first')
+        const sha = (await git('rev-parse', 'HEAD')).trim()
+        await fs.writeFile(path.join(repo, 'skills/one/SKILL.md'), 'changed later')
+        await git('commit', '-qam', 'second')
+        await git('config', 'uploadpack.allowAnySHA1InWant', 'true')
+
+        const market = path.join(tmpDir, 'market')
+        await fs.mkdir(market, { recursive: true })
+        const url = `file://${repo}`
+        const entry = (name: string, extra: object) => ({ name, description: 'd', ...extra })
+        await fs.writeFile(
+            path.join(market, 'marketplace.json'),
+            JSON.stringify({
+                name: 'pack-market',
+                plugins: [
+                    entry('listed', {
+                        source: { source: 'url', url, sha },
+                        skills: ['./skills/one', './skills/two'],
+                    }),
+                    entry('folder', {
+                        source: { source: 'git-subdir', url, path: 'skills/three' },
+                        skills: './',
+                    }),
+                    entry('escape', {
+                        source: { source: 'git-subdir', url, path: '../..' },
+                    }),
+                ],
+            })
+        )
+        await manager.marketplaces.add(market)
+
+        const listed = await manager.installPlugin('listed@pack-market')
+        expect(listed.components.skills.map((s) => s.name).sort()).toEqual(['one', 'two'])
+        // a folded description, read whole
+        expect(listed.components.skills[0]!.description).toContain('Use when asked.')
+        await expect(manager.installPlugin('escape@pack-market')).rejects.toThrow('not a folder')
+        await expect(fs.stat(path.join(globalDir, '.december/plugins/escape'))).rejects.toThrow()
+    })
+
+    it('shows the skills of each built-in plugin before it is installed', async () => {
+        const plugins = await manager.getDiscoverablePlugins()
+        const names = (name: string) => plugins.find((p) => p.name === name)?.skillNames
+        expect(names('pdf')).toEqual(['pdf'])
+        expect(names('github')).toEqual(['triage-issues'])
+        expect(names('memory')).toBeUndefined()
+    })
 })

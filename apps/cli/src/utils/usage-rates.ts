@@ -905,15 +905,13 @@ ${middleStr}*Usage is deducted directly from your December account credits. Requ
         const subDisplayName =
             providerKey === 'copilot' || providerKey === 'github'
                 ? 'GitHub Copilot'
-                : providerKey === 'claude' || providerKey === 'anthropic'
-                  ? 'Claude Pro/Max (Claude Code)'
-                  : providerKey === 'codex' || providerKey === 'openai'
-                    ? 'ChatGPT Plus/Team/Pro (OpenAI Codex)'
-                    : providerKey === 'gemini' ||
-                        providerKey === 'google' ||
-                        providerKey === 'antigravity'
-                      ? 'Google One AI Premium (Gemini/Antigravity)'
-                      : `${providerKey.toUpperCase()} Subscription`
+                : providerKey === 'codex' || providerKey === 'openai'
+                  ? 'ChatGPT Plus/Team/Pro (OpenAI Codex)'
+                  : providerKey === 'gemini' ||
+                      providerKey === 'google' ||
+                      providerKey === 'antigravity'
+                    ? 'Google One AI Premium (Gemini/Antigravity)'
+                    : `${providerKey.toUpperCase()} Subscription`
 
         const middle = formatStatsSection(sessionStats, weeklyStats, balance, subDisplayName)
         const middleStr = middle.length > 0 ? `${middle.join('\n')}\n\n` : '\n'

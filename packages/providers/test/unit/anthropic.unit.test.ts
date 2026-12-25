@@ -385,13 +385,20 @@ describe('Anthropic Provider Adapter (Unit)', () => {
         expect(auth.headers['anthropic-beta']).toBeUndefined()
     })
 
-    it('correctly configures OAuth Bearer auth and claude-code beta header for OAuth tokens (sk-ant-oat)', () => {
-        const oauthToken = 'sk-ant-oat01-token123456'
-        const provider = anthropicProvider(undefined, oauthToken)
-        const auth = getClientAuth(provider.api)
-        expect(auth.apiKey).toBeFalsy()
-        expect(auth.authToken).toBe(oauthToken)
-        expect(auth.headers['anthropic-beta']).toBe('claude-code-20250219,oauth-2024-06-20')
+    it('does not sign in with a Claude plan token, from the key or the environment', () => {
+        const auth = getClientAuth(anthropicProvider(undefined, 'sk-ant-oat01-token123456').api)
+        expect(auth.authToken).toBeFalsy()
+        expect(auth.headers['anthropic-beta']).toBeUndefined()
+
+        const before = process.env.CLAUDE_CODE_OAUTH_TOKEN
+        process.env.CLAUDE_CODE_OAUTH_TOKEN = 'sk-ant-oat01-env'
+        try {
+            const fromEnv = getClientAuth(anthropicProvider(undefined, undefined).api)
+            expect(fromEnv.authToken).not.toBe('sk-ant-oat01-env')
+        } finally {
+            if (before === undefined) delete process.env.CLAUDE_CODE_OAUTH_TOKEN
+            else process.env.CLAUDE_CODE_OAUTH_TOKEN = before
+        }
     })
 
     it('preserves custom oauth-2024-11-18 beta header for ThinkingMachines proxy', () => {

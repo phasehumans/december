@@ -110,10 +110,7 @@ const anthropicCompatible = (data: {
         baseURL,
         apiKey: oauth ? null : key,
         authToken: oauth ? key : null,
-        defaultHeaders: {
-            ...(oauth ? { 'anthropic-beta': 'claude-code-20250219,oauth-2024-06-20' } : {}),
-            ...(headers || {}),
-        },
+        defaultHeaders: headers || {},
     })
     return anthropicProvider(baseURL, key, headers, client)
 }

@@ -2,7 +2,7 @@ import { StateCreator } from 'zustand'
 
 import { ViewState } from '@/app/types'
 
-export type MobileSheetStart = 'menu' | 'inbox' | 'settings' | 'supercrew'
+export type MobileSheetStart = 'menu' | 'inbox' | 'settings' | 'supercrew' | 'install'
 
 export interface NavigationSlice {
     view: ViewState
@@ -13,7 +13,10 @@ export interface NavigationSlice {
     isSuperCrewModalOpen: boolean
     /** height of the card in the bottom right (announcement or Super Crew); the inbox toast sits above it */
     cornerCardHeight: number
-    /** which level the phone menu sheet opens on: the menu, settings, the inbox or Super Crew */
+    /**
+     * which level the phone menu sheet opens on: the menu, settings, the inbox, Super Crew or
+     * the install steps
+     */
     mobileSheetStart: MobileSheetStart
     importState: {
         status: 'idle' | 'loading' | 'failed' | 'ready'

@@ -27,41 +27,54 @@ describe('RunSkillTool (Unit)', () => {
         execute: async () => 'coverage is 98%',
     }
 
-    it('should execute subagent and return summary through tool interface', async () => {
-        const mockLlm: LLMProvider = {
+    const run = async (
+        input: { task?: string; isolation?: 'inherit' },
+        options: { metadata?: object; sessionId?: string } = {}
+    ) => {
+        let calls = 0
+        const llm: LLMProvider = {
             id: 'mock',
             stream: async function* () {
-                yield {
-                    type: 'text',
-                    text: 'Coverage report finished. Coverage is 98%.',
-                }
+                calls += 1
+                yield { type: 'text', text: 'Coverage is 98%.' }
             },
         }
-
-        const parentAgent = new Agent({
-            tools: [bashTool],
-            llm: mockLlm,
-            operations: {} as any,
-        })
-
-        const skillResolver = () => [
-            { ...dummySkill, content: '# Coverage\nCheck coverage.' } as any,
-        ]
-        const tool = createRunSkillTool(skillResolver)
-
-        const context = {
-            operations: {} as any,
-            env: new Map(),
-            onStream: () => {},
-            agent: parentAgent,
+        const agent = new Agent({ tools: [bashTool], llm, operations: {} as any })
+        if (options.sessionId) agent.sessionId = options.sessionId
+        const skill = {
+            ...dummySkill,
+            metadata: { ...dummySkill.metadata, ...options.metadata },
+            content: '# Coverage\nCheck coverage.',
         }
-
-        const output = await tool.execute(
-            { skillName: 'test-coverage', task: 'Check package coverage' },
-            context
+        const output = await createRunSkillTool(() => [skill]).execute(
+            { skillName: 'test-coverage', ...input },
+            { operations: {} as any, env: new Map(), onStream: () => {}, agent }
         )
+        return { output, calls }
+    }
 
-        expect(output).toContain('Coverage report finished')
-        expect(output).toContain('98%')
+    it('loads the steps into the conversation, with no subagent', async () => {
+        const { output, calls } = await run({ task: 'Check package coverage' })
+        expect(output).toContain('Check coverage.')
+        expect(calls).toBe(0)
+    })
+
+    it('runs in a subagent when the call or the skill asks for one', async () => {
+        for (const { output, calls } of [
+            await run({ isolation: 'inherit' }),
+            await run({}, { metadata: { context: 'fork' } }),
+        ]) {
+            expect(output).toContain('Coverage is 98%.')
+            expect(calls).toBeGreaterThan(0)
+        }
+    })
+
+    it('a skill that forks does not fork again inside a subagent', async () => {
+        const { output, calls } = await run(
+            {},
+            { metadata: { context: 'fork' }, sessionId: 'subagent-1' }
+        )
+        expect(output).toContain('Check coverage.')
+        expect(calls).toBe(0)
     })
 })

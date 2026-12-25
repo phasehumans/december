@@ -4,7 +4,10 @@ import {
     BUILT_IN_MARKETPLACE,
     BUILT_IN_MARKETPLACE_NAME,
     catalogServerConfig,
+    parseFrontmatterYaml,
+    parseSkillContent,
 } from '@december/shared'
+import { PLUGIN_FILES } from '@december/shared/plugin-files'
 
 import { AppError } from '../../shared/appError'
 
@@ -127,7 +130,7 @@ export const stagePluginFiles = (data: {
     }
     if (MARKETPLACE_FILES.some((path) => byPath.has(path))) {
         throw new AppError(
-            'That repository is a marketplace. Install one plugin from it with its own repository or folder link.',
+            'That repository is a marketplace. Give the link of one plugin folder in it, like github.com/owner/repo/tree/main/plugins/name.',
             400
         )
     }
@@ -155,20 +158,31 @@ export const stagePluginFiles = (data: {
     return { files: [...staged, jsonFile('plugin.json', manifest)], manifest }
 }
 
-/** the front matter of a SKILL.md (name and description lines) and the text after it */
+/**
+ * The name, the description and the text of a SKILL.md, read like the cli reads it. A file
+ * the cli cannot load (no name, no description) still shows what it has.
+ */
 export const parseSkillFile = (
     content: string
-): { name?: string; description?: string; body: string } => {
+): { name?: string; description?: string; userOnly?: boolean; body: string } => {
+    try {
+        const { metadata, body } = parseSkillContent(content)
+        return {
+            name: metadata.name,
+            description: metadata.description,
+            ...(metadata.userOnly ? { userOnly: true } : {}),
+            body,
+        }
+    } catch {
+        // Intentionally swallowed: read the parts that are there, below
+    }
     const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(content)
     if (!match) return { body: content.trim() }
-    const front = match[1] ?? ''
-    const field = (key: string) => {
-        const line = new RegExp(`^${key}:\\s*(.+)$`, 'm').exec(front)?.[1]?.trim()
-        return line ? line.replace(/^(['"])(.*)\1$/, '$2').trim() : undefined
-    }
+    const front = parseFrontmatterYaml(match[1] ?? '')
+    const field = (value: unknown) => (typeof value === 'string' && value ? value : undefined)
     return {
-        name: field('name'),
-        description: field('description'),
+        name: field(front.name),
+        description: field(front.description),
         body: content.slice(match[0].length).trim(),
     }
 }
@@ -190,7 +204,8 @@ export const readPluginSkills = (files: PluginFile[]): PluginSkill[] => {
         if (!SKILL_NAME.test(name) || skills.has(name)) continue
         skills.set(name, {
             name,
-            description: (parsed.description ?? '').slice(0, 500),
+            description: (parsed.description ?? '').slice(0, 1024),
+            ...(parsed.userOnly ? { userOnly: true } : {}),
             body: parsed.body.slice(0, MAX_SKILL_BODY),
             dir: folder,
         })
@@ -340,11 +355,32 @@ export const findCatalogEntry = (source: string): BuiltInMarketplaceEntry | null
     )
 }
 
+/** the skill folders of a linked entry, from the archive of its repository, under skills/ */
+export const selectRemoteSkills = (entries: RepoArchiveEntry[], folders: string[]): PluginFile[] =>
+    folders.flatMap((folder) => {
+        const name = folder.split('/').pop() ?? folder
+        return selectPluginFiles(entries, folder).map((file) => ({
+            ...file,
+            path: `skills/${name}/${file.path}`,
+        }))
+    })
+
+const builtInFiles = (name: string): PluginFile[] =>
+    (PLUGIN_FILES[name] ?? []).map((file) => ({
+        path: file.path,
+        mode: file.executable ? 0o755 : 0o644,
+        data: Buffer.from(file.content, file.base64 ? 'base64' : 'utf8'),
+    }))
+
 /**
- * the cli's install of a marketplace entry with inline mcp servers: plugin.json and mcp.json.
+ * the cli's install of a marketplace entry: plugin.json, mcp.json and its skills. the skills
+ * are in December, or `remote` has them from the repository of their author.
  * a server installed here runs in cloud sessions, so it gets its cloud arguments
  */
-export const catalogPlugin = (entry: BuiltInMarketplaceEntry): ParsedPlugin => {
+export const catalogPlugin = (
+    entry: BuiltInMarketplaceEntry,
+    remote: PluginFile[] = []
+): ParsedPlugin => {
     const mcpServers: Record<string, PluginMcpConfig> = {}
     const files: Record<string, unknown> = {}
     for (const [name, server] of Object.entries(entry.mcpServers)) {
@@ -355,12 +391,13 @@ export const catalogPlugin = (entry: BuiltInMarketplaceEntry): ParsedPlugin => {
                 ? { command: config.command, args: [...config.args], env: { ...config.env } }
                 : { url: config.url, transport: config.transport, headers: config.headers ?? {} }
     }
-    return {
+    const skillFiles = entry.remote ? remote : builtInFiles(entry.name)
+    const plugin = {
         name: entry.name,
         description: entry.description,
         version: entry.version,
         author: entry.author,
-        skills: [],
+        skills: readPluginSkills(skillFiles),
         mcpServers,
         files: [
             jsonFile('plugin.json', {
@@ -369,9 +406,12 @@ export const catalogPlugin = (entry: BuiltInMarketplaceEntry): ParsedPlugin => {
                 version: entry.version,
                 author: entry.author,
             }),
-            jsonFile('mcp.json', { mcpServers: files }),
+            ...(Object.keys(files).length > 0 ? [jsonFile('mcp.json', { mcpServers: files })] : []),
+            ...skillFiles,
         ],
     }
+    checkPluginLimits(plugin.files)
+    return plugin
 }
 
 const readSkills = (value: unknown): Array<{ name: string; description: string }> =>
@@ -508,6 +548,11 @@ export const toMarketplaceListing = (installed: PluginRecord[]) => ({
                     servers: Object.entries(entry.mcpServers).map(([name, server]) => ({
                         name,
                         ...serverWhere(server),
+                    })),
+                    skills: (entry.skills ?? []).map(({ name, description, from }) => ({
+                        name,
+                        description,
+                        from: from ?? entry.remote?.repo ?? null,
                     })),
                     installed: Boolean(match),
                     updateAvailable: Boolean(match?.version && match.version !== entry.version),

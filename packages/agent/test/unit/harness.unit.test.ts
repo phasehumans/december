@@ -205,9 +205,9 @@ description: Forces the laziest solution that actually works.
         const systemPrompt = harness.getAgent().systemPrompt
         expect(systemPrompt).toContain('<skills>')
         expect(systemPrompt).toContain('</skills>')
-        expect(systemPrompt).toContain('- docker-deploy (')
+        expect(systemPrompt).toContain('- docker-deploy: Prepares')
         expect(systemPrompt).toContain(': Prepares and builds docker deployments.')
-        expect(systemPrompt).toContain('- ponytail (')
+        expect(systemPrompt).toContain('- ponytail: Forces')
         expect(systemPrompt).toContain(': Forces the laziest solution that actually works.')
 
         // Verify raw instructions are not dumped into system prompt (progressive disclosure)
@@ -245,9 +245,11 @@ description: |
         })
 
         const systemPrompt = harness.getAgent().systemPrompt
-        expect(systemPrompt).toContain('- verbose-skill (')
-        expect(systemPrompt).toContain(': Summary of verbose skill.')
-        expect(systemPrompt).not.toContain('Here are paragraphs of additional explanations')
+        // the whole description on one line: its end says when to use the skill
+        expect(systemPrompt).toMatch(
+            /- verbose-skill: Summary of verbose skill\. .*More lines here\.\n/
+        )
+        expect(systemPrompt).not.toContain('# Body')
     })
 
     test('uses the default identity and rules when baseSystemPrompt is omitted', () => {

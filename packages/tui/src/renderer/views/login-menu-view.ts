@@ -18,7 +18,7 @@ export const LOGIN_OPTIONS: LoginMenuItem[] = [
     {
         label: 'Use your own Subscription',
         value: 'subscription',
-        desc: 'Connect an AI subscription (Claude, Copilot, Antigravity, ChatGPT)',
+        desc: 'Connect an AI subscription (Copilot, Antigravity, ChatGPT)',
     },
     {
         label: 'Use your own API Key (BYOK)',

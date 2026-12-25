@@ -217,6 +217,8 @@ export function parseSkillContent(content: string, filePath?: string): ParsedSki
             : Array.isArray(raw.allowed_tools)
               ? raw.allowed_tools
               : undefined,
+        ...(raw['disable-model-invocation'] === true ? { userOnly: true } : {}),
+        ...(raw.context === 'fork' ? { context: 'fork' as const } : {}),
     }
 
     return {

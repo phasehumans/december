@@ -8,7 +8,16 @@ import type { MarketplacePluginSource } from './types'
 
 export type ResolvedSource =
     | { kind: 'local'; path: string; label: string }
-    | { kind: 'git'; url: string; ref?: string; label: string }
+    | {
+          kind: 'git'
+          url: string
+          ref?: string
+          /** the commit to use, when the marketplace pins one */
+          sha?: string
+          /** the folder of the repository that holds the plugin */
+          subdir?: string
+          label: string
+      }
 
 const GITHUB_SHORTHAND = /^(?:github:)?([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:#([\w./-]+))?$/
 
@@ -41,10 +50,33 @@ export function resolveSource(
                 kind: 'git',
                 url: `https://github.com/${source.repo}.git`,
                 ref: source.ref,
+                sha: source.sha,
                 label: source.repo,
             }
         }
-        return { kind: 'git', url: source.url, ref: source.ref, label: source.url }
+        if (source.source === 'git-subdir') {
+            const shorthand = isGitUrl(source.url) ? null : source.url.match(GITHUB_SHORTHAND)
+            return {
+                kind: 'git',
+                url: shorthand
+                    ? `https://github.com/${shorthand[1]}/${shorthand[2]}.git`
+                    : source.url,
+                ref: source.ref,
+                sha: source.sha,
+                subdir: source.path,
+                label: `${source.url}/${source.path}`,
+            }
+        }
+        if (typeof source.url !== 'string') {
+            throw new Error(`December cannot install from a "${String(source.source)}" source.`)
+        }
+        return {
+            kind: 'git',
+            url: source.url,
+            ref: source.ref,
+            sha: source.sha,
+            label: source.url,
+        }
     }
 
     const value = source.trim()
@@ -109,12 +141,35 @@ export async function cloneRepo(data: { url: string; ref?: string; dest: string 
     await runGit(args)
 }
 
+/** A folder inside a base folder. "..", an absolute path or a link out of it is refused. */
+export function resolveInside(base: string, relative: string): string {
+    const target = path.resolve(base, relative)
+    const outside = `"${relative}" is not a folder of that plugin.`
+    if (path.isAbsolute(relative)) throw new Error(outside)
+    if (!fsSync.existsSync(target)) throw new Error(`There is no folder "${relative}".`)
+    const inside = path.relative(fsSync.realpathSync(base), fsSync.realpathSync(target))
+    if (inside.startsWith('..') || path.isAbsolute(inside)) throw new Error(outside)
+    return target
+}
+
 /** Clones into a fresh temp folder. The caller removes it when done. */
-export async function cloneToTemp(data: { url: string; ref?: string }): Promise<string> {
+export async function cloneToTemp(data: {
+    url: string
+    ref?: string
+    sha?: string
+}): Promise<string> {
     const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'december-plugin-'))
     const dest = path.join(tmpRoot, 'repo')
     try {
-        await cloneRepo({ ...data, dest })
+        await cloneRepo({ url: data.url, ref: data.ref, dest })
+        if (data.sha && !/^[0-9a-f]{40}$/i.test(data.sha)) {
+            throw new Error('The commit of that plugin is not a full commit id.')
+        }
+        if (data.sha && (await runGit(['rev-parse', 'HEAD'], dest)).trim() !== data.sha) {
+            // the marketplace pins a reviewed commit: never install a newer one in its place
+            await runGit(['fetch', '--depth', '1', 'origin', data.sha], dest)
+            await runGit(['checkout', '--detach', data.sha], dest)
+        }
     } catch (err) {
         await fs.rm(tmpRoot, { recursive: true, force: true })
         throw err

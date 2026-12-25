@@ -1,8 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import React from 'react'
 
+import { outlineButtonClass } from './settingsStyles'
 import { SettingsRow, SettingsSection } from './SettingsUi'
 
+import { useAppStore } from '@/app/store'
 import { ChoiceGroup, Switch } from '@/features/connections/components/ConnectionsUi'
 import {
     profileAPI,
@@ -10,6 +12,8 @@ import {
     type UpdateNotificationInput,
 } from '@/features/profile/api/profile'
 import { useBrowserPush } from '@/features/profile/hooks/useBrowserPush'
+import { isInstalledApp, isIos } from '@/shared/lib/installApp'
+import { useIsPhone } from '@/shared/lib/useIsPhone'
 
 const LEVELS: { value: NotifyLevel; label: string }[] = [
     { value: 'ALL', label: 'Everything' },
@@ -31,6 +35,10 @@ export const AccountNotificationsSection: React.FC<AccountNotificationsSectionPr
 }) => {
     const { data: profile } = useQuery({ queryKey: ['profile'], queryFn: profileAPI.getProfile })
     const push = useBrowserPush()
+    const isPhone = useIsPhone()
+    const openMobileSheet = useAppStore((s) => s.openMobileSheet)
+    // W3-A: Safari on iPhone and iPad has push in the installed app only
+    const needsInstall = push.state === 'unsupported' && isIos() && !isInstalledApp()
 
     const level = profile?.notifyLevel ?? 'IMPORTANT'
 
@@ -72,6 +80,20 @@ export const AccountNotificationsSection: React.FC<AccountNotificationsSectionPr
                         }
                         onChange={(value) => void (value ? push.turnOn() : push.turnOff())}
                     />
+                </SettingsRow>
+            )}
+            {needsInstall && (
+                <SettingsRow label="Browser push" hint="Needs the installed app">
+                    {/* the steps are a level of the phone menu sheet; an iPad has no sheet */}
+                    {isPhone && (
+                        <button
+                            type="button"
+                            onClick={() => openMobileSheet('install')}
+                            className={outlineButtonClass}
+                        >
+                            Install
+                        </button>
+                    )}
                 </SettingsRow>
             )}
             <SettingsRow label="Product updates">

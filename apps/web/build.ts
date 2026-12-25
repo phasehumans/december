@@ -242,6 +242,18 @@ if (existsSync(pushWorkerPath)) {
     await Bun.write(path.join(outdir, 'push-sw.js'), Bun.file(pushWorkerPath))
 }
 
+// the web app manifest (install on a phone or desktop), at the site root like the worker
+const manifestPath = path.resolve('assets', 'manifest.webmanifest')
+if (existsSync(manifestPath)) {
+    await Bun.write(path.join(outdir, 'manifest.webmanifest'), Bun.file(manifestPath))
+    const htmlPath = path.join(outdir, 'index.html')
+    const html = await Bun.file(htmlPath).text()
+    await Bun.write(
+        htmlPath,
+        html.replace('</head>', '<link rel="manifest" href="/manifest.webmanifest"></head>')
+    )
+}
+
 const robotsPath = path.resolve('assets', 'robots.txt')
 if (existsSync(robotsPath)) {
     await Bun.write(path.join(outdir, 'robots.txt'), Bun.file(robotsPath))

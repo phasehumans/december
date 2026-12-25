@@ -5,6 +5,7 @@ import * as path from 'node:path'
 
 import {
     PROVIDER_BILLING_LINKS,
+    coreSkills,
     SkillDiscoveryEngine,
     findModelRecord,
     isPickableModel,
@@ -2109,7 +2110,15 @@ export class DifferentialApp {
         this.render()
 
         if (!skill.entryFilePath) {
+            // a skill that comes with December has its text in the bundle, not in a file
+            const core = coreSkills().find((item) => item.name === skill.name)
             this.state.skillsDetailLoading = false
+            if (core?.content) {
+                this.state.skillsDetailContent = core.content
+                this.state.skillsDetailLines = core.content.split(/\r?\n/)
+                this.render()
+                return
+            }
             this.state.skillsDetailError = 'No entry file path found for skill.'
             this.render()
             return
@@ -5573,7 +5582,7 @@ export class DifferentialApp {
                 })
                 const notice =
                     this.authRequiredNotice ||
-                    'You are not logged in and have no custom API keys (BYOK) configured.\n\nPlease run `/login` to:\n- Link an AI Subscription (Copilot, Claude, ChatGPT, Gemini), or\n- Sign in with your December account (Cloud Wallet), or\n- Configure Bring Your Own Key (BYOK) for providers like OpenAI, Anthropic, Gemini, OpenRouter, etc.'
+                    'You are not logged in and have no custom API keys (BYOK) configured.\n\nPlease run `/login` to:\n- Link an AI Subscription (Copilot, ChatGPT, Gemini), or\n- Sign in with your December account (Cloud Wallet), or\n- Configure Bring Your Own Key (BYOK) for providers like OpenAI, Anthropic, Gemini, OpenRouter, etc.'
                 this.state.messages.push({
                     role: 'assistant',
                     content: notice,
@@ -5902,8 +5911,8 @@ export class DifferentialApp {
         if (matchedSkill) {
             const taskDetail = args
                 ? `for: "${args}"`
-                : 'based on the conversation context or prompt the user to clarify requirements if needed'
-            const directive = `Execute skill '${matchedSkill.name}' ${taskDetail}. Use the 'run_skill' tool to delegate this procedure to an isolated subagent.`
+                : 'for what this conversation is about. Ask the user only when the conversation does not say what to work on'
+            const directive = `Execute skill '${matchedSkill.name}' ${taskDetail}. Call the 'run_skill' tool with skillName '${matchedSkill.name}'${args ? ' and these args' : ''} first, then follow the steps it returns in this conversation.`
             this.state.promptHistory.push(`/${raw}`)
             this.state.historyIndex = -1
             this.state.messages.push({

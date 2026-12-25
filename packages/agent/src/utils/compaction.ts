@@ -15,7 +15,7 @@ export const DEFAULT_MAX_TURNS_THRESHOLD = 15
 export const PRUNE_PROTECT_TOKENS = 40_000
 export const PRUNE_MINIMUM_SAVINGS = 15_000
 export const PRUNE_PROTECT_STEPS = 3
-export const PRUNE_PROTECTED_TOOLS = new Set(['skill'])
+export const PRUNE_PROTECTED_TOOLS = new Set(['run_skill'])
 
 /** The context window to compact against: the given limit, else the model's window, else 500k. */
 export function resolveContextLimit(

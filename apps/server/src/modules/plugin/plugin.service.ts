@@ -13,6 +13,7 @@ import {
     findCatalogEntry,
     parsePluginFiles,
     selectPluginFiles,
+    selectRemoteSkills,
     toMarketplaceListing,
     toPluginPreview,
     toPublicPlugin,
@@ -31,6 +32,7 @@ import type {
     SetPluginEnabled,
     UserRef,
 } from './plugin.types'
+import type { BuiltInMarketplaceEntry } from '@december/shared'
 
 const notFound = (name: string) => new AppError(`No plugin named ${name} is installed.`, 404)
 
@@ -45,6 +47,20 @@ const readGithubPlugin = async (data: GithubPluginSource) => {
         label: `${owner}/${repo}`,
     })
     return { plugin, commitSha: archive.commitSha }
+}
+
+/**
+ * A plugin of the built-in marketplace. The skills of a linked one come from the repository of
+ * their author, at the commit the marketplace names, so nobody can change them after us
+ */
+const readCatalogPlugin = async (data: { entry: BuiltInMarketplaceEntry }) => {
+    const { entry } = data
+    if (!entry.remote) return catalogPlugin(entry)
+    const [owner = '', repo = ''] = entry.remote.repo.split('/')
+    const archive = pluginGithub.readArchive(
+        await pluginGithub.downloadArchive({ kind: 'github', owner, repo, ref: entry.remote.sha })
+    )
+    return catalogPlugin(entry, selectRemoteSkills(archive.entries, entry.remote.skills))
 }
 
 const toSaveData = (data: SaveDataInput): PluginSaveData => {
@@ -73,7 +89,7 @@ const resolveSource = async (data: { source: string }): Promise<PluginSaveData> 
     const entry = findCatalogEntry(source)
     if (entry) {
         return toSaveData({
-            plugin: catalogPlugin(entry),
+            plugin: await readCatalogPlugin({ entry }),
             sourceKind: 'marketplace',
             source: BUILT_IN_MARKETPLACE_NAME,
             ref: null,
@@ -232,16 +248,16 @@ const updatePlugin = async (data: PluginByName) => {
     if (existing.sourceKind === 'marketplace') {
         const entry = findCatalogEntry(existing.name)
         if (!entry) throw new AppError(`${name} is no longer in ${existing.source}.`, 404)
+        if (existing.version === entry.version)
+            return { plugin: toPublicPlugin(existing), changed: false }
         save = toSaveData({
-            plugin: catalogPlugin(entry),
+            plugin: await readCatalogPlugin({ entry }),
             sourceKind: 'marketplace',
             source: existing.source,
             ref: null,
             path: null,
             commitSha: null,
         })
-        if (existing.version === entry.version)
-            return { plugin: toPublicPlugin(existing), changed: false }
     } else {
         const [owner = '', repo = ''] = existing.source.split('/')
         const source: GithubPluginSource = {

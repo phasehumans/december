@@ -3,9 +3,12 @@ import React from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 
+import { useAppBadge } from '../hooks/useAppBadge'
 import { useInbox } from '../hooks/useInbox'
 import { useMarkSessionRead } from '../hooks/useMarkSessionRead'
+import { useNotificationClicks } from '../hooks/useNotificationClicks'
 import { useNotificationLive } from '../hooks/useNotificationLive'
+import { openAppLink } from '../lib/openSession'
 
 import { useAppStore } from '@/app/store'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
@@ -17,6 +20,8 @@ const SHOW_MS = 6000
 export const NotificationToast: React.FC<{ isAuthenticated: boolean }> = ({ isAuthenticated }) => {
     const { toast, dismiss } = useNotificationLive(isAuthenticated)
     useMarkSessionRead(isAuthenticated)
+    useNotificationClicks()
+    useAppBadge(isAuthenticated)
     const { markAsRead } = useInbox(false)
     const isPhone = useIsPhone()
     // X1-A: above the announcement or Super Crew card when one is open, 8px apart
@@ -36,7 +41,7 @@ export const NotificationToast: React.FC<{ isAuthenticated: boolean }> = ({ isAu
         const link = toast.link
         dismiss()
         if (!link) return
-        if (link.startsWith('/')) navigate(link)
+        if (link.startsWith('/')) openAppLink(link, navigate)
         else window.open(link, '_blank', 'noopener,noreferrer')
     }
 

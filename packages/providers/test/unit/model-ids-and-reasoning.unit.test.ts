@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 
-import { supportsModelThinking } from '../../src/models'
+import { isNonThinkingModel, supportsModelThinking } from '../../src/models'
 import { geminiProvider, resolveGeminiModel } from '../../src/providers/gemini'
 import {
     OPENAI_FALLBACK_MODEL,
@@ -177,6 +177,29 @@ describe('Gemini request: the model id and the thinking config', () => {
         })
     })
 
+    it('sends a thinking level, not a budget, to Gemini 4 models', async () => {
+        const table: Array<[string, string, Record<string, unknown>]> = [
+            // Gemini 4 always thinks: off is the lowest level, without the thoughts
+            ['gemini-4-neon', 'off', { thinkingLevel: 'LOW' }],
+            ['gemini-4-neon', 'low', { thinkingLevel: 'LOW', includeThoughts: true }],
+            ['gemini-4-neon', 'medium', { thinkingLevel: 'MEDIUM', includeThoughts: true }],
+            ['gemini-4-carbon', 'high', { thinkingLevel: 'HIGH', includeThoughts: true }],
+            [
+                'google/gemini-4-hydrogen',
+                'xhigh',
+                { thinkingLevel: 'XHIGH', includeThoughts: true },
+            ],
+            ['gemini-helium', 'max', { thinkingLevel: 'XHIGH', includeThoughts: true }],
+            // carbon and argon stop at high and refuse xhigh
+            ['gemini-4-carbon', 'max', { thinkingLevel: 'HIGH', includeThoughts: true }],
+            ['gemini-4-argon', 'xhigh', { thinkingLevel: 'HIGH', includeThoughts: true }],
+        ]
+        for (const [model, thinkingLevel, config] of table) {
+            const request = await geminiRequestFor({ model, thinkingLevel })
+            expect(request.config.thinkingConfig).toEqual(config)
+        }
+    })
+
     it('sends no thinking config to a model with no thinking', async () => {
         const request = await geminiRequestFor({ model: 'gemini-1.5-pro', thinkingLevel: 'high' })
         expect(request.config.thinkingConfig).toBeUndefined()
@@ -213,6 +236,10 @@ describe('supportsModelThinking for the ids of the change', () => {
         ['gemini-flash', false],
         ['gemini-pro', false],
         ['gemini-flash-latest-preview', false],
+        ['gemini-4-neon', true],
+        ['google/gemini-4-carbon', true],
+        ['gemini-helium', true],
+        ['gemini-1.5-pro', false],
     ]
 
     for (const [model, thinks] of table) {
@@ -220,6 +247,18 @@ describe('supportsModelThinking for the ids of the change', () => {
             expect(supportsModelThinking(model)).toBe(thinks)
         })
     }
+})
+
+describe('isNonThinkingModel', () => {
+    it('is true only for models that are known to answer at once', () => {
+        for (const model of ['gpt-4o', 'claude-3-5-sonnet-latest', 'gemini-1.5-pro', 'llama-3.3']) {
+            expect(isNonThinkingModel(model)).toBe(true)
+        }
+        for (const model of ['gemini-4-neon', 'claude-opus-5-6', 'gpt-6', 'grok-5', 'new-model']) {
+            expect(isNonThinkingModel(model)).toBe(false)
+        }
+        expect(isNonThinkingModel(undefined)).toBe(false)
+    })
 })
 
 describe('OpenAI request: the reasoning effort of each level', () => {

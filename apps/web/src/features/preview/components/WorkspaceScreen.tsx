@@ -34,6 +34,7 @@ import { PanelErrorBoundary } from '@/features/errors/components/PanelErrorBound
 import { useModelSelection } from '@/features/home/model-selection'
 import { MobileIconButton, MobileTopBar } from '@/features/navigation/components/MobileTopBar'
 import { isOwnKeysTarget } from '@/features/navigation/hooks/useAppShortcuts'
+import { PushNudge, useIsNudgeRun } from '@/features/notification/components/PushNudge'
 import { useAgentOnScreen } from '@/features/preview/hooks/useComputerActivity'
 import { useCreatePullRequest } from '@/features/preview/hooks/useCreatePullRequest'
 import { useMobileWorkspaceTabs } from '@/features/preview/hooks/useMobileWorkspaceTabs'
@@ -67,6 +68,7 @@ import { requestWorkspaceChanges } from '@/features/preview/lib/workspaceTabRequ
 import { ReportSessionDialog } from '@/features/profile/components/ProfileFeedbackModal'
 import { sessionAPI } from '@/features/sessions/api/session'
 import { useSessionTitleEvents } from '@/features/sessions/hooks/useSessionTitleEvents'
+import { NoticeStrip } from '@/shared/components/ui/NoticeStrip'
 import { cssRect, toCssPx, viewportSize } from '@/shared/lib/pageZoom'
 import { useBackToClose } from '@/shared/lib/useBackToClose'
 import { readIsPhone, useIsPhone } from '@/shared/lib/useIsPhone'
@@ -234,6 +236,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
         handleOpenInNewTab,
         handleRefreshPreview,
     } = useWorkspaceScreenController({
+        sessionId: projectId,
         isGenerating,
         generatedFiles,
         activeGeneratedFilePath,
@@ -243,6 +246,8 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
         onRuntimeError,
         previewSession,
     })
+
+    const isNudgeRun = useIsNudgeRun(projectId, Boolean(isAuthenticated) && isGenerating)
 
     // WK3-B: this browser remembers the width of the chat and whether the workspace is hidden
     const [chatWidth, setChatWidth] = React.useState<number | undefined>(
@@ -632,23 +637,15 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
     // O1: out of credits is the same line (no sheet over the session); sending waits for credits
     const lowCreditsNotice =
         showLowCreditsWarning || isOutOfCredits ? (
-            <div
-                data-testid="low-credits-line"
-                // R3: a menu of the box opens over this line, so the line steps aside for it
-                className="[*:has([data-prompt-box]_[data-prompt-menu])>&]:invisible -mb-[18px] flex items-center justify-between gap-3 rounded-t-[17px] border border-[#262626] bg-[#171717] px-5 pt-[5px] pb-[23px] text-[12px] leading-4 font-medium text-[#7B7A79] font-sans"
-            >
-                <span className="truncate">
-                    {isOutOfCredits ? 'Out of credits' : 'Less than $0.10 left'}
-                </span>
-                <button
-                    type="button"
-                    onClick={() => navigate(`/settings/${getSlugForProfileTab('Billing')}`)}
-                    className="shrink-0 text-[#D6D5D4] hover:text-white transition-colors cursor-pointer outline-none"
-                >
-                    Add credits
-                </button>
-            </div>
+            <NoticeStrip
+                testId="low-credits-line"
+                label={isOutOfCredits ? 'Out of credits' : 'Less than $0.10 left'}
+                action="Add credits"
+                onAction={() => navigate(`/settings/${getSlugForProfileTab('Billing')}`)}
+            />
         ) : null
+    // W8-A: the first run offers push in the same line; low credits go first
+    const promptNotice = lowCreditsNotice ?? (isNudgeRun ? <PushNudge /> : null)
 
     // the rest of the desktop ⋯ menu, for the phone sheet
     const mobileMenu = useSessionMenu(projectId)
@@ -753,7 +750,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                                 }
                             >
                                 <ChatSidebar
-                                    notice={lowCreditsNotice}
+                                    notice={promptNotice}
                                     keepPlan={Boolean(currentSession?.freePlan)}
                                     mode="mobile"
                                     messages={messages}
@@ -950,7 +947,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                     {/* chat column (title, tag, ⋯ on top) | workspace column (tabs on top) */}
                     <div className="flex-1 flex w-full min-h-0 overflow-hidden relative">
                         <ChatSidebar
-                            notice={lowCreditsNotice}
+                            notice={promptNotice}
                             keepPlan={Boolean(currentSession?.freePlan)}
                             header={
                                 <WorkspaceHeader

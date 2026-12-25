@@ -141,7 +141,7 @@ export async function handleAuthCommand(options?: { action?: string }): Promise<
 
         if (result.imported.length === 0) {
             console.log(
-                `  ${YELLOW}ℹ No local subscription credentials found in standard CLI directories (~/.claude, ~/.codex, ~/.config/github-copilot, Google ADC).${RESET}`
+                `  ${YELLOW}ℹ No local subscription credentials found in standard CLI directories (~/.codex, ~/.config/github-copilot, Google ADC).${RESET}`
             )
             console.log(
                 `    ${GRAY}Run ${WHITE}december login <provider>${GRAY} to authenticate directly via OAuth.${RESET}\n`
@@ -244,7 +244,6 @@ export async function handleLinkCommand(options?: { provider?: string }): Promis
         console.log(`\nUsage: ${GREEN}december link <provider>${RESET}`)
         console.log(`\nSupported Providers:`)
         console.log(`  • ${WHITE}amazon-q${RESET}  - Amazon (Q Developer)`)
-        console.log(`  • ${WHITE}claude${RESET}    - Anthropic (Claude)`)
         console.log(`  • ${WHITE}copilot${RESET}   - GitHub (Copilot)`)
         console.log(`  • ${WHITE}gemini${RESET}    - Google (Antigravity)`)
         console.log(`  • ${WHITE}chatgpt${RESET}   - OpenAI (ChatGPT)\n`)
@@ -396,7 +395,13 @@ export async function handleLoginCommand(options?: {
 
     const targetProvider = (options?.provider || 'december').toLowerCase().trim()
 
-    const { getSubscriptionAdapter } = await import('../auth/subscriptions')
+    const { getSubscriptionAdapter, isClaudePlanProvider, CLAUDE_PLAN_MESSAGE } =
+        await import('../auth/subscriptions')
+    if (isClaudePlanProvider(targetProvider)) {
+        console.log(`\n${CLAUDE_PLAN_MESSAGE}\n`)
+        process.exitCode = 1
+        return
+    }
     const adapter = getSubscriptionAdapter(targetProvider)
 
     if (adapter) {

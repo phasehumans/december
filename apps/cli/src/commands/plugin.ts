@@ -132,6 +132,10 @@ export async function handlePluginCommand(options: HandlePluginCommandOptions = 
                     console.log(listing.description)
                     console.log(`\n  From:     ${listing.marketplace}`)
                     if (listing.version) console.log(`  Version:  ${listing.version}`)
+                    if (listing.skillNames?.length)
+                        console.log(`  Skills:   ${listing.skillNames.join(', ')}`)
+                    if (listing.mcpServerNames?.length)
+                        console.log(`  MCP:      ${listing.mcpServerNames.join(', ')}`)
                     if (listing.env?.length) console.log(`  Needs:    ${listing.env.join(', ')}`)
                     console.log(
                         `\n${DIM}Install it with "december plugin install ${listing.name}".${RESET}\n`
