@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 
 import { localOperations } from '../../src/local-operations'
 import { addStopChecks } from '../../src/stop-checks'
+import { setupAgentInterceptors } from '../../src/store/interceptors'
 import { convertAgentMessagesToDifferentialMessages } from '../../src/utils/message-converter'
 
 import type { LLMProvider, Message, ProviderStreamChunk } from '@december/providers'
@@ -60,6 +61,8 @@ describe('a real terminal session, replayed (#693)', () => {
             readOnly?: boolean
             isWaiting?: () => boolean
             ask?: () => Promise<any>
+            /** the app that shows the permission question, with the real checks in front */
+            app?: { requestToolPermission: (call: any) => Promise<string> }
         } = {}
     ) => {
         const requests: Message[][] = []
@@ -74,17 +77,19 @@ describe('a real terminal session, replayed (#693)', () => {
         const harness = new AgentHarness({
             llm,
             tools: CORE_TOOLS,
-            operations: options.ask
-                ? {
-                      ...localOperations,
-                      ui: { ...localOperations.ui, requestPermission: options.ask },
-                  }
-                : localOperations,
+            operations: {
+                ...localOperations,
+                ui: {
+                    ...localOperations.ui,
+                    ...(options.ask ? { requestPermission: options.ask } : {}),
+                },
+            },
             workspaceDir: dir,
             sessionId: 'replay',
             modelOptions: { model: 'claude-sonnet-5-5' },
         })
         const agent = harness.getAgent()
+        if (options.app) setupAgentInterceptors(agent, options.app)
         agent.parallelReads = true
         agent.fileGuard = new FileGuard(() => localOperations.env.cwd())
         addStopChecks(agent, options.isWaiting ?? (() => false))
@@ -131,6 +136,40 @@ describe('a real terminal session, replayed (#693)', () => {
         expect(fs.existsSync(path.join(dir, 'plan.md'))).toBe(false)
         // each call that did not run still has its result for the terminal
         expect(events.filter((e) => e.type === 'ToolCallResult')).toHaveLength(3)
+    })
+
+    it('the safety checks see the calls of the model (#707)', async () => {
+        fs.mkdirSync(path.join(dir, 'build'))
+        fs.writeFileSync(path.join(dir, '.env'), 'KEY=secret-value\n')
+        const asked: string[] = []
+        const { result } = await run(
+            [
+                [call('c1', 'read_file', { path: '~/.ssh/id_rsa' })],
+                [call('c2', 'bash', { command: 'cat ~/.ssh/id_rsa' })],
+                [call('c3', 'read_file', { path: '/home/other/notes.md' })],
+                [call('c4', 'bash', { command: 'rm -rf ./build' })],
+                [call('c5', 'read_file', { path: '.env' })],
+                [call('c6', 'bash', { command: 'git reset --hard' })],
+                [call('c7', 'bash', { command: '/usr/bin/env echo ran 2>/dev/null' })],
+            ],
+            {
+                app: {
+                    requestToolPermission: async ({ commandOrTarget }) => {
+                        asked.push(commandOrTarget)
+                        return commandOrTarget === 'git reset --hard' ? 'approve' : 'deny'
+                    },
+                },
+            }
+        )
+        expect(asked).toEqual(['rm -rf ./build', 'read_file: .env', 'git reset --hard'])
+        for (const id of ['c1', 'c2', 'c3']) {
+            expect(result(id).content).toContain('Tool execution blocked: Access denied')
+        }
+        expect(result('c4').content).toContain('User denied permission')
+        expect(fs.existsSync(path.join(dir, 'build'))).toBe(true)
+        expect(result('c5').content).not.toContain('secret-value')
+        expect(result('c6').content).toContain('HEAD is now at')
+        expect(result('c7').content).toBe('ran')
     })
 
     it('one read call gives several files', async () => {

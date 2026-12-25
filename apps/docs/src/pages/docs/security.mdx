@@ -10,12 +10,18 @@ currentSlug: 'security'
 ### 1. Safety in the CLI
 
 - Trust prompt: The first time you run `december` in a folder, December asks if you trust it. If you say no, December stops.
-- Project folder only: File tools work only inside your project folder. To let December open files outside it, turn on **Files outside workspace** in `/settings`.
-- PathGuard: December blocks system folders such as `/etc` and `/usr`, and private key files such as `~/.ssh` and `.pem` files. December asks you before it reads a secrets file such as `.env`.
-- Approval for destructive commands: December asks you before it runs a command such as `rm -rf`, `git reset --hard`, or `git push --force`.
+- Project folder only: File tools work only inside your project folder. In a git repository, this is the whole repository. To let December open files outside it, turn on **Files outside workspace** in `/settings`.
+- PathGuard: December blocks private key files such as `~/.ssh` and `.pem` files. File tools cannot open system folders such as `/etc` and `/usr`. Commands can read and run what is in a system folder, but cannot write to it. December asks you before it opens a secrets file such as `.env`.
+- Approval for destructive commands: December asks you before it runs a command such as `rm -rf`, `git reset --hard`, or `git push --force`. It asks in always-proceed mode too.
 - Stop and undo: Press `Ctrl + C` to stop December. Type `/rewind` to revert to an earlier turn.
 
-If you run December with `-y` or `--print`, December approves tool calls without asking. Use these flags only in folders you trust.
+These checks read the command that December runs. They are not a sandbox: a script can still do what its code says.
+
+In a one-prompt run, nobody can answer a question:
+
+- With `--print`, December runs normal tool calls without asking. It refuses destructive commands and secrets files, and tells you which step it did not do.
+- With `-y`, December also runs destructive commands and opens secrets files. Use this flag only in folders you trust.
+- Private key files stay blocked with both flags.
 
 ### 2. The agent computer in December Cloud
 
