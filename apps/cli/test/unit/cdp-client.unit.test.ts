@@ -14,6 +14,9 @@ describe('CdpBrowserSession (Unit)', () => {
     let serverPort: number
     let mockChromeScript: string
     let tempDir: string
+    /** the field of the fake page: tests change it, and the fake browser types into it */
+    const page = { polls: 0, appearsAfter: 0, type: 'text', value: '', keeps: true }
+    const sent: string[] = []
 
     beforeAll(async () => {
         tempDir = path.join(
@@ -34,6 +37,7 @@ describe('CdpBrowserSession (Unit)', () => {
                     try {
                         const msg = JSON.parse(rawMsg.toString())
                         const { id, method, params } = msg
+                        sent.push(method)
 
                         if (method === 'Target.createTarget') {
                             ws.send(JSON.stringify({ id, result: { targetId: 'mock-target-1' } }))
@@ -100,44 +104,44 @@ describe('CdpBrowserSession (Unit)', () => {
                                         },
                                     })
                                 )
-                            } else if (expr.includes('.click()')) {
-                                ws.send(
-                                    JSON.stringify({
-                                        id,
-                                        result: {
-                                            result: {
-                                                value: {
-                                                    success: true,
-                                                    tagName: 'BUTTON',
-                                                    text: 'Submit Button',
-                                                },
-                                            },
-                                        },
-                                    })
-                                )
-                            } else if (expr.includes('.dispatchEvent(')) {
-                                ws.send(
-                                    JSON.stringify({
-                                        id,
-                                        result: {
-                                            result: {
-                                                value: {
-                                                    success: true,
-                                                    tagName: 'INPUT',
-                                                    value: 'typed text',
-                                                },
-                                            },
-                                        },
-                                    })
-                                )
                             } else {
+                                // the search for an element: a handle, or null
+                                const found = page.polls++ >= page.appearsAfter
                                 ws.send(
                                     JSON.stringify({
                                         id,
-                                        result: { result: { value: { success: true } } },
+                                        result: {
+                                            result: found
+                                                ? { type: 'object', objectId: 'el-1' }
+                                                : { type: 'object', subtype: 'null', value: null },
+                                        },
                                     })
                                 )
                             }
+                        } else if (method === 'Runtime.callFunctionOn') {
+                            const source = params.functionDeclaration as string
+                            let value: unknown = null
+                            if (source.includes('isTyped')) {
+                                const secret = page.type === 'password'
+                                value = {
+                                    tagName: 'INPUT',
+                                    type: page.type,
+                                    kind: page.type === 'checkbox' ? 'none' : 'text',
+                                    connected: true,
+                                    disabled: false,
+                                    readOnly: false,
+                                    secret,
+                                    empty: page.value === '',
+                                    isTyped: params.arguments[0]?.value === page.value,
+                                    value: secret ? undefined : page.value,
+                                }
+                            } else if (source.includes('.click()')) {
+                                value = { tagName: 'BUTTON', text: 'Submit Button' }
+                            }
+                            ws.send(JSON.stringify({ id, result: { result: { value } } }))
+                        } else if (method === 'Input.insertText') {
+                            if (page.keeps) page.value = params.text
+                            ws.send(JSON.stringify({ id, result: {} }))
                         } else if (method === 'Page.captureScreenshot') {
                             const mockPngBase64 = Buffer.from('fake-png-screenshot-bytes').toString(
                                 'base64'
@@ -199,7 +203,11 @@ describe('CdpBrowserSession (Unit)', () => {
             // Verify type action
             const typeRes = await session.type('input#name', 'Test User')
             expect(typeRes.success).toBe(true)
-            expect(typeRes.output).toContain('Typed "Test User"')
+            expect(typeRes.output).toBe(
+                'Typed into <INPUT> (input#name). The field now has: "Test User"'
+            )
+            // the browser puts the text in: a value set by a script is not seen by React
+            expect(sent).toContain('Input.insertText')
 
             // Verify screenshot action
             const shotRes = await session.screenshot(false)
@@ -224,4 +232,44 @@ describe('CdpBrowserSession (Unit)', () => {
             await session.close()
         }
     )
+
+    test.skipIf(isWindows)('click and type wait for the element (#706)', async () => {
+        const session = new CdpBrowserSession({
+            chromePath: mockChromeScript,
+            elementTimeoutMs: 700,
+        })
+        await session.launch()
+        Object.assign(page, { polls: 0, appearsAfter: 3, type: 'text', value: '', keeps: true })
+        expect((await session.click('#late')).success).toBe(true)
+        expect(page.polls).toBe(4)
+        page.polls = 0
+        expect((await session.type('#late', 'hi')).success).toBe(true)
+
+        page.appearsAfter = Infinity
+        for (const missing of [await session.click('#no'), await session.type('#no', 'x')]) {
+            expect(missing.success).toBe(false)
+            expect(missing.error).toStartWith('Could not find element matching: #no (waited')
+        }
+        await session.close()
+    })
+
+    test.skipIf(isWindows)('says what the field has, but never a password (#706)', async () => {
+        const session = new CdpBrowserSession({ chromePath: mockChromeScript })
+        await session.launch()
+        Object.assign(page, { appearsAfter: 0, type: 'text', value: 'old', keeps: false })
+        const refused = await session.type('#name', 'new')
+        expect(refused.success).toBe(false)
+        expect(refused.error).toBe('<INPUT> (#name) did not keep the text. It still has: "old"')
+
+        Object.assign(page, { type: 'password', value: '', keeps: true })
+        const secret = await session.type('#pw', 'hunter2-secret')
+        expect(secret.success).toBe(true)
+        expect(JSON.stringify(secret)).not.toContain('hunter2')
+
+        Object.assign(page, { type: 'checkbox' })
+        const checkbox = await session.type('#check', 'x')
+        expect(checkbox.success).toBe(false)
+        expect(checkbox.error).toContain('Use click')
+        await session.close()
+    })
 })
