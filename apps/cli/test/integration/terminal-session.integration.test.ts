@@ -8,7 +8,7 @@ import { CORE_TOOLS } from '@december/tools'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 
 import { localOperations } from '../../src/local-operations'
-import { addStopChecks } from '../../src/stop-checks'
+import { addStopChecks, SILENT_END_MESSAGE } from '../../src/stop-checks'
 import { setupAgentInterceptors } from '../../src/store/interceptors'
 import { convertAgentMessagesToDifferentialMessages } from '../../src/utils/message-converter'
 
@@ -240,6 +240,38 @@ describe('a real terminal session, replayed (#693)', () => {
             const { requests } = await run([[plan('in_progress')], say('done'), [plan('done')]])
             expect(requests[2]!.at(-1)!.content).toContain('change the port')
             expect(requests).toHaveLength(4)
+        })
+
+        // #706: the model works, then ends with no text at all
+        it('a turn that ends with no words gets one more answer', async () => {
+            const read = [call('r1', 'read_file', { path: 'app.ts' })]
+            const { requests, agent, events } = await run([read, [], say('the port is 1')])
+            expect(requests).toHaveLength(3)
+            expect(requests[2]!.at(-1)!.content).toBe(SILENT_END_MESSAGE)
+            expect(agent.messages.at(-1)!.content).toBe('the port is 1')
+            expect(events.some((e) => e.type === 'AgentError')).toBe(false)
+            // the ask is not shown as a message of the user
+            const users = convertAgentMessagesToDifferentialMessages(agent.messages).filter(
+                (m) => m.role === 'user'
+            )
+            expect(users).toHaveLength(1)
+        })
+
+        it('asks for words in a read-only turn too, and only once', async () => {
+            const read = [call('r1', 'read_file', { path: 'app.ts' })]
+            const { requests } = await run([read, [], []], { readOnly: true })
+            expect(requests).toHaveLength(3)
+        })
+
+        it('still asks for a check of the code after a silent end', async () => {
+            const { requests } = await run([[edit], [], say('changed it'), say('no check here')])
+            expect(requests).toHaveLength(4)
+            expect(requests[2]!.at(-1)!.content).toBe(SILENT_END_MESSAGE)
+            expect(requests[3]!.at(-1)!.content).toContain('ran no check after your last edit')
+        })
+
+        it('the text has no labels of the cloud', () => {
+            expect(SILENT_END_MESSAGE).not.toMatch(/changed:|checked:/i)
         })
 
         it('ends at once in a read-only turn, and while a background task runs', async () => {

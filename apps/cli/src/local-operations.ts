@@ -245,6 +245,38 @@ function streamRipgrepGrep(
     })
 }
 
+/**
+ * The query of rg in the extended regex of grep. \d is a plain "d" there, and in [...] a
+ * backslash is only a backslash, so the search missed lines and gave no error.
+ */
+export function toExtendedRegex(query: string): string {
+    const inBrackets: Record<string, string> = {
+        d: '0-9',
+        w: '[:alnum:]_',
+        s: '[:space:]',
+    }
+    let out = ''
+    // where the text of the open [...] starts, or -1
+    let openAt = -1
+    for (let i = 0; i < query.length; i++) {
+        const char = query[i]!
+        const next = query[i + 1] ?? ''
+        if (char === '\\' && openAt === -1) {
+            out += next === 'd' ? '[0-9]' : next === 'D' ? '[^0-9]' : char + next
+            i++
+        } else if (char === '\\' && inBrackets[next]) {
+            out += inBrackets[next]
+            i++
+        } else {
+            if (openAt === -1 && char === '[') openAt = i + (next === '^' ? 2 : 1)
+            // a ] right after the [ is a character, not the end
+            else if (char === ']' && i > openAt) openAt = -1
+            out += char
+        }
+    }
+    return out
+}
+
 export function streamFallbackGrep(
     targetDir: string,
     query: string,
@@ -255,12 +287,13 @@ export function streamFallbackGrep(
         // git takes only paths below its own folder, and a target can be one file
         const isFile = nodeFs.statSync(targetDir).isFile()
         const cwd = isFile ? path.dirname(targetDir) : targetDir
+        const pattern = toExtendedRegex(query)
         // --no-index: also files git does not track yet, and folders that are no repository
         const child = spawn(
             'git',
             [
                 ...['grep', '--no-index', '--exclude-standard', '-nIiE'],
-                ...['-e', query, '--', isFile ? path.basename(targetDir) : '.'],
+                ...['-e', pattern, '--', isFile ? path.basename(targetDir) : '.'],
             ],
             { cwd, stdio: ['ignore', 'pipe', 'pipe'] }
         )
@@ -304,10 +337,11 @@ export function streamFallbackGrep(
                         const fallback = spawn(
                             'grep',
                             [
-                                '-rnIi',
+                                '-rnIiE',
                                 '--exclude-dir=node_modules',
                                 '--exclude-dir=.git',
-                                query,
+                                '-e',
+                                pattern,
                                 targetDir,
                             ],
                             { stdio: ['ignore', 'pipe', 'pipe'] }

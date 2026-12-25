@@ -1,5 +1,7 @@
 import { isToolErrorText, stripTitleMarkup } from '@december/shared'
 
+import { isStopCheckMessage } from './utils/verify-stop-check'
+
 import type { LLMProvider } from '@december/providers'
 import type { AgentMessage } from '@december/shared'
 
@@ -67,7 +69,12 @@ export function lastTurnOf(messages: AgentMessage[]): LastTurn | null {
     let start = -1
     for (let i = messages.length - 1; i >= 0; i--) {
         const msg = messages[i]!
-        if (msg.role === 'user' && !msg.isUI && messageText(msg).trim()) {
+        if (
+            msg.role === 'user' &&
+            !msg.isUI &&
+            !isStopCheckMessage(msg.content) &&
+            messageText(msg).trim()
+        ) {
             start = i
             break
         }

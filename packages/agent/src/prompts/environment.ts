@@ -78,14 +78,14 @@ const TREE_SKIP = new Set([
  * The search command the model must use. Rule: rg when it is there, else git grep in a
  * git repository (with the new files that are not tracked yet), else grep, or
  * Select-String when the shell is PowerShell. The prompt names one command, so the model
- * does not guess.
+ * does not guess. -E: in basic regex, `a|b` and `x+` find nothing and give no error.
  */
 export function searchCommandFor(info: EnvironmentInfo): string | undefined {
     if (!info.tools) return undefined
     if (info.tools.includes('rg')) return 'rg'
-    if (info.isGitRepo && info.tools.includes('git')) return 'git grep -n --untracked'
+    if (info.isGitRepo && info.tools.includes('git')) return 'git grep -nE --untracked'
     if (info.shell === 'powershell') return 'Select-String'
-    return 'grep -rn'
+    return 'grep -rnE'
 }
 
 /** The `<environment>` block at the end of the system prompt */
@@ -120,7 +120,9 @@ export function formatEnvironmentBlock(workspaceDir: string, info?: EnvironmentI
         if (search === 'rg') {
             lines.push('Search: use rg (ripgrep).')
         } else if (search) {
-            lines.push(`Search: rg is not installed. Use ${search}.`)
+            // extended regex has no \d, and says nothing: the search just finds no line
+            const digits = search === 'Select-String' ? '' : ' Write [0-9], not \\d.'
+            lines.push(`Search: rg is not installed. Use ${search}.${digits}`)
         }
     }
     const commands = Object.entries(info?.commands ?? {})

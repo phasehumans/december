@@ -21,6 +21,7 @@ import {
     exitCodeOf,
     localOperations,
     streamFallbackGrep,
+    toExtendedRegex,
 } from '../src/local-operations'
 import { taskManager } from '../src/task-manager'
 import { browserRunner } from '../src/utils/browser/browser-runner'
@@ -522,6 +523,33 @@ describe('local-operations', () => {
             } finally {
                 nodeFs.rmSync(dir, { recursive: true, force: true })
             }
+        })
+
+        test('grep without ripgrep finds what rg finds for \\d and a|b (#706)', async () => {
+            const dir = nodeFs.mkdtempSync(path.join(os.tmpdir(), 'december-grep-'))
+            nodeFs.writeFileSync(path.join(dir, 'a.ts'), 'const MAX = 10_000\nconst ddd = "d_d"\n')
+            try {
+                expect(await streamFallbackGrep(dir, '\\d+_\\d+', [], dir)).toBe(
+                    'a.ts:1:const MAX = 10_000'
+                )
+                expect(await streamFallbackGrep(dir, '[\\d_]{6}|nothing', [], dir)).toBe(
+                    'a.ts:1:const MAX = 10_000'
+                )
+            } finally {
+                nodeFs.rmSync(dir, { recursive: true, force: true })
+            }
+        })
+
+        test.each([
+            ['\\d+', '[0-9]+'],
+            ['\\D', '[^0-9]'],
+            ['[\\w.-]+@[^\\s]+', '[[:alnum:]_.-]+@[^[:space:]]+'],
+            // an escaped backslash before a d is no digit
+            ['C:\\\\dir', 'C:\\\\dir'],
+            ['foo\\(a\\[0\\]\\)\\d', 'foo\\(a\\[0\\]\\)[0-9]'],
+            ['[]\\d]', '[]0-9]'],
+        ])('toExtendedRegex(%s)', (query, expected) => {
+            expect(toExtendedRegex(query)).toBe(expected)
         })
 
         test('grep throws on other errors', async () => {

@@ -53,6 +53,13 @@ export const isCheckCommand = (command: string): boolean => CHECK_COMMAND.test(c
 const isNudge = (message: AgentMessage) =>
     message.role === 'user' && message.content.startsWith(NUDGE_START)
 
+/** each host starts its silentEndMessage with this, so it is not taken for one of the user */
+export const SILENT_END_START = 'Your turn ended with no message for the user.'
+
+/** true for the message that asks for the words of a turn that ended with none */
+export const isSilentEndMessage = (content: unknown): boolean =>
+    typeof content === 'string' && content.startsWith(SILENT_END_START)
+
 /** index of the newest message the user wrote (not a nudge of a stop check) */
 const userTurnIndex = (messages: AgentMessage[]): number => {
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -61,6 +68,7 @@ const userTurnIndex = (messages: AgentMessage[]): number => {
             message?.role === 'user' &&
             !message.isUI &&
             !isNudge(message) &&
+            !isSilentEndMessage(message.content) &&
             !message.content.startsWith('Continue: these plan items are still open:')
         ) {
             return i
@@ -106,12 +114,13 @@ export const uncheckedWork = (messages: AgentMessage[]): UncheckedWork => {
     return { files: [...files] }
 }
 
-/** true for a message a stop check wrote, so it is not taken for one of the user */
+/** true for a message December wrote at the end of a turn, so it is not taken for one of the user */
 export const isStopCheckMessage = (content: unknown): boolean =>
-    typeof content === 'string' &&
-    /^(Continue: these plan items are still open:|You changed \d+ files? and ran no check after your last edit:)/.test(
-        content
-    )
+    isSilentEndMessage(content) ||
+    (typeof content === 'string' &&
+        /^(Continue: these plan items are still open:|You changed \d+ files? and ran no check after your last edit:)/.test(
+            content
+        ))
 
 export const uncheckedWorkMessage = (files: string[]): string => {
     const shown = files.slice(0, 8).map((file) => `- ${file}`)

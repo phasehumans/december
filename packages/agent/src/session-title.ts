@@ -1,5 +1,7 @@
 import { normalizeSessionTitle, stripTitleMarkup } from '@december/shared'
 
+import { isStopCheckMessage } from './utils/verify-stop-check'
+
 import type { LLMProvider } from '@december/providers'
 import type { AgentMessage } from '@december/shared'
 
@@ -72,6 +74,8 @@ export function buildTitleTranscript(messages: AgentMessage[]): string {
     const lines: string[] = []
     for (const msg of messages) {
         if (msg.role !== 'user' && msg.role !== 'assistant') continue
+        // December wrote it, not the user
+        if (isStopCheckMessage(msg.content)) continue
         const text = stripTitleMarkup(messageText(msg))
         if (!text) continue
         lines.push(`${msg.role === 'user' ? 'User' : 'Assistant'}: ${text.slice(0, 600)}`)

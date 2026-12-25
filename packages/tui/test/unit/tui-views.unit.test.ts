@@ -2278,6 +2278,40 @@ describe('Interactive Differential TUI Views (Renderer)', () => {
             expect(buffer.getLine(6)).toContain('enter select · 1-3 pick · esc cancel')
         })
 
+        it('shows a long question in full, on more rows (#706)', () => {
+            const question =
+                'The table has two columns that hold the plan of a user, plan and plan_id. Which one do I keep when I write the migration?'
+            const props = {
+                width: 60,
+                questions: [
+                    { question, options: ['plan', 'plan_id'] },
+                    { question: 'Second?', options: [] },
+                ],
+                currentQuestionIndex: 0,
+            }
+            const height = AskQuestionMenuView.getHeight(props)
+            expect(height).toBe(8)
+            const buffer = new ScreenBuffer(60, height)
+            AskQuestionMenuView.render(buffer, { ...props, y: 0, height, selectedIndex: 0 })
+            const rows = Array.from({ length: height }, (_, i) => buffer.getLine(i).trim())
+            expect(
+                rows.slice(0, 3).join(' ').replace('1 of 2', '').replace(/\s+/g, ' ').trim()
+            ).toBe(question)
+            expect(rows[3]).toBe('')
+            expect(rows[4]).toContain('❭ plan')
+            expect(rows[7]).toContain('enter select')
+
+            // a very long one stops at 5 rows, so the options stay on the screen
+            const long = [{ question: 'word '.repeat(500), options: ['yes'] }]
+            expect(
+                AskQuestionMenuView.getHeight({
+                    questions: long,
+                    currentQuestionIndex: 0,
+                    width: 60,
+                })
+            ).toBe(9)
+        })
+
         it('renders multi-select checkboxes', () => {
             const buffer = new ScreenBuffer(80, 10)
             AskQuestionMenuView.render(buffer, {

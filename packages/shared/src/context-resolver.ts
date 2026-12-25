@@ -13,12 +13,96 @@ export interface ResolvedContext {
     contextBlocks: string[]
 }
 
+export interface ResolveContextOptions {
+    /**
+     * Runs a real check of the workspace for @problems and gives its result as text. The
+     * host owns the check (the terminal asks its TypeScript server). Unset: no check runs,
+     * and the prompt says so.
+     */
+    checkProblems?: () => Promise<string>
+}
+
 const MAX_FILE_LINES = 1000
-const MAX_FILE_BYTES = 50 * 1024 // 50 KB per mention
+const MAX_MENTION_BYTES = 50 * 1024 // 50 KB per mention
+/** read first, so a video of 2 GB is not loaded to find out that it is no text */
+const BINARY_SAMPLE_BYTES = 64 * 1024
+/** a diff larger than the 1 MB default of exec failed, and the prompt said "no diffs" */
+const GIT_MAX_BUFFER = 32 * 1024 * 1024
+
+/** the start of `text` that fits in `maxBytes`; a character is never cut in two */
+const cutToBytes = (text: string, maxBytes: number): string => {
+    const bytes = Buffer.from(text, 'utf8')
+    if (bytes.length <= maxBytes) return text
+    let end = maxBytes
+    // 10xxxxxx is a byte inside a character: go back to the first byte of it
+    while (end > 0 && (bytes[end]! & 0xc0) === 0x80) end--
+    return bytes.toString('utf8', 0, end)
+}
+
+/** a NUL byte, or many bytes that are no text: a picture, an archive, a program */
+const isBinary = (bytes: Buffer): boolean => {
+    if (bytes.includes(0)) return true
+    const text = bytes.toString('utf8', 0, BINARY_SAMPLE_BYTES)
+    let bad = 0
+    for (const char of text) {
+        const code = char.codePointAt(0)!
+        // tab, line feed, form feed, carriage return and escape (color codes) are in text files
+        if (code === 0xfffd || (code < 32 && ![9, 10, 12, 13, 27].includes(code))) bad++
+    }
+    return bad > text.length * 0.1
+}
+
+const readSample = async (filePath: string): Promise<Buffer> => {
+    const file = await fs.open(filePath, 'r')
+    try {
+        const { buffer, bytesRead } = await file.read({
+            buffer: Buffer.alloc(BINARY_SAMPLE_BYTES),
+            position: 0,
+        })
+        return buffer.subarray(0, bytesRead)
+    } finally {
+        await file.close()
+    }
+}
+
+/** the file, or undefined when it is not text */
+const readTextFile = async (filePath: string): Promise<string | undefined> => {
+    if (isBinary(await readSample(filePath))) return undefined
+    const bytes = await fs.readFile(filePath)
+    return isBinary(bytes) ? undefined : bytes.toString('utf8')
+}
+
+/** `text` in the byte limit of one mention, with a line that says how much is missing */
+const limitMention = (text: string): string => {
+    const cut = cutToBytes(text, MAX_MENTION_BYTES)
+    if (cut === text) return text
+    // whole lines only, unless the first line is already too long
+    const lastLine = cut.lastIndexOf('\n')
+    const shown = lastLine > 0 ? cut.slice(0, lastLine) : cut
+    const left = Buffer.byteLength(text, 'utf8') - Buffer.byteLength(shown, 'utf8')
+    return `${shown}\n\n<... ${left} bytes omitted ...>`
+}
+
+/** what @problems says when nothing was checked. Never "no errors" without a check */
+export const noCheckText = (reason?: string): string =>
+    `No check ran${reason ? ` (${reason})` : ''}, so it is not known if there are errors. Run the project's own check (type check, lint or build).`
+
+const problemsText = async (check?: () => Promise<string>): Promise<string> => {
+    if (check) {
+        try {
+            const result = (await check()).trim()
+            if (result) return limitMention(result)
+        } catch {
+            // Intentionally swallowed: a check that failed is no check, and the text says so
+        }
+    }
+    return noCheckText()
+}
 
 export async function resolveContextMentions(
     rawPrompt: string,
-    workspaceDir: string = process.cwd()
+    workspaceDir: string = process.cwd(),
+    options: ResolveContextOptions = {}
 ): Promise<ResolvedContext> {
     const contextBlocks: string[] = []
     const files: Array<{ path: string; startLine?: number; endLine?: number }> = []
@@ -49,7 +133,18 @@ export async function resolveContextMentions(
             const stat = await fs.stat(absPath)
             if (!stat.isFile()) continue
 
-            const rawContent = await fs.readFile(absPath, 'utf8')
+            const cleanRelPath = path.isAbsolute(relPath)
+                ? path.relative(workspaceDir, relPath)
+                : relPath
+            const rawContent = await readTextFile(absPath)
+            if (rawContent === undefined) {
+                contextBlocks.push(
+                    `<context_file path="${cleanRelPath}">\nBinary file (${stat.size} bytes), content not shown.\n</context_file>`
+                )
+                files.push({ path: cleanRelPath, startLine, endLine })
+                processedFiles.add(dedupeKey)
+                continue
+            }
             const allLines = rawContent.split('\n')
 
             let selectedContent = ''
@@ -62,23 +157,19 @@ export async function resolveContextMentions(
                         ? Math.min(allLines.length, Math.max(s, endLine))
                         : s
                 const sliced = allLines.slice(s - 1, e)
-                selectedContent = sliced.map((line, idx) => `${s + idx}: ${line}`).join('\n')
+                selectedContent = limitMention(
+                    sliced.map((line, idx) => `${s + idx}: ${line}`).join('\n')
+                )
                 lineInfo = ` lines="${s}-${e}"`
             } else {
-                if (
-                    allLines.length > MAX_FILE_LINES ||
-                    Buffer.byteLength(rawContent, 'utf8') > MAX_FILE_BYTES
-                ) {
-                    const snippet = allLines.slice(0, MAX_FILE_LINES).join('\n')
-                    selectedContent = `${snippet}\n\n<... ${allLines.length - MAX_FILE_LINES} lines omitted ...>`
-                } else {
-                    selectedContent = rawContent
-                }
+                const firstLines = allLines.slice(0, MAX_FILE_LINES).join('\n')
+                const omittedLines = allLines.length - MAX_FILE_LINES
+                selectedContent =
+                    omittedLines > 0 && Buffer.byteLength(firstLines, 'utf8') <= MAX_MENTION_BYTES
+                        ? `${firstLines}\n\n<... ${omittedLines} lines omitted ...>`
+                        : limitMention(rawContent)
             }
 
-            const cleanRelPath = path.isAbsolute(relPath)
-                ? path.relative(workspaceDir, relPath)
-                : relPath
             contextBlocks.push(
                 `<context_file path="${cleanRelPath}"${lineInfo}>\n${selectedContent}\n</context_file>`
             )
@@ -95,12 +186,14 @@ export async function resolveContextMentions(
             const { stdout: statusOut } = await execAsync('git status --short', {
                 cwd: workspaceDir,
                 timeout: 5000,
+                maxBuffer: GIT_MAX_BUFFER,
             })
             let diffOut = ''
             try {
                 const res = await execAsync('git diff HEAD', {
                     cwd: workspaceDir,
                     timeout: 5000,
+                    maxBuffer: GIT_MAX_BUFFER,
                 })
                 diffOut = res.stdout
             } catch {
@@ -108,6 +201,7 @@ export async function resolveContextMentions(
                     const res = await execAsync('git diff', {
                         cwd: workspaceDir,
                         timeout: 5000,
+                        maxBuffer: GIT_MAX_BUFFER,
                     })
                     diffOut = res.stdout
                 } catch {
@@ -119,7 +213,7 @@ export async function resolveContextMentions(
             const cleanDiff = diffOut.trim() || '(no unstaged/staged diffs against HEAD)'
 
             contextBlocks.push(
-                `<git_context>\n[Git Status]:\n${cleanStatus}\n\n[Git Diff]:\n${cleanDiff}\n</git_context>`
+                `<git_context>\n${limitMention(`[Git Status]:\n${cleanStatus}\n\n[Git Diff]:\n${cleanDiff}`)}\n</git_context>`
             )
         } catch {
             contextBlocks.push(
@@ -131,7 +225,7 @@ export async function resolveContextMentions(
     // 3. Resolve @problems or @diagnostics mentions
     if (/(?:^|\s)@(problems|diagnostics)\b/i.test(rawPrompt)) {
         contextBlocks.push(
-            `<problems_context>\n[Active Diagnostics]: No compiler or linter diagnostic errors detected in active context.\n</problems_context>`
+            `<problems_context>\n[Active Diagnostics]: ${await problemsText(options.checkProblems)}\n</problems_context>`
         )
     }
 
