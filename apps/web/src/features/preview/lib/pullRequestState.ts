@@ -104,13 +104,22 @@ export const realPullRequestOf = (
 }
 
 /**
+ * True when the saved session has no repository, so it can have no pull request. An answer
+ * without the fields says nothing.
+ */
+const hasNoRepository = (session: SessionPullRequestFields | null | undefined): boolean =>
+    session?.githubRepoName !== undefined && !session.githubRepoName && !session.repoUrl
+
+/**
  * The branch to offer "Create pull request" for: one a run pushed, while the session has
- * no real pull request. The header, the chat and the phone sheet all use this one rule.
+ * no real pull request. A session that forgot its repository (start without repo) offers
+ * none. The header, the chat and the phone sheet all use this one rule.
  */
 export const offeredPushedBranch = (
     stored: any | null | undefined,
     session: SessionPullRequestFields | null | undefined
-): string | null => (realPullRequestOf(stored, session) ? null : pushedBranchOf(stored))
+): string | null =>
+    realPullRequestOf(stored, session) || hasNoRepository(session) ? null : pushedBranchOf(stored)
 
 let lastFinisher: { messages: Message[]; id: string | null } | null = null
 

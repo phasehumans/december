@@ -75,6 +75,17 @@ describe('the pull request a run opens, over the live socket', () => {
         expect(useAppStore.getState().pullRequest?.prNumber).toBe(9)
     })
 
+    // #680: the worker sends AgentEnd first and opens the pull request after it
+    test('a pull request opened after the run ended is shown, with no stream open', () => {
+        useAppStore.setState({ activeProjectId: SESSION_A } as any)
+        fire({ type: 'AgentEnd', sessionId: SESSION_A })
+        fire(prEvent(SESSION_A, 11))
+        expect(useAppStore.getState().pullRequest?.prNumber).toBe(11)
+        // still only on its own session
+        fire(prEvent(SESSION_B, 12))
+        expect(useAppStore.getState().pullRequest?.prNumber).toBe(11)
+    })
+
     test('an event of session B on the stream of session A shows on session B', () => {
         // the shared socket is in both rooms, so B's event also reaches A's listener
         fire(prEvent(SESSION_B, 10))

@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test'
 import React from 'react'
 
 import type { Message } from '../src/features/chat/types'
@@ -8,7 +8,7 @@ if (!globalThis.document) {
     GlobalRegistrator.register()
 }
 
-const { render, renderHook, screen, cleanup, fireEvent, act, within } =
+const { render, renderHook, screen, cleanup, fireEvent, act, waitFor, within } =
     await import('@testing-library/react')
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
 const { useAppStore } = await import('../src/app/store')
@@ -224,6 +224,36 @@ const tabLabels = () => screen.getAllByRole('tab').map(labelOf)
 const activeTabLabel = () => labelOf(screen.getByRole('tab', { selected: true }))
 const tabNamed = (label: string) =>
     screen.getAllByRole('tab').find((tab) => tab.querySelector('.truncate')?.textContent === label)!
+
+describe('phone "+" of a session', () => {
+    const openAdd = async (hasRepository?: boolean) => {
+        setPhone(true)
+        const read = mock(async () => ({ pullRequest: null, pullRequests: [], hasRepository }))
+        sessionAPI.getSessionPullRequests = read as typeof sessionAPI.getSessionPullRequests
+        useAppStore.setState({ activeProjectId: 'phone-add' } as any)
+        renderScreen()
+        await waitFor(() => expect(read).toHaveBeenCalled())
+        await act(async () => {})
+        fireEvent.click(screen.getByRole('button', { name: 'Add a tab' }))
+        return within(await screen.findByRole('dialog', { name: 'Add a tab' }))
+    }
+
+    afterEach(() => {
+        useAppStore.setState({ activeProjectId: null } as any)
+    })
+
+    test('no Pull requests row when the session has no repository (#686)', async () => {
+        const rows = await openAdd(false)
+        expect(rows.getByText('Terminal')).not.toBeNull()
+        expect(rows.queryByText('Pull requests')).toBeNull()
+    })
+
+    test('the row shows on a repository, and with an older server', async () => {
+        expect((await openAdd(true)).getByText('Pull requests')).not.toBeNull()
+        cleanup()
+        expect((await openAdd()).getByText('Pull requests')).not.toBeNull()
+    })
+})
 
 describe('desktop workspace tabs', () => {
     test('Changes, Artifacts, Computer, Editor, Terminal, Pull requests; no Plan or Tests tab; Changes active; no counts when empty', () => {
