@@ -323,11 +323,52 @@ async function screenPointOf(page, sel, display) {
 }
 `
 
+/**
+ * The wait before a picture (#681): a click often starts a short CSS transition, and a
+ * picture taken in the middle of it shows neither the old page nor the new one. Waits until
+ * the transitions and animations that run now have ended, and those that start after them,
+ * but never longer than `capMs`. One that never ends (a spinner) is not waited for, and a
+ * page with nothing in motion adds no wait. Part of the runner; the tests run it alone.
+ */
+export const SETTLE_SOURCE = String.raw`
+const SETTLE_CAP_MS = 500
+
+async function settle(page, capMs = SETTLE_CAP_MS) {
+    let timer
+    // the page's own clock can stand still (a busy page): the runner has a limit too
+    const limit = new Promise((resolve) => {
+        timer = setTimeout(resolve, capMs + 250)
+    })
+    const settled = page
+        .evaluate(async (cap) => {
+            const end = performance.now() + cap
+            const inMotion = () =>
+                document
+                    .getAnimations()
+                    .filter((a) => a.playState === 'running' && a.effect && Number.isFinite(a.effect.getComputedTiming().endTime))
+            for (let moving = inMotion(); moving.length > 0; moving = inMotion()) {
+                const left = end - performance.now()
+                if (left <= 0) return
+                await Promise.race([
+                    Promise.allSettled(moving.map((a) => a.finished)),
+                    new Promise((resolve) => setTimeout(resolve, left)),
+                ])
+            }
+        }, capMs)
+        .catch(() => {
+            // Intentionally swallowed: the page moved on or has no such API, the picture is taken now
+        })
+    await Promise.race([settled, limit])
+    clearTimeout(timer)
+}
+`
+
 export const BROWSER_RUNNER_SCRIPT =
     String.raw`#!/usr/bin/env node
 ` +
     LOAD_PLAYWRIGHT +
     SCREEN_POINT_SOURCE +
+    SETTLE_SOURCE +
     String.raw`
 import { spawn } from 'node:child_process'
 
@@ -490,6 +531,7 @@ async function shoot(page, prefix) {
     }
     const screenshotPath = path.join(SCREENSHOT_DIR, prefix + '-' + Date.now() + '.jpg')
     try {
+        await settle(page)
         const buf = await page.screenshot({ type: 'jpeg', quality: 70, fullPage: Boolean(fullPage) })
         try {
             fs.writeFileSync(screenshotPath, buf)
