@@ -2,8 +2,10 @@ import readline from 'readline'
 
 import { runAgentLoop } from '@december/agent'
 
+import { loadConfig } from './config'
 import { purgeProjectEnvApiKeys } from './utils/env-sanitizer'
-import { findDenyRule } from './utils/permission-rules'
+import { getPermissionTarget } from './utils/permission-rules'
+import { guardToolCall } from './utils/tool-guard'
 import { recordUsage, waitForUsageWrites } from './utils/usage-tracker'
 
 import type { Agent } from '@december/agent'
@@ -35,7 +37,10 @@ export interface HeadlessTaskOptions {
     stdin?: NodeJS.ReadableStream
     stdout?: NodeJS.WritableStream
     stderr?: NodeJS.WritableStream
+    /** nobody is there to answer: normal calls run, a call that needs a question does not */
     nonInteractive?: boolean
+    /** `--yes`: the user agreed to every question before the run, also for destructive commands */
+    yes?: boolean
     isAuthenticated?: boolean
     json?: boolean
     rpc?: boolean
@@ -53,6 +58,15 @@ export interface HeadlessTaskOptions {
 export interface HeadlessTaskResult {
     success: boolean
     error?: string
+}
+
+/** why a call that needs a question did not run, and what the model can do instead */
+function refusalText(target: string, isDestructive: boolean): string {
+    const what = isDestructive ? 'can destroy work' : 'opens a secret file'
+    const instead = isDestructive
+        ? 'Do not look for another command with the same effect. Do the task without it'
+        : 'Do not read the file in another way. Do the task without its values (an example file such as .env.example shows the names)'
+    return `"${target}" ${what}, so it needs a yes from the user, and nobody can answer in this run. ${instead}, or finish the rest and name this step in your final message. The user can allow it with --yes.`
 }
 
 export async function runHeadlessTask(
@@ -126,6 +140,9 @@ export async function runHeadlessTask(
                 process.env.NON_INTERACTIVE ||
                 (stdin === process.stdin && !process.stdin.isTTY)
             )
+        const autoApprove = Boolean(options.yes)
+        // read before the run: the permission check must not wait before it asks
+        const { pathGuard, nonWorkspaceAccess } = await loadConfig()
 
         rl = readline.createInterface({
             input: stdin as any,
@@ -134,10 +151,22 @@ export async function runHeadlessTask(
         })
 
         let isPromptActive = false
+        // the cli reads a pipe to its end before the run, and readline then sends no 'close'
+        let inputEnded = stdin === process.stdin && !process.stdin.isTTY
+        let giveUp: (() => void) | undefined
+        rl.on('close', () => {
+            inputEnded = true
+            giveUp?.()
+        })
 
-        const promptUser = (query: string): Promise<string> => {
+        /** the answer of the user, or undefined when the input has ended: nobody can answer */
+        const promptUser = (query: string): Promise<string | undefined> => {
+            if (inputEnded) return Promise.resolve(undefined)
             isPromptActive = true
+            // in these modes readline prints no question, and the run looked as if it hung
+            if (isRpc || isJson) writeErr(query)
             return new Promise((resolve) => {
+                giveUp = () => resolve(undefined)
                 rl.question(query, (answer: string) => {
                     queueMicrotask(() => {
                         isPromptActive = false
@@ -166,6 +195,7 @@ export async function runHeadlessTask(
                 return Promise.resolve(defaultAnswer)
             }
             return promptUser('\nSelect an option or type your answer: ').then((answer) => {
+                if (answer === undefined) return q.options?.[0] ?? ''
                 const num = parseInt(answer)
                 if (!isNaN(num) && num > 0 && q.options && num <= q.options.length) {
                     return q.options[num - 1]
@@ -195,16 +225,25 @@ export async function runHeadlessTask(
             }
 
             // synchronous on purpose: the y/n prompt below must be pending before input arrives
-            const denyRule = findDenyRule(toolCall, process.cwd())
-            if (denyRule) {
-                return { block: true, reason: `Blocked by deny rule "${denyRule}".` }
-            }
+            const { call, classification, blocked } = guardToolCall(toolCall, {
+                cwd: agent.operations.env?.cwd?.() ?? process.cwd(),
+                workspaceDir: agent.workspaceDir,
+                pathGuard,
+                nonWorkspaceAccess,
+            })
+            if (blocked) return { block: true, reason: blocked }
+            if (autoApprove) return { block: false }
 
-            if (isNonInteractive || isPrint) {
-                return { block: false }
+            const isDestructive = classification.tier === 'destructive'
+            const needsAnswer = isDestructive || Boolean(classification.isSecretAccess)
+            const refused = {
+                block: true,
+                reason: refusalText(getPermissionTarget(call), isDestructive),
             }
+            if (isNonInteractive || isPrint) return needsAnswer ? refused : { block: false }
 
             if (
+                needsAnswer ||
                 [
                     'edit_file',
                     'edit_diff',
@@ -215,7 +254,17 @@ export async function runHeadlessTask(
                     'run_command',
                 ].includes(toolCall.name)
             ) {
-                const answer = await promptUser(`\nExecute ${toolCall.name}? (y/n): `)
+                const answer = await promptUser(
+                    `\nExecute ${toolCall.name}?${needsAnswer ? ` ${getPermissionTarget(call)}` : ''} (y/n): `
+                )
+                if (answer === undefined) {
+                    return needsAnswer
+                        ? refused
+                        : {
+                              block: true,
+                              reason: `${toolCall.name} needs a yes from the user, and nobody can answer in this run. The user can allow it with --yes or --print.`,
+                          }
+                }
                 if (answer.toLowerCase().startsWith('y')) {
                     return { block: false }
                 } else {

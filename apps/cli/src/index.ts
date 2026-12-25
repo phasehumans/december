@@ -445,6 +445,7 @@ async function main() {
         const result = await runHeadlessTask(effectivePrompt, {
             agent,
             nonInteractive: parsedArgs.yes || isPrint,
+            yes: parsedArgs.yes,
             json: parsedArgs.json,
             rpc: isRpc,
             print: isPrint,

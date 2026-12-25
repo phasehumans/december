@@ -65,7 +65,7 @@ export function safeParseJson(text: any): any {
 export const INVALID_TOOL_INPUT_KEY = 'INVALID_JSON'
 
 /** a tool input as an object; text that does not parse is kept under INVALID_TOOL_INPUT_KEY */
-export function parseToolInput(raw: string): Record<string, unknown> {
+export function parseToolInput(raw: unknown): Record<string, unknown> {
     try {
         const parsed = safeParseJson(raw)
         if (parsed && typeof parsed === 'object') return parsed

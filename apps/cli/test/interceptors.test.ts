@@ -1,3 +1,7 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 import * as configModule from '../src/config'
@@ -353,6 +357,113 @@ describe('setupAgentInterceptors', () => {
             const untrackedRes = await untrackedPromise
             expect(untrackedRes.block).toBe(true)
             expect(untrackedRes.error).toContain('is not a git-tracked file')
+        })
+
+        /** the call as the agent loop sends it: the input is the JSON text of the model (#707) */
+        const ask = (name: string, input: Record<string, unknown>) =>
+            mockAgent.operations.ui.requestPermission({ name, input: JSON.stringify(input) })
+        const answer = async (value: Record<string, unknown>) => {
+            await questionAsked()
+            const { toolCall, resolve } = mockStoreState.setPendingToolCall.mock.calls.at(-1)[0]
+            mockStoreState.setPendingToolCall.mockClear()
+            resolve(value)
+            return toolCall
+        }
+
+        it('runs normal commands with no question', async () => {
+            for (const command of [
+                'ls 2>/dev/null',
+                'cat x > /dev/null',
+                '/usr/bin/env node -v',
+                'bun test',
+            ]) {
+                expect(await ask('bash', { command })).toEqual({ block: false })
+            }
+            expect(mockStoreState.setPendingToolCall).not.toHaveBeenCalled()
+        })
+
+        it('blocks key files, files outside the project, and input that is not whole', async () => {
+            const blocked = [
+                await ask('read_file', { path: '~/.ssh/id_rsa' }),
+                await ask('bash', { command: 'cat ~/.ssh/id_rsa' }),
+                await ask('read_file', { path: '/home/other/notes.md' }),
+                await ask('write_file', { path: '/home/other/notes.md', content: '' }),
+                await ask('read_file', { paths: ['package.json', '../../../notes.md'] }),
+                await mockAgent.operations.ui.requestPermission({
+                    name: 'bash',
+                    input: '{"command": "rm -rf build", "x',
+                }),
+            ]
+            for (const result of blocked) expect(result.block).toBe(true)
+            expect(mockStoreState.setPendingToolCall).not.toHaveBeenCalled()
+        })
+
+        it('lets the model read the files that December names outside the project', async () => {
+            const log = path.join(os.tmpdir(), 'december-output-1-ab12.log')
+            expect(await ask('read_file', { path: log })).toEqual({ block: false })
+            expect((await ask('write_file', { path: log, content: '' })).block).toBe(true)
+            const inWorktree = path.join(os.tmpdir(), 'december-worktrees', 'sub-1', 'a.ts')
+            expect(await ask('write_file', { path: inWorktree, content: '' })).toEqual({
+                block: false,
+            })
+        })
+
+        it('asks before a destructive command and a secret file in the default mode', async () => {
+            for (const [name, input] of [
+                ['bash', { command: 'rm -rf ./build' }],
+                ['bash', { command: 'git reset --hard' }],
+                ['bash', { command: 'git push --force' }],
+                ['read_file', { path: '.env' }],
+            ] as const) {
+                const result = ask(name, input)
+                await answer({ block: true })
+                expect(await result).toEqual({ block: true, error: 'User denied permission' })
+            }
+        })
+
+        it('"always" on a secret file covers the same call only', async () => {
+            const allow = { global: [], project: ['read_file: .env', 'read_file*'] }
+            ;(permissionRules.readPermissionRules as any).mockReturnValue({
+                allow,
+                deny: { global: [], project: [] },
+            })
+            expect(await ask('read_file', { path: '.env' })).toEqual({ block: false })
+            const other = ask('read_file', { path: '.env.local' })
+            await answer({ block: true })
+            expect((await other).block).toBe(true)
+        })
+
+        it('shows the change of an edit in the question', async () => {
+            ;(configModule.loadConfig as any).mockResolvedValue({ toolPermission: 'always-ask' })
+            const dir = fs.mkdtempSync(path.join(process.cwd(), 'test-diff-'))
+            const file = path.join(dir, 'a.ts')
+            try {
+                fs.writeFileSync(file, 'const a = 1\nconst b = 2\nconst c = 3\n')
+                const edit = ask('edit_file', {
+                    path: file,
+                    edits: [
+                        { oldText: 'const a = 1', newText: 'const a = 10' },
+                        { oldText: 'const c = 3', newText: '' },
+                    ],
+                })
+                const editCall = await answer({ block: true })
+                expect(editCall.diff).toContain('-const a = 1\n+const a = 10')
+                expect(editCall.diff).toContain('-const c = 3')
+                await edit
+
+                const write = ask('write_file', { path: file, content: 'const b = 2\n' })
+                const writeCall = await answer({ block: true })
+                expect(writeCall.diff).toContain('-const a = 1')
+                expect(writeCall.diff).not.toContain('-const b')
+                await write
+
+                // an edit that will not match has no preview
+                const wrong = ask('edit_file', { path: file, oldText: 'nope', newText: 'x' })
+                expect((await answer({ block: true })).diff).toBeUndefined()
+                await wrong
+            } finally {
+                fs.rmSync(dir, { recursive: true, force: true })
+            }
         })
     })
 })

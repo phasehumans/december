@@ -230,6 +230,74 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
         expect(session?.rows).toBe(40)
     })
 
+    it('replays from a clean place, without the questions of the programs (#664)', async () => {
+        E2BSandboxService.setMockClient({ create: async () => mockSandbox })
+        await E2BSandboxService.provisionSandbox({ sessionId: 'term-cut' })
+        await TerminalBridgeService.handleTerminalAttach({ sessionId: 'term-cut', socketId: 'a' })
+        const line = `\u001b[32m${'x'.repeat(90)}\u001b[0m\r\n`
+        for (let index = 0; index < 1200; index += 1) mockSandbox.pty._onData(line)
+        mockSandbox.pty._onData('\u001b[6n$ ')
+
+        const saved = TerminalBridgeService.getPtySession('term-cut')?.buffer ?? ''
+        expect(saved.length).toBeLessThanOrEqual(100_000)
+        expect(saved.length).toBeGreaterThan(99_000)
+        expect(saved.startsWith('\u001b[32m')).toBe(true)
+
+        await TerminalBridgeService.handleTerminalAttach({ sessionId: 'term-cut', socketId: 'b' })
+        const replay = publishedEvents.findLast((event) =>
+            event.channel.startsWith('session_terminal_replay:')
+        )
+        const { data } = JSON.parse(replay?.message ?? '{}')
+        expect(data).toBe(`${line.repeat(saved.split('\r\n').length - 1)}$ `)
+        expect(data).not.toContain('\u001b[6n')
+    })
+
+    it('forgets the sessions that ended on another worker (#664)', async () => {
+        const realNow = Date.now
+        let owner: string | null = 'another-worker'
+        TerminalBridgeService.setMockRedisPublisher({
+            publish: async () => 1,
+            set: async () => (owner === null ? 'OK' : null),
+            get: async () => owner,
+            expire: async () => 1,
+            eval: async () => 1,
+        })
+        try {
+            // two tabs on sessions whose terminal another worker serves
+            await TerminalBridgeService.handleTerminalInput({ sessionId: 'else-1', data: 'l' })
+            await TerminalBridgeService.handleTerminalInput({ sessionId: 'else-2', data: 'l' })
+            // and one whose computer never started here: its shell waits with no pid
+            owner = null
+            const viewer = { sessionId: 'none-1', socketId: 'a' }
+            await TerminalBridgeService.handleTerminalAttach(viewer)
+            expect(TerminalBridgeService.countHeld()).toMatchObject({ shells: 1, notOwned: 2 })
+
+            // the user still looks: the shell keeps its place for the start of the computer
+            await TerminalBridgeService.refreshOwnedSessions()
+            expect(TerminalBridgeService.countHeld().shells).toBe(1)
+
+            await TerminalBridgeService.handleTerminalDetach(viewer)
+            Date.now = () => realNow() + 30_000
+            await TerminalBridgeService.refreshOwnedSessions()
+            expect(TerminalBridgeService.countHeld()).toEqual({ shells: 0, owned: 0, notOwned: 0 })
+        } finally {
+            Date.now = realNow
+        }
+    })
+
+    it('the clean-up leaves a shell that runs, with nobody at its terminal', async () => {
+        E2BSandboxService.setMockClient({ create: async () => mockSandbox })
+        await E2BSandboxService.provisionSandbox({ sessionId: 'term-left' })
+        const viewer = { sessionId: 'term-left', socketId: 'a' }
+        await TerminalBridgeService.handleTerminalAttach(viewer)
+        await TerminalBridgeService.handleTerminalDetach(viewer)
+
+        await TerminalBridgeService.refreshOwnedSessions()
+
+        expect(TerminalBridgeService.getPtySession('term-left')?.pid).toBe(4321)
+        expect(mockSandbox.pty.kill).not.toHaveBeenCalled()
+    })
+
     it('should capture stdout/stderr in scrollback buffer and replay to client across reconnects', async () => {
         E2BSandboxService.setMockClient({
             create: async () => mockSandbox,
