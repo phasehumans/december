@@ -1,5 +1,7 @@
 import { safeParseJson } from '@december/shared'
 
+import { isSilentEndMessage } from './verify-stop-check'
+
 import type { AgentMessage } from '@december/shared'
 
 /**
@@ -73,7 +75,8 @@ const isNudge = (message: AgentMessage) =>
 const userTurnOf = (messages: AgentMessage[]): AgentMessage | undefined => {
     for (let i = messages.length - 1; i >= 0; i--) {
         const message = messages[i]
-        if (message?.role === 'user' && !message.isUI && !isNudge(message)) return message
+        if (message?.role !== 'user' || message.isUI) continue
+        if (!isNudge(message) && !isSilentEndMessage(message.content)) return message
     }
     return undefined
 }
