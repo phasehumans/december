@@ -3,7 +3,6 @@ import './env'
 import { prisma } from '@december/database'
 import {
     getCleanProviderDisplayName,
-    pausesAfterStop,
     readSessionEffort,
     readSessionSwitches,
     readStopRequest,
@@ -42,6 +41,7 @@ import { readPreviousStatus, runMachineStart } from './machine-start'
 import { createMachineStartDeps } from './machine-start-deps'
 import { retrySessionPush } from './push-retry'
 import { sweepSnapshots } from './repo-snapshot'
+import { isSessionRunClosing } from './run-closing'
 import { createRunTracker, queueContinueRun, shutdownRuns } from './run-handoff'
 import { loadRunSecrets } from './run-secrets'
 import { createRedisSteeringStore, joinRun, watchRunSteering } from './run-steering'
@@ -63,7 +63,7 @@ import {
 } from './spend-limits'
 import { TerminalBridgeService } from './terminal-bridge.service'
 import { WakeUpSweeper } from './wake-up-sweeper'
-import { backUpBeforeStop, waitForStoppedRun } from './work-backup'
+import { backUpBeforeStop, waitToPause } from './work-backup'
 
 import type { RunSteering } from './run-steering'
 import type { RunStop, RunStopReason } from './run-stop'
@@ -217,19 +217,20 @@ export const worker = new Worker(
             }
             // the pause that follows a stop (#637) must not pause the sandbox under an agent
             // that is still going to run: a prompt sent after the stop holds the session
-            if (job.data.afterStop === true && sessionId) {
-                const stoppedRunId =
-                    typeof job.data.stoppedRunId === 'string' ? job.data.stoppedRunId : null
-                // the stopped run pushes its work before it ends: the pause waits for that
-                const markOwner = await waitForStoppedRun({
-                    stoppedRunId,
+            // nor may any pause cut off the push of a stopped run (#670)
+            if (sessionId) {
+                const mayPause = await waitToPause({
+                    afterStop: job.data.afterStop === true,
+                    stoppedRunId:
+                        typeof job.data.stoppedRunId === 'string' ? job.data.stoppedRunId : null,
                     readMarkOwner: () =>
                         redisConnection.get(runMarkKey(sessionId)).catch((error: unknown) => {
                             console.warn('[WORKER ENGINE] could not read the run mark', error)
                             return null
                         }),
+                    isRunClosing: () => isSessionRunClosing(sessionId),
                 })
-                if (!pausesAfterStop({ markOwner, stoppedRunId })) {
+                if (!mayPause) {
                     console.log(
                         `[WORKER ENGINE] Session '${sessionId}' has a new run. Leaving its sandbox as it is.`
                     )
@@ -682,6 +683,8 @@ export const worker = new Worker(
                     secrets,
                     // a stop while the run waits for a free computer (L1-B) ends the wait
                     isStopped: () => Boolean(runStop.stoppedBy()),
+                    // a stop while the repository is cloned ends the start (#670)
+                    stopSignal: runStop.signal,
                 })
             } catch (error) {
                 const stoppedWhileWaiting = runStop.stoppedBy()

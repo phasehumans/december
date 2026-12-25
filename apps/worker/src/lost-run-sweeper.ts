@@ -22,6 +22,10 @@ import {
     type RunContractRedis,
 } from '@december/shared'
 
+import { CLOSING_LEASE_OWNER } from './run-closing'
+
+import type { Prisma } from '@december/database'
+
 export const RUN_LOST_CODE = 'RUN_LOST'
 export const RUN_LOST_TEXT = 'December stopped working on this. Your work is kept.'
 
@@ -30,6 +34,14 @@ const LOST_AFTER_MS = 75_000
 const SWEEP_MS = 30_000
 /** the push to the task branch may not hold the session for longer than this */
 const CLOSE_WORK_MS = 60_000
+
+/**
+ * A session with a run: it works, or it was stopped and its work is not pushed yet (#670). A
+ * worker that is killed during that push leaves the work, and a prompt sent since, to nobody
+ */
+const HAS_RUN: Prisma.SessionWhereInput = {
+    OR: [{ vmStatus: { in: ['PROVISIONING', 'RUNNING'] } }, { leaseOwner: CLOSING_LEASE_OWNER }],
+}
 
 export interface LostRunSweeperOptions {
     redis: () => RunContractRedis & { del: (key: string) => Promise<unknown> }
@@ -58,7 +70,7 @@ export interface LostRunSweeperOptions {
 const saveLostRun = async (sessionId: string): Promise<boolean> =>
     prisma.$transaction(async (tx) => {
         const ended = await tx.session.updateMany({
-            where: { id: sessionId, vmStatus: { in: ['PROVISIONING', 'RUNNING'] } },
+            where: { id: sessionId, ...HAS_RUN },
             data: {
                 vmStatus: 'FAILED',
                 status: 'FAILED',
@@ -139,7 +151,7 @@ export class LostRunSweeper {
         const { redis, sessionsWithJobs, lostAfterMs = LOST_AFTER_MS, onlySessions } = this.options
         const working = await prisma.session.findMany({
             where: {
-                vmStatus: { in: ['PROVISIONING', 'RUNNING'] },
+                ...HAS_RUN,
                 ...(onlySessions ? { id: { in: onlySessions } } : {}),
             },
             select: { id: true, vmId: true, pendingQuestionAt: true },
