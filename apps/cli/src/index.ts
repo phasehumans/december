@@ -800,6 +800,9 @@ async function main() {
     /** O7-A: tokens and cost of each session while this terminal has it open (/agents) */
     const sessionUsage = new SessionUsage()
 
+    /** Esc also ends the check of @problems, which can take some seconds (#706) */
+    let promptAbort: AbortController | undefined
+
     /**
      * Expands @file mentions and runs the UserPromptSubmit hook. Returns null when a hook
      * blocks the prompt; the error is then shown in the transcript.
@@ -810,7 +813,17 @@ async function main() {
         if (executionPrompt.includes('@') && !executionPrompt.includes('<context_file')) {
             try {
                 const { resolveContextMentions } = await import('@december/shared')
-                const resolved = await resolveContextMentions(executionPrompt, process.cwd())
+                const { checkProblems } = await import('./utils/problems-check')
+                promptAbort = new AbortController()
+                const { signal } = promptAbort
+                const resolved = await resolveContextMentions(executionPrompt, process.cwd(), {
+                    checkProblems: () => {
+                        differentialApp.setStatusMessage('Checking for problems...')
+                        return checkProblems(process.cwd(), { signal }).finally(() =>
+                            differentialApp.clearStatusMessage()
+                        )
+                    },
+                })
                 executionPrompt = resolved.expandedPrompt
             } catch (mentionErr: any) {
                 // Intentionally swallowed: keep executionPrompt on resolution error, but toast warning
@@ -891,12 +904,18 @@ async function main() {
             // a task turn's input is the task note, not a prompt: no @ mention lookup and
             // no UserPromptSubmit hook
             // a continued turn sends nothing new: the chat already ends with what to answer
+            const abortsAtStart = abortCount
             const executionPrompt = options?.continueTurn
                 ? undefined
                 : isTaskTurn
                   ? promptText
                   : await prepareUserPrompt(promptText)
             if (executionPrompt === null) return ''
+            // Esc while the prompt was prepared: the turn does not start
+            if (abortCount !== abortsAtStart) {
+                suggestAfterTurn = false
+                return ''
+            }
 
             const { getToolSummary } = await import('./utils/formatters')
             const stream = runAgentLoop(agent, executionPrompt)
@@ -1316,6 +1335,7 @@ async function main() {
             if (agent?.activeAbortController) {
                 agent.activeAbortController.abort()
             }
+            promptAbort?.abort()
             abortCount++
             restoreUserSteers()
         },

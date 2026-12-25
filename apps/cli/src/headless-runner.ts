@@ -323,10 +323,11 @@ export async function runHeadlessTask(
         if (prompt && prompt.includes('@')) {
             try {
                 const { resolveContextMentions } = await import('@december/shared')
-                const resolved = await resolveContextMentions(
-                    prompt,
-                    agent.workspaceDir || process.cwd()
-                )
+                const { checkProblems } = await import('./utils/problems-check')
+                const workspaceDir = agent.workspaceDir || process.cwd()
+                const resolved = await resolveContextMentions(prompt, workspaceDir, {
+                    checkProblems: () => checkProblems(workspaceDir),
+                })
                 effectivePrompt = resolved.expandedPrompt
             } catch {
                 // Intentionally swallowed: keep original prompt on mention resolution failure
