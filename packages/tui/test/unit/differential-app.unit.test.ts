@@ -1640,6 +1640,52 @@ describe('DifferentialApp Interactive Engine (Renderer)', () => {
         app.stop()
     })
 
+    describe('leaving a question (#706)', () => {
+        const questions = [
+            { question: 'First?', options: ['a', 'b'] },
+            { question: 'Second?', options: ['c', 'd'] },
+        ]
+
+        it('esc goes back to the question before, then closes with no answers', async () => {
+            const app = new DifferentialApp({ terminal, width: 80, height: 24 })
+            app.start()
+            const answers = app.askQuestion(questions)
+            app.handleKey('1')
+            expect(app.state.currentQuestionIndex).toBe(1)
+            app.handleKey('\x1b')
+            expect(app.state.currentQuestionIndex).toBe(0)
+            expect(app.state.activeOverlay).toBe('ask_question')
+            // the new answer takes the place of the old one
+            app.handleKey('2')
+            app.handleKey('1')
+            expect(await answers).toEqual({ 'First?': 'b', 'Second?': 'c' })
+
+            const none = app.askQuestion(questions)
+            app.handleKey('\x1b')
+            expect(await none).toEqual({})
+            expect(app.state.activeOverlay).toBe('none')
+            app.stop()
+        })
+
+        it('ctrl+c stops the turn and closes the question', async () => {
+            const app = new DifferentialApp({ terminal, width: 80, height: 24 })
+            app.start()
+            const order: string[] = []
+            ;(app as any).onAbortCallback = () => order.push('abort')
+            app.state.isStreaming = true
+            const answers = app.askQuestion(questions).then((result) => {
+                order.push('answer')
+                return result
+            })
+            app.handleKey('\x03')
+            expect(await answers).toEqual({})
+            expect(order).toEqual(['abort', 'answer'])
+            expect(app.state.pendingQuestions).toBeNull()
+            expect(app.state.activeOverlay).toBe('none')
+            app.stop()
+        })
+    })
+
     it('handles interactive plan approval requests', async () => {
         const app = new DifferentialApp({
             terminal,

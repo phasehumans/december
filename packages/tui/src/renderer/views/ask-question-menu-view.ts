@@ -1,6 +1,8 @@
 import { THEME } from '../../theme'
+import { stringWidth } from '../cell'
 import { drawText } from '../ui'
 
+import { wrapSegments } from './markdown'
 import { requestPanelCursor } from './panel'
 
 import type { ScreenBuffer } from '../buffer'
@@ -24,19 +26,51 @@ export interface AskQuestionMenuViewProps {
     customText?: string | null
 }
 
+/** a longer question ends with "…", so the options stay on the screen */
+const MAX_QUESTION_ROWS = 5
+
+const contentWidth = (width: number) =>
+    Math.max(20, width - THEME.padding.paddingLeft - THEME.padding.paddingRight)
+
+const counterText = (index: number, count: number) =>
+    count > 1 ? `  ${index + 1} of ${count}` : ''
+
+/** the question on as many rows as it needs: a question cut in the middle has no answer */
+const questionRows = (question: string, width: number, counter: string): string[] => {
+    const rows = wrapSegments(
+        [{ text: question.replace(/\s+/g, ' ').trim() }],
+        Math.max(10, width - counter.length)
+    ).map((line) =>
+        line
+            .map((segment) => segment.text)
+            .join('')
+            .trimEnd()
+    )
+    if (rows.length <= MAX_QUESTION_ROWS) return rows
+    const last = rows[MAX_QUESTION_ROWS - 1]!
+    return [...rows.slice(0, MAX_QUESTION_ROWS - 1), `${last.slice(0, -1)}…`]
+}
+
 export const AskQuestionMenuView = {
-    getHeight(optionsCount: number): number {
+    getHeight(props: {
+        questions: QuestionItem[]
+        currentQuestionIndex: number
+        width: number
+    }): number {
+        const question = props.questions[props.currentQuestionIndex]
+        const rows = questionRows(
+            question?.question ?? '',
+            contentWidth(props.width),
+            counterText(props.currentQuestionIndex, props.questions.length)
+        ).length
         // question, blank, options, "Type your own answer…", footer
-        return 4 + Math.max(1, optionsCount)
+        return Math.max(1, rows) + 3 + Math.max(1, question?.options?.length ?? 0)
     },
 
     render(buffer: ScreenBuffer, props: AskQuestionMenuViewProps): void {
         const x = (props.x ?? 0) + THEME.padding.paddingLeft
         let y = props.y
-        const width = Math.max(
-            20,
-            props.width - THEME.padding.paddingLeft - THEME.padding.paddingRight
-        )
+        const width = contentWidth(props.width)
 
         const questions = props.questions || []
         const currentQ = questions[props.currentQuestionIndex]
@@ -48,26 +82,23 @@ export const AskQuestionMenuView = {
         // K9: no divider line above the prompt; the question row starts it
 
         // The question is the only bold text on screen (T3.6)
-        const counter =
-            questions.length > 1 ? `  ${props.currentQuestionIndex + 1} of ${questions.length}` : ''
-        const maxQWidth = Math.max(10, width - counter.length)
-        const questionText =
-            currentQ.question.length > maxQWidth
-                ? `${currentQ.question.slice(0, maxQWidth - 1)}…`
-                : currentQ.question
-        drawText(buffer, questionText, {
-            x,
-            y,
-            style: { fg: THEME.colors.text, bold: true },
+        const counter = counterText(props.currentQuestionIndex, questions.length)
+        const rows = questionRows(currentQ.question, width, counter)
+        rows.forEach((row, idx) => {
+            drawText(buffer, row, {
+                x,
+                y: y + idx,
+                style: { fg: THEME.colors.text, bold: true },
+            })
         })
         if (counter) {
             drawText(buffer, counter, {
-                x: x + questionText.length,
+                x: x + stringWidth(rows[0] ?? ''),
                 y,
                 style: { fg: THEME.colors.dim },
             })
         }
-        y += 2
+        y += Math.max(1, rows.length) + 1
 
         options.forEach((opt, idx) => {
             const isHighlighted = idx === props.selectedIndex

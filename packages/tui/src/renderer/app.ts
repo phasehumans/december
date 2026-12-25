@@ -4002,15 +4002,19 @@ export class DifferentialApp {
     interruptTurn(): string | void {
         if (this.state.pendingToolCall) this.resolveToolPermission('deny')
         if (this.state.pendingPlan) this.resolvePlanApproval('reject')
-        if (this.state.pendingQuestions) {
-            const res = this.pendingQuestionResolver
-            this.pendingQuestionResolver = undefined
-            this.state.pendingQuestions = null
-            if (this.state.activeOverlay === 'ask_question') this.state.activeOverlay = 'none'
-            res?.({})
-        }
+        this.closeQuestion()
         if (!this.state.isStreaming) return
         this.handleAbortStream()
+    }
+
+    /** the turn ends while the agent waits for an answer: it gets none */
+    private closeQuestion(): void {
+        if (!this.state.pendingQuestions) return
+        const res = this.pendingQuestionResolver
+        this.pendingQuestionResolver = undefined
+        this.state.pendingQuestions = null
+        if (this.state.activeOverlay === 'ask_question') this.state.activeOverlay = 'none'
+        res?.({})
     }
 
     private submitCurrentQuestionAnswer(answer: string | string[]): void {
@@ -6369,6 +6373,15 @@ export class DifferentialApp {
 
         if (overlay === 'ask_question' && this.state.questionCustomText !== null) {
             this.state.questionCustomText = null
+            this.render()
+            return
+        }
+
+        // the footer says "esc back" from the second question on
+        if (overlay === 'ask_question' && this.state.currentQuestionIndex > 0) {
+            this.state.currentQuestionIndex -= 1
+            this.state.questionSelectedIndex = 0
+            this.state.questionSelectedMulti.clear()
             this.render()
             return
         }
@@ -10600,6 +10613,8 @@ export class DifferentialApp {
                 this.streamRenderTimer = null
             }
         }
+        // after the abort: the tool that waits for the answer ends in a stopped turn
+        this.closeQuestion()
         this.showToast('Aborted.', 'info')
         this.render()
     }
@@ -11400,8 +11415,11 @@ export class DifferentialApp {
             } else if (overlay === 'rewind') {
                 naturalHeight = RewindSelectMenuView.getHeight(this.state.rewindTurns.length)
             } else if (overlay === 'ask_question') {
-                const q = this.state.pendingQuestions?.[this.state.currentQuestionIndex]
-                naturalHeight = AskQuestionMenuView.getHeight(q?.options?.length || 0)
+                naturalHeight = AskQuestionMenuView.getHeight({
+                    questions: this.state.pendingQuestions ?? [],
+                    currentQuestionIndex: this.state.currentQuestionIndex,
+                    width,
+                })
             } else if (overlay === 'tool_permission') {
                 naturalHeight = ToolPermissionMenuView.getHeight(
                     this.state.pendingToolCall?.toolName || '',

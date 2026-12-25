@@ -87,7 +87,7 @@ export function getToolSummary(name: string, inputStr: string): string {
             case 'read_url_content':
                 return `WebSearch(${args.query || args.Url || args.url || ''})`.trim()
             case 'ask_question':
-                return `AskQuestion()`
+                return `AskQuestion(${args.questions?.[0]?.question || ''})`
             case 'update_plan': {
                 const items = Array.isArray(args.items) ? args.items : []
                 const done = items.filter((i: any) => i?.status === 'done').length
