@@ -24,6 +24,8 @@ export interface ProvisionSandboxInput {
     keepsWork?: boolean
     /** true once the user stopped the run: the setup commands end */
     isStopped?: () => boolean
+    /** the stop of the run: a clone in flight ends with its computer (#670) */
+    stopSignal?: AbortSignal
 }
 
 export interface ProvisionSandboxResult {
@@ -145,6 +147,8 @@ export interface ResumeSandboxInput {
     // used when the sandbox cannot be resumed and a new one is provisioned
     userId?: string
     secrets?: Array<{ key: string; value: string }>
+    isStopped?: () => boolean
+    stopSignal?: AbortSignal
 }
 
 export interface AcquireSessionSandboxInput {
@@ -153,6 +157,8 @@ export interface AcquireSessionSandboxInput {
     secrets?: Array<{ key: string; value: string }>
     /** true once the user stopped the run: a wait for a free computer ends */
     isStopped?: () => boolean
+    /** the same stop as a signal: it ends the clone of a new computer */
+    stopSignal?: AbortSignal
     /** tests: the clock and the wait between tries for a free computer */
     now?: () => number
     sleep?: (ms: number, isStopped: () => boolean) => Promise<void>

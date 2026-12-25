@@ -13,6 +13,7 @@ import { env } from '../../env'
 import { AppError } from '../../shared/appError'
 import { appCache } from '../../shared/cache'
 import { claimOnce, takeFlag } from '../../shared/claim-once'
+import { isRunMarked } from '../../shared/run-mark'
 import { cliDispatcher } from '../cli/cli.dispatcher'
 import { executeSandboxCommand, writeSandboxFile } from '../platform/platform.utils'
 import { sessionService } from '../session/session.service'
@@ -94,9 +95,12 @@ const loadSession = async (data: SessionRef): Promise<CommandSession> => {
     return session
 }
 
-/** commands that change the conversation wait until the agent stops */
-const assertIdle = (session: CommandSession) => {
-    if (WORKING_STATUSES.includes(session.vmStatus)) {
+/**
+ * commands that change the conversation wait until the agent stops. a stopped run shows as
+ * stopped while it still commits and pushes the files (#670): its run mark says it is not over
+ */
+const assertIdle = async (session: CommandSession) => {
+    if (WORKING_STATUSES.includes(session.vmStatus) || (await isRunMarked(session.id))) {
         throw new AppError(
             'December is working in this session. Stop it or wait until it ends.',
             409
@@ -220,7 +224,7 @@ const getContext = async (data: SessionRef): Promise<ContextUsage> => {
 const compactSession = async (data: CompactSession) => {
     const { userId, sessionId, focus } = data
     const session = await loadSession({ userId, sessionId })
-    assertIdle(session)
+    await assertIdle(session)
 
     const messages = await sessionCommandRepository.findContextMessages(
         session.id,
@@ -249,7 +253,7 @@ const compactSession = async (data: CompactSession) => {
 /** /clear: the agent starts the next message with an empty conversation */
 const clearSession = async (data: SessionRef) => {
     const session = await loadSession(data)
-    assertIdle(session)
+    await assertIdle(session)
     const last = await sessionCommandRepository.findLastSequence(session.id)
     const updated = await sessionCommandRepository.setContextStart(session.id, last + 1)
     return { contextStartSequence: updated.contextStartSequence }
@@ -318,7 +322,7 @@ const listTurns = async (data: SessionRef) => {
 const rewindSession = async (data: RewindSession) => {
     const { userId, sessionId, sequence } = data
     const session = await loadSession({ userId, sessionId })
-    assertIdle(session)
+    await assertIdle(session)
 
     const message = await sessionCommandRepository.findMessage(session.id, sequence)
     if (!message || message.role !== 'USER' || sequence < session.contextStartSequence) {

@@ -8,6 +8,7 @@ import { cliDispatcher } from '../../src/modules/cli/cli.dispatcher'
 import { setMockSandboxRunner } from '../../src/modules/platform/platform.utils'
 import { sessionService } from '../../src/modules/session/session.service'
 import { toReviewBlock } from '../../src/modules/session/session.utils'
+import { claimRun, releaseRun } from '../../src/shared/run-mark'
 import { authCookieToken, cleanupTestUser, getRandomIP, signInWithPassword } from '../helpers'
 
 import type { SandboxCommandOptions } from '../../src/modules/platform/platform.utils'
@@ -196,6 +197,21 @@ describe('Session commands (#632)', () => {
     })
 
     describe('/rewind', () => {
+        // #670: a stopped run shows as stopped while it still commits and pushes the files
+        it('waits while a stopped run still holds the session', async () => {
+            const session = await makeSession(2, machine)
+            const runId = await claimRun(session.id)
+            const commandsBefore = sandboxCommands.length
+            const res = await as(ownerToken).post(`/${session.id}/rewind`, { sequence: 3 })
+            expect(res.status).toBe(409)
+            expect(sandboxCommands).toHaveLength(commandsBefore)
+            expect(await prisma.message.count({ where: { sessionId: session.id } })).toBe(4)
+
+            await releaseRun(session.id, runId!)
+            const after = await as(ownerToken).post(`/${session.id}/rewind`, { sequence: 3 })
+            expect(after.status).toBe(200)
+        })
+
         it('lists the prompts and goes back to one, files and chat', async () => {
             const session = await makeSession(3, machine)
             const turns = await as(ownerToken).get(`/${session.id}/turns`)

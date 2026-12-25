@@ -1,3 +1,4 @@
+import { parseToolInput } from './utils/json'
 import { readToolPaths } from './utils/tool-paths'
 
 /**
@@ -24,28 +25,18 @@ const FILE_TARGET_KEYS = [
     'file',
 ] as const
 
-const parseInput = (input: unknown): Record<string, any> => {
-    if (input && typeof input === 'object') return input as Record<string, any>
-    if (typeof input === 'string' && input.trim()) {
-        try {
-            const parsed = JSON.parse(input)
-            return parsed && typeof parsed === 'object' ? parsed : {}
-        } catch {
-            // Intentionally swallowed: input that is not json has no targets
-            return {}
-        }
-    }
-    return {}
-}
+/** the command of a shell tool, in the order the bash tool reads its names */
+export const shellCommandOf = (input: Record<string, any>): string =>
+    String(input.command || input.cmd || input.CommandLine || '').trim()
 
 /**
  * The string a rule is matched against: the command line for shell tools,
  * `<tool>: <path>` for file tools, otherwise the tool name.
  */
 export function getPermissionTarget(toolCall: { name: string; input?: any }): string {
-    const input = parseInput(toolCall.input)
+    const input: Record<string, any> = parseToolInput(toolCall.input)
     if (SHELL_TOOL_NAMES.has(toolCall.name)) {
-        return String(input.CommandLine || input.command || toolCall.name).trim()
+        return shellCommandOf(input) || toolCall.name
     }
     if (input.paths) return `${toolCall.name}: ${readToolPaths(input).join(', ')}`
     for (const key of FILE_TARGET_KEYS) {
@@ -56,7 +47,7 @@ export function getPermissionTarget(toolCall: { name: string; input?: any }): st
 
 /** every target of a call: a read_file with several paths has one for each file */
 function getPermissionTargets(toolCall: { name: string; input?: any }): string[] {
-    const { paths } = parseInput(toolCall.input)
+    const { paths } = parseToolInput(toolCall.input)
     if (SHELL_TOOL_NAMES.has(toolCall.name) || !paths) {
         return [getPermissionTarget(toolCall)]
     }

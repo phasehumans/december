@@ -169,6 +169,36 @@ export const watchRunStop = (data: WatchRunStop): RunStop => {
     }
 }
 
+export interface StoppableStep<T> {
+    /** the step; it does not start when the run is already stopped */
+    run: () => Promise<T>
+    /** the stop signal of the run, none for a run with no stop watch */
+    signal?: AbortSignal
+}
+
+/**
+ * The result of a step of the setup of a run (the clone, the checkpoint, the MCP connects),
+ * null when the run is stopped before the step ends (#670). The stop does not end the step
+ * itself: who calls this waits for it before the run closes, or throws away the computer it
+ * works in.
+ */
+export const untilStopped = async <T>(data: StoppableStep<T>): Promise<{ value: T } | null> => {
+    const { run, signal } = data
+    if (signal?.aborted) return null
+    const step = run().then((value) => ({ value }))
+    if (!signal) return step
+    let onStop = () => {}
+    const stopped = new Promise<null>((resolve) => {
+        onStop = () => resolve(null)
+        signal.addEventListener('abort', onStop, { once: true })
+    })
+    try {
+        return await Promise.race([step, stopped])
+    } finally {
+        signal.removeEventListener('abort', onStop)
+    }
+}
+
 /** an event of the agent run, as the worker sends it to the server */
 export interface RunEvent {
     type?: string

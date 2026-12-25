@@ -54,6 +54,7 @@ import {
 } from './pr-opening'
 import { mergeSessionConfig } from './pull-request-tool'
 import { publishWhenReady, subscribeWhenReady } from './redis-subscriber'
+import { startRunClosing } from './run-closing'
 import { createRunReplay, createSaveQueue } from './run-replay'
 import { moveMessagesToEnd } from './run-steering'
 import { closeStoppedTurn, createInterruptHub } from './run-stop'
@@ -949,6 +950,8 @@ export async function processGrpcStream(
     // request and no "finished", its work is only backed up
     let runWaiting: RunWaiting | null = null
     const handedOff = () => options?.handOff?.requested() === true
+    // a stopped run that backs up its work (#670): ends just before the last write of the run
+    let endClosing: (() => Promise<void>) | null = null
 
     // the end of the run, once: the github step for sessions the github app started,
     // otherwise the task branch and pull request
@@ -962,6 +965,14 @@ export async function processGrpcStream(
         // the user. its work is committed and pushed to the task branch, so it is not only
         // in the sandbox
         if (runStopped || runWaiting) {
+            // the lists say stopped now, like the chat. the run mark stays until the push ended
+            if (runStopped) {
+                endClosing = await startRunClosing({
+                    sessionId,
+                    vmStatus: runHasError ? 'FAILED' : 'STOPPED',
+                })
+                await E2BSandboxService.announceSessionStatus({ sessionId })
+            }
             await backUpRunWork({ sessionId, sandbox: activeSandbox })
             await noteGithubRunPaused({
                 sessionId,
@@ -1370,6 +1381,7 @@ export async function processGrpcStream(
         console.log(
             `[WORKER LISTENER] Stream finished for session '${sessionId}'. Setting Prisma session status -> ${runFollows ? 'RUNNING (a run follows)' : hasError ? 'FAILED' : 'PARKED'}`
         )
+        await endClosing?.()
         await prisma.session
             .update({
                 where: { id: sessionId },
