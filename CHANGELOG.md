@@ -1,3 +1,34 @@
+## [0.4.28] - 2026-12-25
+
+### Features
+
+- _(cli)_ Download ripgrep when the computer has none
+- _(agent)_ Tell the model when it opens one file again and again
+- _(server,cli)_ The cost of a cloud session shows in the agents preview (#672)
+- December skills and plugins, installable web app, no plan sign-in for anthropic
+- _(shared,tools)_ Plugin catalog from skills v0.0.2 (#712)
+- Credit fee, mouse selection, pictures, pr checks, claude on vertex, cloud fixes
+
+### Bug Fixes
+
+- _(cli,tools)_ Make the tests pass on the ci machines (#703)
+- _(cli)_ Wait for the background task in its test, not a fixed time (#703)
+- _(providers,server,agent,cli)_ A long silent thought is not a quiet model
+- _(cli,shared)_ The safety checks see the calls of the model
+- _(web,worker,server)_ A stop shows at once, and the waiting line names the computer while it starts (#670, #677)
+- _(worker)_ Browser tests run in the chrome on the screen, and pictures wait for a css transition (#679, #681)
+- _(worker)_ The terminal replay starts at a clean place, old claims are removed (#664)
+- _(cli,agent,tools)_ The terminal agent can ask a question, search without rg, check @problems and fill in react forms (#706)
+- _(web)_ The pull requests tab counts late pull requests, and offers none with no repository (#680, #686)
+
+### Testing
+
+- _(cli,tools)_ Put fakes back, so the order of the test files does not matter
+
+### Miscellaneous Tasks
+
+- Use the bun version of package.json in every workflow
+
 ## [0.4.27] - 2026-12-24
 
 ### Features
@@ -40,6 +71,7 @@
 ### Miscellaneous Tasks
 
 - _(docs)_ Better google results, no open source wording
+- _(release)_ V0.4.27
 
 ## [0.4.26] - 2026-12-20
 

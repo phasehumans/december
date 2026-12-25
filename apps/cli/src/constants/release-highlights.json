@@ -1,9 +1,9 @@
 {
-    "version": "0.4.27",
-    "title": "What's New in v0.4.27",
+    "version": "0.4.28",
+    "title": "What's New in v0.4.28",
     "bullets": [
-        "New tagline, a coding agent with its own computer",
-        "Cloud agent clip popup and crew row on the landing page, home prompt text fix"
+        "Download ripgrep when the computer has none",
+        "Tell the model when it opens one file again and again"
     ],
     "url": "https://trydecember.com/docs/changelog"
 }

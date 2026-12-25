@@ -10,5 +10,6 @@
     "0.4.24": "A new computer tab and a code editor in December Cloud",
     "0.4.25": "One-command CLI installers, and an Ubuntu computer in December Cloud",
     "0.4.26": "One list for all your sessions with /agents, here and in December Cloud",
-    "0.4.27": "A calmer terminal chat that shows the thoughts of the model"
+    "0.4.27": "A calmer terminal chat that shows the thoughts of the model",
+    "0.4.28": "Select text with the mouse, and pictures in the terminal agent"
 }
