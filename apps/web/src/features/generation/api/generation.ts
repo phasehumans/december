@@ -730,6 +730,24 @@ const dispatchRunClosed = (raw: any) => {
     }
 }
 
+// the socket stays in the room of every session opened before: a pull request of another
+// session is not put on the one on screen
+const showPullRequest = (sessionId: string, pullRequest: unknown) => {
+    const store = useAppStore.getState()
+    if (pullRequest !== undefined && sessionId === store.activeProjectId) {
+        store.setPullRequest(pullRequest)
+    }
+}
+
+// a pull request is opened after its run ended, when the stream of the run no longer listens:
+// an event that names its session is read here, stream or not (#680)
+const dispatchPullRequest = (raw: any) => {
+    if (raw?.type !== 'PullRequestUpdate') return
+    const event = normalizeAgentStreamEvent(raw)
+    if (event.type !== 'PullRequestUpdate' || !event.data.sessionId) return
+    showPullRequest(event.data.sessionId, event.data.pullRequest)
+}
+
 export const getSharedSocket = (): ReturnType<typeof io> => {
     if (!sharedSocket || sharedSocket.disconnected) {
         const baseUrl = getWebSocketUrl()
@@ -747,6 +765,8 @@ export const getSharedSocket = (): ReturnType<typeof io> => {
     sharedSocket.on('prompt_queued', dispatchPromptQueued)
     sharedSocket.off('agent_event', dispatchRunClosed)
     sharedSocket.on('agent_event', dispatchRunClosed)
+    sharedSocket.off('agent_event', dispatchPullRequest)
+    sharedSocket.on('agent_event', dispatchPullRequest)
     return sharedSocket
 }
 
@@ -932,29 +952,12 @@ const runOverSocket = async (
             }
         }
 
-        // the socket stays in the room of every session opened before: a pull request of
-        // another session is not put on the one on screen
-        const applyPullRequestUpdate = (event: GenerationStreamEvent) => {
-            if (event.type !== 'PullRequestUpdate') return
-            const forSession = event.data?.sessionId ?? sessionId
-            const store = useAppStore.getState()
-            if (event.data?.pullRequest !== undefined && forSession === store.activeProjectId) {
-                store.setPullRequest(event.data.pullRequest)
-            }
-        }
-
         function handleAgentEvent(rawEvent: any, fromReplay = false) {
             // the socket stays in the room of every session opened before: the server names
             // the session of each event, and this stream drops the events of other sessions
             // (the end of another run must not end this one)
             const eventSession = eventSessionIdOf(rawEvent)
-            if (eventSession !== null && eventSession !== sessionId) {
-                // a pull request is opened after its run ended (and its stream closed): it
-                // is put on the session it names when that one is on screen
-                const other = normalizeAgentStreamEvent(rawEvent)
-                if (other.type === 'PullRequestUpdate') applyPullRequestUpdate(other)
-                return
-            }
+            if (eventSession !== null && eventSession !== sessionId) return
             // S2-A: live events wait while the kept ones are read; an event already shown
             // (in the kept list and live both) shows once
             if (catchingUp && !fromReplay) {
@@ -991,7 +994,10 @@ const runOverSocket = async (
                 }
             }
 
-            if (streamEvent.type === 'PullRequestUpdate') applyPullRequestUpdate(streamEvent)
+            // one that names its session is already shown (dispatchPullRequest)
+            if (streamEvent.type === 'PullRequestUpdate' && !streamEvent.data.sessionId) {
+                showPullRequest(sessionId, streamEvent.data.pullRequest)
+            }
 
             if (streamEvent.type === 'PreviewPortDetected') {
                 // the Computer tab's ports, also when no preview session is open (B1)

@@ -5,7 +5,12 @@ import React from 'react'
 import { MemoryRouter } from 'react-router-dom'
 
 import { useAppStore } from '../src/app/store'
+import { getSharedSocket } from '../src/features/generation/api/generation'
 import { PullRequestsWorkspace } from '../src/features/preview/components/PullRequestsWorkspace'
+import {
+    pullRequestListOf,
+    useSessionPullRequests,
+} from '../src/features/preview/hooks/useSessionPullRequests'
 import { pullRequestReviewAPI } from '../src/features/pullrequests/api/pullRequestReview'
 import { sessionAPI } from '../src/features/sessions/api/session'
 import { useSessionController } from '../src/features/sessions/hooks/useSessionController'
@@ -32,6 +37,71 @@ const render = (ui: React.ReactElement) =>
             <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
         ),
     })
+
+// #680: the count of the tab, after a run whose stream is closed
+describe('the pull requests of a session, live', () => {
+    const SESSION = 'sess-live-count'
+    const pullRequest = {
+        prNumber: 1,
+        title: 'Add dark mode',
+        state: 'open',
+        headRef: 'december/x',
+    }
+    let saved: { pullRequest: any; pullRequests?: any[] }
+    const fire = (event: unknown) =>
+        act(() => {
+            const socket = getSharedSocket()
+            for (const listener of [...socket.listeners('agent_event')]) (listener as any)(event)
+        })
+    const renderCount = async () => {
+        const hook = renderHook(
+            () =>
+                pullRequestListOf(
+                    useSessionPullRequests(SESSION).data,
+                    useAppStore((state) => state.pullRequest)
+                ).length,
+            {
+                wrapper: ({ children }: { children: React.ReactNode }) => (
+                    <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
+                ),
+            }
+        )
+        await waitFor(() => expect(sessionAPI.getSessionPullRequests).toHaveBeenCalledTimes(1))
+        expect(hook.result.current).toBe(0)
+        return hook.result
+    }
+
+    beforeEach(() => {
+        saved = { pullRequest: null }
+        sessionAPI.getSessionPullRequests = mock(async () => saved) as any
+        useAppStore.setState({ pullRequest: null, activeProjectId: SESSION } as any)
+    })
+
+    afterEach(() => {
+        cleanup()
+        getSharedSocket().off('agent_event')
+        useAppStore.setState({ pullRequest: null, activeProjectId: null } as any)
+    })
+
+    test('counts the pull request the worker opened at the end of the run', async () => {
+        const count = await renderCount()
+        saved = { pullRequest, pullRequests: [pullRequest] }
+        fire({ type: 'AgentEnd', sessionId: SESSION })
+        fire({ type: 'PullRequestUpdate', sessionId: SESSION, pullRequest })
+        expect(count.current).toBe(1)
+        // the list of the server is read again too
+        await waitFor(() => expect(sessionAPI.getSessionPullRequests).toHaveBeenCalledTimes(2))
+    })
+
+    test('counts one that came with no event, when the worker is done with the run', async () => {
+        const count = await renderCount()
+        saved = { pullRequest, pullRequests: [pullRequest] }
+        fire({ type: 'RunClosed', sessionId: 'another-session', runFollows: false })
+        expect(sessionAPI.getSessionPullRequests).toHaveBeenCalledTimes(1)
+        fire({ type: 'RunClosed', sessionId: SESSION, runFollows: false })
+        await waitFor(() => expect(count.current).toBe(1))
+    })
+})
 
 describe('Functional Pull Requests Workspace (Ticket #587)', () => {
     beforeEach(() => {
