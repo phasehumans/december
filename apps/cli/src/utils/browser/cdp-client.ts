@@ -7,6 +7,8 @@ export interface CdpOptions {
     chromePath: string
     headless?: boolean
     timeoutMs?: number
+    /** how long click and type wait for their element */
+    elementTimeoutMs?: number
 }
 
 export interface CdpNavigateResult {
@@ -23,6 +25,125 @@ export interface CdpActionResult {
     consoleErrors?: string[]
     networkErrors?: string[]
     error?: string
+}
+
+const ELEMENT_TIMEOUT_MS = 10_000
+const ELEMENT_POLL_MS = 100
+const MAX_SHOWN_VALUE_CHARS = 200
+
+/** a CSS selector, else the text of a button, or the name, id or placeholder of a field */
+const FIND_ELEMENT = `
+    function(sel, action) {
+        var el = null;
+        try {
+            el = document.querySelector(sel);
+        } catch (e) {
+            // not a CSS selector ("Save & close"): it is a text
+        }
+        if (el && action === 'type' && el.tagName === 'LABEL' && el.control) return el.control;
+        if (el) return el;
+        if (action === 'click') {
+            var buttons = Array.from(document.querySelectorAll('button, a, input[type=button], input[type=submit], [role=button]'));
+            return buttons.find(function(b) {
+                return (b.textContent || b.value || '').trim().toLowerCase() === sel.trim().toLowerCase();
+            }) || null;
+        }
+        var inputs = Array.from(document.querySelectorAll('input, textarea, select'));
+        return inputs.find(function(i) {
+            return i.name === sel || i.id === sel || i.placeholder === sel;
+        }) || null;
+    }
+`
+
+/** what the element is, and its value now. The value of a password never leaves the page */
+const READ_ELEMENT = `
+    function(typed) {
+        var tag = this.tagName;
+        var type = tag === 'INPUT' ? this.type : '';
+        var kind = 'none';
+        if (this.isContentEditable) kind = 'editable';
+        else if (tag === 'TEXTAREA') kind = 'text';
+        else if (tag === 'SELECT') kind = 'select';
+        else if (tag === 'INPUT') {
+            if (['date', 'time', 'month', 'week', 'datetime-local', 'color', 'range'].indexOf(type) !== -1) kind = 'set';
+            else if (['checkbox', 'radio', 'button', 'submit', 'reset', 'image', 'file'].indexOf(type) === -1) kind = 'text';
+        }
+        var secret = type === 'password' ||
+            /passw(or)?d/i.test([this.name, this.id, this.autocomplete].join(' '));
+        var value = kind === 'none' ? '' : kind === 'editable' ? this.innerText : this.value;
+        var same = function(a, b) {
+            var clean = function(t) { return String(t).replace(/\\r\\n?/g, '\\n').replace(/\\u00a0/g, ' ').trim(); };
+            return clean(a) === clean(b);
+        };
+        return {
+            tagName: tag,
+            type: type,
+            kind: kind,
+            connected: this.isConnected,
+            disabled: this.matches(':disabled'),
+            readOnly: Boolean(this.readOnly),
+            secret: secret,
+            empty: value === '',
+            isTyped: typeof typed === 'string' && same(value, typed),
+            value: secret ? undefined : value
+        };
+    }
+`
+
+/** focus the field and select its text, so the typed text replaces it */
+const FOCUS_AND_SELECT = `
+    function() {
+        this.scrollIntoView({ behavior: 'instant', block: 'center' });
+        this.focus();
+        if (this.isContentEditable) {
+            var range = document.createRange();
+            range.selectNodeContents(this);
+            var selection = window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+        } else {
+            this.select();
+        }
+    }
+`
+
+/**
+ * A select and a date field take no typed text. The value goes in through the setter of the
+ * browser: React wraps the one of the element and misses the change.
+ */
+const SET_VALUE = `
+    function(text) {
+        var value = text;
+        if (this.tagName === 'SELECT') {
+            var wanted = text.trim().toLowerCase();
+            var options = Array.from(this.options);
+            var option = options.find(function(o) { return o.value === text; }) ||
+                options.find(function(o) { return o.text.trim().toLowerCase() === wanted; });
+            if (!option) return { options: options.slice(0, 20).map(function(o) { return o.text.trim(); }) };
+            value = option.value;
+        }
+        this.focus();
+        var proto = this.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+        Object.getOwnPropertyDescriptor(proto, 'value').set.call(this, value);
+        this.dispatchEvent(new Event('input', { bubbles: true }));
+        this.dispatchEvent(new Event('change', { bubbles: true }));
+        return { value: value };
+    }
+`
+
+interface ElementState {
+    tagName: string
+    type: string
+    kind: 'text' | 'editable' | 'select' | 'set' | 'none'
+    connected: boolean
+    disabled: boolean
+    readOnly: boolean
+    /** a password field: `value` is not set */
+    secret: boolean
+    empty: boolean
+    /** the value is the text that was typed */
+    isTyped: boolean
+    value?: string
 }
 
 export class CdpBrowserSession {
@@ -245,99 +366,184 @@ export class CdpBrowserSession {
         }
     }
 
-    public async click(selector: string): Promise<CdpActionResult> {
-        const expression = `
-            (function(sel) {
-                var el = document.querySelector(sel);
-                if (!el) {
-                    var buttons = Array.from(document.querySelectorAll('button, a, input[type=button], input[type=submit], [role=button]'));
-                    el = buttons.find(function(b) {
-                        return (b.textContent || '').trim().toLowerCase() === sel.trim().toLowerCase();
-                    });
-                }
-                if (!el) {
-                    return { success: false, error: 'Could not find element matching: ' + sel };
-                }
-                el.scrollIntoView({ behavior: 'instant', block: 'center' });
-                el.click();
-                return {
-                    success: true,
-                    tagName: el.tagName,
-                    text: (el.textContent || '').trim().slice(0, 50)
-                };
-            })(${JSON.stringify(selector)})
-        `
-
-        const evalRes = await this.sendSessionCommand('Runtime.evaluate', {
-            expression,
-            returnByValue: true,
-        })
-
-        const result = evalRes?.result?.value
-        if (!result || !result.success) {
-            return {
-                success: false,
-                output: '',
-                error: result?.error || `Element "${selector}" not found.`,
-                consoleErrors: [...this.consoleErrors],
-                networkErrors: [...this.networkErrors],
-            }
-        }
-
-        // Wait 300ms for DOM reactions or navigation
-        await new Promise((r) => setTimeout(r, 300))
-
+    private result(outcome: { output: string } | { error: string }): CdpActionResult {
         return {
-            success: true,
-            output: `Clicked <${result.tagName}>: "${result.text || selector}"`,
+            success: 'output' in outcome,
+            output: '',
+            ...outcome,
             consoleErrors: [...this.consoleErrors],
             networkErrors: [...this.networkErrors],
         }
     }
 
-    public async type(selector: string, text: string): Promise<CdpActionResult> {
-        const expression = `
-            (function(sel, val) {
-                var el = document.querySelector(sel);
-                if (!el) {
-                    var inputs = Array.from(document.querySelectorAll('input, textarea'));
-                    el = inputs.find(function(i) {
-                        return i.name === sel || i.id === sel || i.placeholder === sel;
-                    });
-                }
-                if (!el) {
-                    return { success: false, error: 'Could not find input element matching: ' + sel };
-                }
-                el.focus();
-                el.value = val;
-                el.dispatchEvent(new Event('input', { bubbles: true }));
-                el.dispatchEvent(new Event('change', { bubbles: true }));
-                return { success: true, tagName: el.tagName, value: el.value };
-            })(${JSON.stringify(selector)}, ${JSON.stringify(text)})
-        `
-
-        const evalRes = await this.sendSessionCommand('Runtime.evaluate', {
-            expression,
-            returnByValue: true,
+    /** the handle of the element in the page, or undefined when it is not there */
+    private async findElement(
+        selector: string,
+        action: 'click' | 'type'
+    ): Promise<string | undefined> {
+        const res = await this.sendSessionCommand('Runtime.evaluate', {
+            expression: `(${FIND_ELEMENT})(${JSON.stringify(selector)}, ${JSON.stringify(action)})`,
         })
+        return res?.result?.objectId
+    }
 
-        const result = evalRes?.result?.value
-        if (!result || !result.success) {
-            return {
-                success: false,
-                output: '',
-                error: result?.error || `Input element "${selector}" not found.`,
-                consoleErrors: [...this.consoleErrors],
-                networkErrors: [...this.networkErrors],
+    /** runs a function of the page with the element as `this` */
+    private async callOn<T>(objectId: string, source: string, ...args: unknown[]): Promise<T> {
+        const res = await this.sendSessionCommand('Runtime.callFunctionOn', {
+            objectId,
+            functionDeclaration: source,
+            arguments: args.map((value) => ({ value })),
+            returnByValue: true,
+            userGesture: true,
+        })
+        if (res?.exceptionDetails) {
+            const { exception, text } = res.exceptionDetails
+            throw new Error(exception?.description || text || 'The page threw an error.')
+        }
+        return res?.result?.value
+    }
+
+    /** waits until the element is there and can be used: an app shows it after its data loads */
+    private async waitForElement(
+        selector: string,
+        action: 'click' | 'type'
+    ): Promise<{ objectId: string; state: ElementState } | { error: string }> {
+        const timeoutMs = this.options.elementTimeoutMs ?? ELEMENT_TIMEOUT_MS
+        const deadline = Date.now() + timeoutMs
+        let problem = ''
+        do {
+            try {
+                const objectId = await this.findElement(selector, action)
+                problem = 'Could not find element matching'
+                if (objectId) {
+                    const state = await this.callOn<ElementState>(objectId, READ_ELEMENT)
+                    if (state.disabled) problem = 'The element is disabled'
+                    else if (action === 'type' && state.readOnly) problem = 'The field is read-only'
+                    else return { objectId, state }
+                }
+            } catch (err) {
+                // the page loads a new document: the element can be in that one
+                if (this.ws?.readyState !== WebSocket.OPEN) throw err
             }
+            await new Promise((r) => setTimeout(r, ELEMENT_POLL_MS))
+        } while (Date.now() < deadline)
+        return {
+            error: `${problem || 'Could not find element matching'}: ${selector} (waited ${Math.round(timeoutMs / 1000)} s)`,
+        }
+    }
+
+    public async click(selector: string): Promise<CdpActionResult> {
+        const target = await this.waitForElement(selector, 'click')
+        if ('error' in target) return this.result(target)
+
+        const clicked = await this.callOn<{ tagName: string; text: string }>(
+            target.objectId,
+            `function() {
+                this.scrollIntoView({ behavior: 'instant', block: 'center' });
+                var clicked = { tagName: this.tagName, text: (this.textContent || '').trim().slice(0, 50) };
+                this.click();
+                return clicked;
+            }`
+        )
+
+        // Wait 300ms for DOM reactions or navigation
+        await new Promise((r) => setTimeout(r, 300))
+
+        return this.result({
+            output: `Clicked <${clicked.tagName}>: "${clicked.text || selector}"`,
+        })
+    }
+
+    /**
+     * Types as a user does: the browser itself puts the text in the focused field, so React
+     * and other frameworks see the change. The result says what the field has after that.
+     */
+    public async type(selector: string, text: string): Promise<CdpActionResult> {
+        const target = await this.waitForElement(selector, 'type')
+        if ('error' in target) return this.result(target)
+        const { objectId, state } = target
+        const field = `<${state.tagName}> (${selector})`
+
+        if (state.kind === 'none') {
+            return this.result({
+                error: `${field} is no text field${state.type ? ` (type="${state.type}")` : ''}. Use click for a checkbox, a radio button or a button.`,
+            })
         }
 
-        return {
-            success: true,
-            output: `Typed "${text}" into <${result.tagName}> (${selector})`,
-            consoleErrors: [...this.consoleErrors],
-            networkErrors: [...this.networkErrors],
+        // what the field must have at the end: the value of a select is not its label
+        let wanted = text
+        if (state.kind === 'select' || state.kind === 'set') {
+            const set = await this.callOn<{ value?: string; options?: string[] }>(
+                objectId,
+                SET_VALUE,
+                text
+            )
+            if (set.value === undefined) {
+                return this.result({
+                    error: `${field} has no option "${text}". Options: ${(set.options ?? []).join(', ')}`,
+                })
+            }
+            wanted = set.value
+        } else {
+            // a window that is behind another one gets no key input without this
+            await this.sendSessionCommand('Emulation.setFocusEmulationEnabled', {
+                enabled: true,
+            }).catch(() => {
+                // Intentionally swallowed: an old Chrome has no such command
+            })
+            await this.callOn(objectId, FOCUS_AND_SELECT)
+            if (text) {
+                await this.sendSessionCommand('Input.insertText', { text })
+            } else if (!state.empty) {
+                const key = {
+                    key: 'Backspace',
+                    code: 'Backspace',
+                    windowsVirtualKeyCode: 8,
+                }
+                await this.sendSessionCommand('Input.dispatchKeyEvent', {
+                    type: 'rawKeyDown',
+                    ...key,
+                })
+                await this.sendSessionCommand('Input.dispatchKeyEvent', { type: 'keyUp', ...key })
+            }
+            // a browser sends "change" when the field loses focus, and click does not move it
+            await this.callOn(
+                objectId,
+                `function() { this.dispatchEvent(new Event('change', { bubbles: true })); }`
+            )
         }
+
+        // the page can put its own value back, or draw a new field in place of this one
+        await new Promise((r) => setTimeout(r, 100))
+        let after = await this.callOn<ElementState>(objectId, READ_ELEMENT, wanted)
+        if (!after.connected) {
+            const newId = await this.findElement(selector, 'type')
+            if (newId) after = await this.callOn<ElementState>(newId, READ_ELEMENT, wanted)
+        }
+
+        const secret = state.secret || after.secret
+        const shown = secret ? undefined : (after.value ?? '').slice(0, MAX_SHOWN_VALUE_CHARS)
+        if (after.isTyped) {
+            return this.result({
+                output:
+                    shown === undefined
+                        ? `Typed into ${field}. The field has the typed text (a password is not shown).`
+                        : `Typed into ${field}. The field now has: "${shown}"`,
+            })
+        }
+        // nothing the user typed is there: the same value as before, or none
+        if (after.empty || (!secret && after.value === state.value)) {
+            const hint = state.kind === 'set' ? ' Use a value such as 2026-01-31 or 13:45.' : ''
+            return this.result({
+                error: `${field} did not keep the text. ${shown ? `It still has: "${shown}"` : after.empty ? 'It is empty.' : ''}${hint}`.trim(),
+            })
+        }
+        return this.result({
+            output:
+                shown === undefined
+                    ? `Typed into ${field}, but the field has another text than the typed one (a password is not shown).`
+                    : `Typed into ${field}, but the page changed the text. The field now has: "${shown}"`,
+        })
     }
 
     public async screenshot(fullPage = false, outputPath?: string): Promise<CdpActionResult> {
