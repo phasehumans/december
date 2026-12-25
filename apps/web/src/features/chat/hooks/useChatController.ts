@@ -313,6 +313,12 @@ export const useChatController = (
                 if (step && messageId) useAppStore.getState().setAssistantSetupStep(messageId, step)
                 return true
             }
+            if (event.type === 'TurnStart') {
+                // the computer is up and the model is asked now: the live line may name it
+                const messageId = activeAssistantMessageIdRef.current
+                if (messageId) useAppStore.getState().markAgentStarted(messageId)
+                return false
+            }
             if (event.type === 'TurnLimitReached') {
                 // ST1-B: "Step limit reached" with Continue ends the turn
                 const messageId = activeAssistantMessageIdRef.current
@@ -891,6 +897,7 @@ export const useChatController = (
                     type: 'text',
                     status: 'thinking',
                     local: true,
+                    agentStartedAt: null,
                     createdAt: sentAt,
                 }
 
@@ -988,6 +995,7 @@ export const useChatController = (
                 type: 'text',
                 status: 'thinking',
                 local: true,
+                agentStartedAt: null,
                 createdAt: sentAt,
             }
 

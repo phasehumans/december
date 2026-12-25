@@ -83,6 +83,46 @@ describe('the live line states', () => {
         expect(view.meta).toBe('9s · waiting on provider')
     })
 
+    // #677: the provider is named only when a model request can be out
+    test('while the computer starts, the line names its step, never the provider', () => {
+        const tracker = new ActivityTracker()
+        const start = (startStep?: string) => ({ blocks: [], awaitsAgent: true, startStep })
+        const quiet = { firstTokenAt: 0, lastActivityAt: T0 }
+        const computer = tracker.view(start('Starting computer'), times(112_000, quiet))
+        expect(computer.sentence).toBe('Starting computer')
+        expect(computer.meta).toBe('1m 52s')
+        expect(computer.warn).toBe(false)
+        // the next step shows at once
+        const clone = tracker.view(start('Cloning acme/web on main'), times(113_000, quiet))
+        expect(clone.sentence).toBe('Cloning acme/web on main')
+        expect(clone.meta).toBe('1m 53s')
+    })
+
+    test('a start with no known step says no reason', () => {
+        const tracker = new ActivityTracker()
+        const input = { blocks: [], awaitsAgent: true }
+        const quiet = { firstTokenAt: 0, lastActivityAt: T0 }
+        expect(tracker.view(input, times(2000, quiet)).sentence).toBe('Thinking')
+        const view = tracker.view(input, times(30_000, quiet))
+        expect(view.sentence).toBe('Working')
+        expect(view.meta).toBe('30s')
+        expect(view.warn).toBe(false)
+    })
+
+    test('the wait for the provider counts from the start of the agent', () => {
+        const tracker = new ActivityTracker()
+        const input = { blocks: [] }
+        const since = (offset: number) => ({
+            ...times(offset, { firstTokenAt: 0, lastActivityAt: T0 }),
+            agentStartedAt: T0 + 112_000,
+        })
+        expect(tracker.view(input, since(113_000)).meta).toBe('1m 53s')
+        expect(tracker.view(input, since(121_000)).meta).toBe('2m 01s · waiting on provider')
+        const stalled = tracker.view(input, since(134_000))
+        expect(stalled.sentence).toBe('Still waiting on the provider')
+        expect(stalled.meta).toBe('2m 14s · no response for 22s')
+    })
+
     test('nothing for 20s is a stall, in the warning colour', () => {
         const tracker = new ActivityTracker()
         const blocks: MessageBlock[] = [{ type: 'text', content: 'Looking at it' }]

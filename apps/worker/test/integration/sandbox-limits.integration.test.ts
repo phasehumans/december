@@ -1,8 +1,9 @@
 import { createPrismaClient, prisma } from '@december/database'
 import { DEFAULT_MAX_RUNNING_COMPUTERS } from '@december/shared'
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
+import Redis from 'ioredis'
 
-import { E2BSandboxService } from '../../src/e2b-sandbox.service'
+import { E2BSandboxService, WAKE_FAILED_WORDS } from '../../src/e2b-sandbox.service'
 import {
     IdleSandboxSweeper,
     maxRunningSandboxesPerUser,
@@ -415,6 +416,104 @@ describe('sandbox limits (#624 part 4)', () => {
         await E2BSandboxService.acquireSessionSandbox({ sessionId: session.id, userId })
 
         expect(resumed).toEqual([`vm-held-${stamp}`])
+        E2BSandboxService.resetMockClient()
+    })
+
+    it('a follow-up tells the open tabs that a paused or stopped computer starts and runs', async () => {
+        await clearSessions()
+        const session = await prisma.session.create({
+            data: {
+                userId,
+                title: 'told',
+                vmId: `vm-told-${stamp}`,
+                vmStatus: 'STOPPED',
+                sandboxStatus: 'PAUSED',
+            },
+        })
+        // the state a tab reads when it hears each event (undefined: another event)
+        const heard: Array<[string, Promise<string | null | undefined>]> = []
+        const sub = new Redis(process.env.REDIS_URL!)
+        await sub.subscribe(`session_events:${session.id}`)
+        sub.on('message', (_channel, message) => {
+            const event = JSON.parse(message)
+            if (event.type === 'SandboxStatus') {
+                heard.push([event.sandboxStatus, sandboxOf(session.id)])
+            }
+        })
+        const states = async () =>
+            Promise.all(heard.splice(0).map(async ([event, saved]) => [event, await saved]))
+        E2BSandboxService.setMockClient({
+            resume: async ({ snapshotId }: any) => {
+                await new Promise((resolve) => setTimeout(resolve, 150))
+                return { sandboxId: snapshotId }
+            },
+            create: async () => {
+                await new Promise((resolve) => setTimeout(resolve, 150))
+                return { sandboxId: `vm-again-${stamp}` }
+            },
+            stillThere: async () => false,
+        })
+        const settled = () => new Promise((resolve) => setTimeout(resolve, 100))
+        const expected = [
+            ['STARTING', 'STARTING'],
+            ['RUNNING', 'RUNNING'],
+        ]
+
+        await E2BSandboxService.acquireSessionSandbox({ sessionId: session.id, userId })
+        await settled()
+        expect(await states()).toEqual(expected)
+
+        // the computer still runs for the next prompt: nothing changed, nothing is said
+        await E2BSandboxService.acquireSessionSandbox({ sessionId: session.id, userId })
+        await settled()
+        expect(await states()).toEqual([])
+
+        await prisma.session.update({
+            where: { id: session.id },
+            data: { sandboxStatus: 'STOPPED', vmStatus: 'STOPPED' },
+        })
+        await E2BSandboxService.acquireSessionSandbox({ sessionId: session.id, userId })
+        await settled()
+        expect(await states()).toEqual(expected)
+
+        await sub.quit()
+        E2BSandboxService.resetMockClient()
+    })
+
+    it('a resume that failed leaves the computer paused, so the next prompt resumes it', async () => {
+        await clearSessions()
+        const session = await prisma.session.create({
+            data: {
+                userId,
+                title: 'kept',
+                vmId: `vm-kept-${stamp}`,
+                vmStatus: 'STOPPED',
+                sandboxStatus: 'PAUSED',
+            },
+        })
+        let e2bAnswers = false
+        E2BSandboxService.setMockClient({
+            resume: async ({ snapshotId }: any) => {
+                if (!e2bAnswers) throw new Error('request timed out')
+                return { sandboxId: snapshotId }
+            },
+            create: async () => {
+                throw new Error('a paused session must not get a new sandbox')
+            },
+        })
+        const error = await E2BSandboxService.acquireSessionSandbox({
+            sessionId: session.id,
+            userId,
+        }).catch((e: unknown) => e)
+        expect((error as Error).message).toBe(WAKE_FAILED_WORDS)
+        expect(await sandboxOf(session.id)).toBe('PAUSED')
+
+        e2bAnswers = true
+        const result = await E2BSandboxService.acquireSessionSandbox({
+            sessionId: session.id,
+            userId,
+        })
+        expect(result.sandboxId).toBe(`vm-kept-${stamp}`)
         E2BSandboxService.resetMockClient()
     })
 

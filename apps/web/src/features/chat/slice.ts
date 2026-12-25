@@ -27,6 +27,7 @@ export interface ChatSlice {
     setAssistantStatusMessage: (messageId: string, statusMessage?: string) => void
     /** a step of the run's start (S3): a later event of the same step replaces it */
     setAssistantSetupStep: (messageId: string, step: SetupStep) => void
+    markAgentStarted: (messageId: string) => void
     appendThinkingChunk: (messageId: string, chunk: string) => void
     appendStreamChunk: (messageId: string, chunk: string) => void
     addToolCallBlock: (
@@ -167,6 +168,11 @@ export const createChatSlice: StateCreator<ChatSlice> = (set, get) => ({
             ...message,
             setupSteps: upsertSetupStep(message.setupSteps ?? [], step),
         }))
+    },
+    markAgentStarted: (messageId) => {
+        get().updateAssistantMessage(messageId, (message) =>
+            message.agentStartedAt === null ? { ...message, agentStartedAt: Date.now() } : message
+        )
     },
     appendThinkingChunk: (messageId, chunk) => {
         get().updateAssistantMessage(messageId, (message) => {

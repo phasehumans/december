@@ -1341,7 +1341,13 @@ const resumeSandbox = async (data: ResumeSandboxInput): Promise<ProvisionSandbox
         // any other failure keeps it: a new empty sandbox would hide the session's files
         if (isSandboxGone(e)) return provisionSandbox({ sessionId, userId, secrets })
         // the run ends here with the error in the chat, like a sandbox that did not start.
-        // the sandbox stays paused with its files, and the next prompt resumes it
+        // the sandbox stays paused with its files, and the next prompt resumes it: a session
+        // left as starting would get a new empty sandbox then
+        await releaseSandboxSlot({ sessionId, sandboxStatus: 'PAUSED' })
+        await emitSessionEvent({
+            sessionId,
+            event: { type: 'SandboxStatus', sandboxStatus: 'PAUSED' },
+        })
         await emitRunFailure({
             sessionId,
             error: {
@@ -1566,14 +1572,24 @@ const startSessionSandbox = async (
             // marked stopped, but its sandbox is still on E2B: it has the session's files
             (previous?.sandboxStatus === 'STOPPED' &&
                 (await sandboxStillThere({ sandboxId: vmId }))))
-    if (canResume) {
-        runTiming.setSource(sessionId, 'resumed')
-        return runTiming.step(sessionId, 'resume', () =>
-            resumeSandbox({ sessionId, snapshotId: vmId, userId, secrets })
-        )
-    }
+    if (canResume) runTiming.setSource(sessionId, 'resumed')
 
-    return provisionSandbox({ sessionId, userId, secrets, isStopped })
+    // the Computer tab and the chat of a session that was paused or stopped read its state
+    // again: it starts now, and it runs once this returns
+    await emitSessionEvent({
+        sessionId,
+        event: { type: 'SandboxStatus', sandboxStatus: 'STARTING' },
+    })
+    const started = canResume
+        ? await runTiming.step(sessionId, 'resume', () =>
+              resumeSandbox({ sessionId, snapshotId: vmId, userId, secrets })
+          )
+        : await provisionSandbox({ sessionId, userId, secrets, isStopped })
+    await emitSessionEvent({
+        sessionId,
+        event: { type: 'SandboxStatus', sandboxStatus: 'RUNNING' },
+    })
+    return started
 }
 
 /**

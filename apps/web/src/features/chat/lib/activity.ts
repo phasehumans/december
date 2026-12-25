@@ -19,6 +19,7 @@ import { parseInlineThoughtBlocks } from '@/features/chat/utils/thoughtParser'
  */
 
 type ActivityPhase =
+    | 'starting'
     | 'thinking'
     | 'writing'
     | 'exploring'
@@ -109,6 +110,8 @@ export const activitySentence = (
 ): string => {
     if (stalled) return 'Still waiting on the provider'
     switch (phase) {
+        case 'starting':
+            return detail || 'Starting computer'
         case 'thinking':
             // a topic that starts with a verb is the sentence itself
             if (detail && GERUND_WORDS.has(detail.split(' ')[0]!.toLowerCase())) {
@@ -251,6 +254,10 @@ interface ActivityInput {
     blocks: MessageBlock[] | null
     statusMessage?: string
     statusSetAt?: number
+    /** the agent has not started yet: no model request can be out */
+    awaitsAgent?: boolean
+    /** what the computer does before the agent starts, when it is known */
+    startStep?: string
 }
 
 interface DetectedPhase {
@@ -361,6 +368,7 @@ const detectPhase = (input: ActivityInput): DetectedPhase => {
         }
         return { phase: 'writing' }
     }
+    if (input.awaitsAgent && input.startStep) return { phase: 'starting', detail: input.startStep }
     return { phase: 'thinking' }
 }
 
@@ -372,7 +380,13 @@ interface LiveLineTimes {
     lastActivityAt: number
     /** the first token of this turn, 0 when none has arrived */
     firstTokenAt: number
+    /** when the agent started, after its computer: the provider is waited for from here */
+    agentStartedAt?: number
 }
+
+/** how long a phase keeps its detail before a new one shows; a start step shows at once */
+const detailDwellMs = (phase: ActivityPhase): number =>
+    phase === 'starting' ? 0 : phase === 'thinking' ? THOUGHT_DWELL_MS : DETAIL_REFRESH_MS
 
 interface LiveLineView {
     phase: ActivityPhase
@@ -415,6 +429,12 @@ export class ActivityTracker {
     view(input: ActivityInput, times: LiveLineTimes): LiveLineView {
         const detected = detectPhase(input)
         const { now } = times
+        const activeMs = Math.max(0, now - times.turnStartedAt)
+        const awaitsAgent = Boolean(input.awaitsAgent) && !input.blocks?.length
+        // nothing says what a long start waits for: it is not a thought
+        if (awaitsAgent && detected.phase === 'thinking' && activeMs >= PROVIDER_WAIT_MS) {
+            detected.phase = 'working'
+        }
         if (detected.phase !== this.phase) {
             this.phase = detected.phase
             this.phaseSince = now
@@ -422,8 +442,7 @@ export class ActivityTracker {
             this.detailSince = now
         } else if (
             detected.detail !== this.detail &&
-            now - this.detailSince >=
-                (detected.phase === 'thinking' ? THOUGHT_DWELL_MS : DETAIL_REFRESH_MS)
+            now - this.detailSince >= detailDwellMs(detected.phase)
         ) {
             this.detail = detected.detail
             this.detailSince = now
@@ -447,7 +466,6 @@ export class ActivityTracker {
         }
 
         const phase = detected.phase
-        const activeMs = Math.max(0, now - times.turnStartedAt)
         const elapsed = activeMs >= SHOW_TIME_AFTER_MS ? formatElapsed(activeMs) : ''
 
         if (phase === 'waiting') {
@@ -463,9 +481,13 @@ export class ActivityTracker {
 
         const streamsHere = input.blocks !== null
         const noTokenYet = times.firstTokenAt === 0
-        const quietMs = now - Math.max(times.lastActivityAt, times.turnStartedAt)
+        const agentSince = Math.max(times.agentStartedAt ?? 0, times.turnStartedAt)
+        const quietMs = now - Math.max(times.lastActivityAt, agentSince)
         const stalled =
-            streamsHere && (phase === 'thinking' || phase === 'writing') && quietMs >= STALL_MS
+            streamsHere &&
+            !awaitsAgent &&
+            (phase === 'thinking' || phase === 'writing') &&
+            quietMs >= STALL_MS
         const retry = detected.retry
 
         const meta: string[] = []
@@ -479,7 +501,12 @@ export class ActivityTracker {
         } else {
             if (elapsed) meta.push(elapsed)
             if (stalled) meta.push(`no response for ${Math.floor(quietMs / 1000)}s`)
-            else if (streamsHere && noTokenYet && activeMs >= PROVIDER_WAIT_MS) {
+            else if (
+                streamsHere &&
+                !awaitsAgent &&
+                noTokenYet &&
+                now - agentSince >= PROVIDER_WAIT_MS
+            ) {
                 meta.push('waiting on provider')
             } else if (now - this.phaseSince >= LONG_PHASE_MS) meta.push('still on it')
         }
