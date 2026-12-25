@@ -3,6 +3,7 @@ import Redis from 'ioredis'
 import { E2BSandboxService } from './e2b-sandbox.service'
 import { subscribeWhenReady } from './redis-subscriber'
 import { KeyedQueue, ViewerSet, claimOwner, refreshOwner, releaseOwner } from './session-owner'
+import { cutScrollback, withoutQueries } from './terminal-scrollback'
 
 import type { OwnerRedis } from './session-owner'
 import type {
@@ -281,10 +282,7 @@ const handleOutputChunk = async (
     if (!text) return
     const session = getShell(sessionId, shellId)
     if (session) {
-        session.buffer += text
-        if (session.buffer.length > MAX_BUFFER_LENGTH) {
-            session.buffer = session.buffer.slice(session.buffer.length - MAX_BUFFER_LENGTH)
-        }
+        session.buffer = cutScrollback(session.buffer + text, MAX_BUFFER_LENGTH)
     }
     await broadcastTerminalData(sessionId, shellId, text)
 }
@@ -595,16 +593,17 @@ const handleTerminalResize = async (data: HandleTerminalResizeInput): Promise<vo
 
 /** the old output of one shell: only to the socket that opened the terminal (B4) */
 const replayShell = async (shell: TerminalPtySession, socketId?: string): Promise<void> => {
-    if (!shell.buffer) return
+    const data = withoutQueries(shell.buffer)
+    if (!data) return
     if (!socketId) {
-        await broadcastTerminalData(shell.sessionId, shell.shellId, shell.buffer)
+        await broadcastTerminalData(shell.sessionId, shell.shellId, data)
         return
     }
     await publish(
         `session_terminal_replay:${shell.sessionId}`,
         JSON.stringify({
             socketId,
-            data: shell.buffer,
+            data,
             ...(shell.shellId !== DEFAULT_SHELL_ID && { shellId: shell.shellId }),
         })
     )
@@ -750,8 +749,30 @@ const destroyPtySession = async (data: DestroyPtySessionInput): Promise<void> =>
     if (status) await publishStatus(sessionId, status)
 }
 
+/**
+ * Forgets what this worker still holds of terminals it does not serve (W10, #664): a claim
+ * that ran out, and the place of a shell that never started and nobody looks at. A session
+ * that ends on another worker says nothing here, so they would stay until a restart.
+ */
+const forgetOldSessions = (): void => {
+    const now = Date.now()
+    for (const claims of [ownerUntil, notOwnerUntil]) {
+        for (const [sessionId, until] of claims) {
+            if (until <= now) claims.delete(sessionId)
+        }
+    }
+    for (const sessionId of Array.from(ptySessions.keys())) {
+        if (viewers.count(sessionId) > 0) continue
+        for (const shell of shellsOf(sessionId)) {
+            const isWaiting = shell.isSpawning || shell.inputQueue.length > 0
+            if (shell.pid <= 0 && !isWaiting) deleteShell(sessionId, shell.shellId)
+        }
+    }
+}
+
 /** keeps the claim of every shell this worker serves; a lost claim ends the shells here */
 const refreshOwnedSessions = async (): Promise<void> => {
+    forgetOldSessions()
     for (const sessionId of Array.from(ptySessions.keys())) {
         if (!shellsOf(sessionId).some((shell) => shell.pid > 0)) continue
         const still = await refreshOwner({
@@ -880,6 +901,13 @@ const getPtySession = (
     shellId: string = DEFAULT_SHELL_ID
 ): TerminalPtySession | undefined => getShell(sessionId, shellId)
 
+/** how many sessions each list holds, for tests */
+const countHeld = () => ({
+    shells: ptySessions.size,
+    owned: ownerUntil.size,
+    notOwned: notOwnerUntil.size,
+})
+
 /** the shells of a session, for tests and the shell switch */
 const listShells = (sessionId: string): TerminalShellInfo[] => shellsOf(sessionId).map(toShellInfo)
 
@@ -906,6 +934,8 @@ export const TerminalBridgeService = {
     publishStatus,
     getPtySession,
     listShells,
+    refreshOwnedSessions,
+    countHeld,
     setMockRedisPublisher,
     setMockRedisSubscriber,
     resetForTesting,
