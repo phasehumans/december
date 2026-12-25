@@ -19,13 +19,16 @@ export function replaceControlChars(raw: string): string {
 
 /** the plain text of a prompt: no attached files, piped input, tags or code blocks */
 export function stripTitleMarkup(raw: string): string {
-    return replaceControlChars(raw)
-        .replace(/<context_file[^>]*>[\s\S]*?<\/context_file>/gi, ' ')
-        .replace(/<piped_stdin>[\s\S]*?<\/piped_stdin>/gi, ' ')
-        .replace(/<[^>]+>/g, ' ')
-        .replace(/```[\s\S]*?```/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim()
+    return (
+        replaceControlChars(raw)
+            // what @file, @git and @problems add to a prompt
+            .replace(/<(context_file|git_context|problems_context)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+            .replace(/<piped_stdin>[\s\S]*?<\/piped_stdin>/gi, ' ')
+            .replace(/<[^>]+>/g, ' ')
+            .replace(/```[\s\S]*?```/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim()
+    )
 }
 
 function truncateAtWord(text: string, max: number): string {

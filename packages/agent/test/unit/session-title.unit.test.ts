@@ -9,6 +9,7 @@ import {
     normalizeSessionTitle,
     type SessionMeta,
 } from '../../src/session-title'
+import { SILENT_END_START } from '../../src/utils/verify-stop-check'
 import { MockLLM } from '../mock-provider'
 
 import type { SessionRepository } from '../../src/harness/session-repository'
@@ -59,6 +60,14 @@ describe('session title helpers', () => {
         expect(title.length).toBeLessThanOrEqual(53)
     })
 
+    test('deriveTitleFromPrompt strips what @problems and @git add', () => {
+        expect(
+            deriveTitleFromPrompt(
+                'fix @problems\n\n<git_context>\n M a.ts\n</git_context>\n\n<problems_context>\na.ts:1:1 error TS1\n</problems_context>'
+            )
+        ).toBe('fix @problems')
+    })
+
     test('deriveTitleFromPrompt returns an empty string when only markup is left', () => {
         expect(deriveTitleFromPrompt('<piped_stdin>log</piped_stdin>')).toBe('')
     })
@@ -82,6 +91,8 @@ describe('session title helpers', () => {
             { id: '0', role: 'system', content: 'system prompt' },
             { id: '1', role: 'user', content: 'add a rename command' },
             { id: '2', role: 'tool', content: 'tool output' } as any,
+            // what December asks at the end of a turn is not a message of the user (#706)
+            { id: '4', role: 'user', content: `${SILENT_END_START} Write it now.` },
             { id: '3', role: 'assistant', content: 'done' },
         ])
         expect(transcript).toBe('User: add a rename command\nAssistant: done')
