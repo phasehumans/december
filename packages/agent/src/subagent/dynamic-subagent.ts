@@ -45,6 +45,9 @@ const TEST_TOOLS = new Set([
     'search_tools',
 ])
 
+/** the main agent talks to the user: the prompt of a subagent says that it does not ask */
+const USER_TOOLS = new Set(['ask_question'])
+
 const SUBAGENT_RECURSIVE_TOOLS = new Set(['invoke_subagent', 'spawn_subagent', 'run_skill'])
 
 /**
@@ -91,13 +94,14 @@ export function resolveScopedTools(
     maxDepth: number = 5
 ): Tool[] {
     const roleLower = role.toLowerCase()
+    const ownTools = allTools.filter((t) => !USER_TOOLS.has(t.name))
 
     if (explicitTools && explicitTools.length > 0) {
         const allowedSet = new Set(explicitTools)
-        return allTools.filter((t) => allowedSet.has(t.name))
+        return ownTools.filter((t) => allowedSet.has(t.name))
     }
 
-    let candidateTools = allTools
+    let candidateTools = ownTools
 
     if (
         roleLower.includes('research') ||

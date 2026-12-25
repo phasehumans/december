@@ -389,7 +389,6 @@ async function main() {
                   toolsModule.LsTool,
                   toolsModule.FindFilesTool,
                   toolsModule.GrepSearchTool,
-                  toolsModule.AskQuestionTool,
                   toolsModule.SearchToolsTool,
               ]
             : toolsModule.CORE_TOOLS
@@ -669,7 +668,8 @@ async function main() {
 
     const harness = new AgentHarness({
         llm: llm,
-        tools: toolsModule.CORE_TOOLS,
+        // #706: one-prompt runs do not get this one, because nobody is there to answer
+        tools: [...toolsModule.CORE_TOOLS, toolsModule.AskQuestionTool],
         deferredTools: toolsModule.DEFERRED_TOOLS,
         mcpClientManager,
         operations: localOperations,
@@ -2664,6 +2664,8 @@ async function main() {
 
     const { setupAgentInterceptors } = await import('./store/interceptors')
     setupAgentInterceptors(agent, differentialApp)
+    const { askOneAtATime } = await import('./ask-question')
+    askOneAtATime(agent)
 
     // before the user's Stop hooks and the task notes: they wrap the hooks they find
     const { addStopChecks } = await import('./stop-checks')

@@ -47,6 +47,19 @@ describe('DynamicSubagent (Unit)', () => {
             expect(scoped.map((t) => t.name)).toEqual(['read_file', 'grep'])
         })
 
+        it('a subagent never gets the tool that asks the user (#706)', () => {
+            const ask: Tool = { ...grepTool, name: 'ask_question' }
+            for (const [role, tools] of [
+                ['coder', undefined],
+                ['researcher', undefined],
+                ['coder', ['grep', 'ask_question']],
+            ] as const) {
+                const scoped = resolveScopedTools([...allTools, ask], role, tools && [...tools])
+                expect(scoped.map((t) => t.name)).toContain('grep')
+                expect(scoped.map((t) => t.name)).not.toContain('ask_question')
+            }
+        })
+
         it('should default researcher role to read-only tools', () => {
             const scoped = resolveScopedTools(allTools, 'researcher')
             const names = scoped.map((t) => t.name)
