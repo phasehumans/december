@@ -253,6 +253,12 @@ describe('PluginManager (Unit)', () => {
             )
             expect(plugin.install?.source).toBe(path.join(marketDir, 'plugins', 'deploy'))
             await expect(manager.installFromSource(marketDir)).rejects.toThrow('is a marketplace')
+            for (const folder of ['.december-plugin', '.claude-plugin']) {
+                const market = path.join(tmpDir, `market${folder}`)
+                await fs.mkdir(path.join(market, folder), { recursive: true })
+                await fs.writeFile(path.join(market, folder, 'marketplace.json'), '{}')
+                await expect(manager.installFromSource(market)).rejects.toThrow('is a marketplace')
+            }
             await expect(manager.installFromSource('./does-not-exist')).rejects.toThrow(
                 'Cannot find'
             )
