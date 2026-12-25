@@ -34,6 +34,14 @@ const SYMBOL_KINDS: Record<number, string> = {
     26: 'typeParameter',
 }
 
+/** the server reads JSX only in a file that is opened as a React one */
+const languageIdOf = (filePath: string): string => {
+    if (/\.tsx$/i.test(filePath)) return 'typescriptreact'
+    if (/\.jsx$/i.test(filePath)) return 'javascriptreact'
+    if (/\.[cm]?js$/i.test(filePath)) return 'javascript'
+    return 'typescript'
+}
+
 /** Windows cannot start a script or the `.bin` file of npm: node, or the shell, does it */
 const lspCommand = (bin: string, platform: NodeJS.Platform = process.platform) => {
     if (platform !== 'win32') return { command: bin, args: ['--stdio'], shell: false }
@@ -287,7 +295,7 @@ export class LspClient {
         this.sendNotification('textDocument/didOpen', {
             textDocument: {
                 uri,
-                languageId: 'typescript',
+                languageId: languageIdOf(absPath),
                 version: 1,
                 text: fileContent,
             },
@@ -295,6 +303,56 @@ export class LspClient {
 
         this.openedDocuments.add(uri)
         return uri
+    }
+
+    /**
+     * The errors and warnings of one file as it is on disk now, or null when the server
+     * gives no answer for it: a file of no tsconfig.json gets false errors, because the
+     * server guesses its options. The file is closed after, so the server keeps only the
+     * project of the last file in memory.
+     */
+    public async checkFile(filePath: string): Promise<DiagnosticItem[] | null> {
+        await this.start()
+        const file = path.isAbsolute(filePath)
+            ? filePath
+            : path.resolve(this.workspaceRoot, filePath)
+        // the answer of tsserver itself: the diagnostics that the language server publishes
+        // come in parts, and nothing says when the last one is there
+        const ask = async (command: string, args: Record<string, unknown> = {}) => {
+            const reply = await this.sendRequest('workspace/executeCommand', {
+                command: 'typescript.tsserverRequest',
+                arguments: [command, { file, ...args }],
+            })
+            return reply?.body
+        }
+
+        const uri = await this.openDocument(file)
+        try {
+            const project = await ask('projectInfo', { needFileNameList: false })
+            const config = project?.configFileName
+            if (typeof config !== 'string' || config.startsWith('/dev/null/')) return null
+
+            const items: DiagnosticItem[] = []
+            for (const command of ['syntacticDiagnosticsSync', 'semanticDiagnosticsSync']) {
+                const found = await ask(command)
+                if (!Array.isArray(found)) return null
+                for (const d of found) {
+                    if (d.category !== 'error' && d.category !== 'warning') continue
+                    items.push({
+                        filePath: file,
+                        line: d.start?.line ?? 1,
+                        column: d.start?.offset ?? 1,
+                        message: d.text || '',
+                        severity: d.category,
+                        source: d.code ? `TS${d.code}` : 'typescript',
+                    })
+                }
+            }
+            return items
+        } finally {
+            this.sendNotification('textDocument/didClose', { textDocument: { uri } })
+            this.openedDocuments.delete(uri)
+        }
     }
 
     public async getDefinition(
@@ -470,7 +528,8 @@ export class LspClient {
             try {
                 // Attempt clean LSP shutdown handshake with 500ms timeout
                 await Promise.race([
-                    this.sendRequest('shutdown', {}),
+                    // a busy server answers after the 500ms: nothing waits for it then
+                    this.sendRequest('shutdown', {}).catch(() => undefined),
                     new Promise((r) => setTimeout(r, 500)),
                 ])
                 this.sendNotification('exit', {})

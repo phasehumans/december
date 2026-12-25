@@ -83,6 +83,10 @@ const limitMention = (text: string): string => {
     return `${shown}\n\n<... ${left} bytes omitted ...>`
 }
 
+/** what @problems says when nothing was checked. Never "no errors" without a check */
+export const noCheckText = (reason?: string): string =>
+    `No check ran${reason ? ` (${reason})` : ''}, so it is not known if there are errors. Run the project's own check (type check, lint or build).`
+
 const problemsText = async (check?: () => Promise<string>): Promise<string> => {
     if (check) {
         try {
@@ -92,7 +96,7 @@ const problemsText = async (check?: () => Promise<string>): Promise<string> => {
             // Intentionally swallowed: a check that failed is no check, and the text says so
         }
     }
-    return "No check ran, so it is not known if there are errors. Run the project's own check (type check, lint or build)."
+    return noCheckText()
 }
 
 export async function resolveContextMentions(
