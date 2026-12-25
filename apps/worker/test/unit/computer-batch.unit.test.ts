@@ -1,6 +1,7 @@
 import { screenKeys } from '@december/shared'
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
 
+import { DEFAULT_COMPUTER_SPEED, readComputerSpeed } from '../../src/computer-speed'
 import { COMPUTER_PROMPT_LINE, createComputerTool } from '../../src/computer-tool'
 import { END_WAIT_MS, createStepQueue, reportedBeforeEnd } from '../../src/step-queue'
 
@@ -233,6 +234,8 @@ describe('one command for a step', () => {
                 readMs: expect.any(Number),
                 execMs: expect.any(Number),
                 pictureBytes: SHOT.byteLength,
+                pictureWidth: 1024,
+                pictureHeight: 768,
                 totalMs: expect.any(Number),
                 commands: 1,
             },
@@ -305,6 +308,8 @@ describe('one command for a step', () => {
                 readMs: expect.any(Number),
                 execMs: expect.any(Number),
                 pictureBytes: SHOT.byteLength,
+                pictureWidth: 1024,
+                pictureHeight: 768,
                 totalMs: expect.any(Number),
                 commands: 1,
             },
@@ -506,5 +511,67 @@ describe('the end of a run waits for the steps', () => {
             if (event.type === 'TurnStart') break
         }
         expect(closed).toBe(true)
+    })
+})
+
+describe('the switches of the tool', () => {
+    it('with no switch a step is as before: still settle, quality 80, import, actions on', async () => {
+        expect(readComputerSpeed({})).toEqual(DEFAULT_COMPUTER_SPEED)
+        const { run, scripts, tool } = setup()
+        await run({ action: 'left_click', x: 10, y: 20 })
+        expect(scripts[0]).toContain('_dec_settle 400')
+        expect(scripts[0]).toContain('-quality 80 jpeg:')
+        expect(scripts[0]).not.toContain('_dec_tool')
+        expect((tool.inputSchema as any).properties.actions).toBeDefined()
+    })
+
+    it('reads them from the environment, and leaves out a value it does not know', () => {
+        expect(
+            readComputerSpeed({
+                COMPUTER_SETTLE: 'fixed',
+                COMPUTER_JPEG_QUALITY: '60',
+                COMPUTER_SCREENSHOT_TOOL: 'ffmpeg',
+            })
+        ).toEqual({ settle: 'fixed', quality: 60, screenshotTool: 'ffmpeg', batch: true })
+        expect(
+            readComputerSpeed({
+                COMPUTER_SETTLE: 'never',
+                COMPUTER_JPEG_QUALITY: '5',
+                COMPUTER_SCREENSHOT_TOOL: 'rm -rf /',
+            })
+        ).toEqual(DEFAULT_COMPUTER_SPEED)
+    })
+
+    it('they reach the command of the step', async () => {
+        const { run, scripts } = setup(
+            {},
+            { speed: { settle: 'fixed', quality: 60, screenshotTool: 'ffmpeg' } }
+        )
+        await run({ action: 'left_click', x: 10, y: 20 })
+        expect(scripts[0]).toContain('_dec_pause 400')
+        expect(scripts[0]).not.toContain('_dec_settle 400')
+        expect(scripts[0]).toContain('-quality 60 jpeg:')
+        expect(scripts[0]).toContain('command -v ffmpeg')
+    })
+
+    it('says when import took the picture in place of the faster program', async () => {
+        const timings: Array<Record<string, number>> = []
+        const { tool } = setup({}, { speed: { screenshotTool: 'maim' } })
+        await tool.execute({ action: 'screenshot' }, {
+            toolCallId: 'call-1',
+            onTiming: (parts: Record<string, number>) => timings.push(parts),
+        } as any)
+        expect(timings[0]!.shotFallback).toBe(1)
+    })
+
+    it('with actions off the tool takes one action a call', async () => {
+        const { run, scripts, tool } = setup({}, { speed: { batch: false } })
+        expect((tool.inputSchema as any).properties.actions).toBeUndefined()
+        expect((tool.inputSchema as any).properties.action).toBeDefined()
+        expect(tool.description).not.toContain('actions runs')
+        expect(await run({ actions: FORM })).toBe('Error: "actions" is off. Give one "action".')
+        expect(scripts).toEqual([])
+        const single = await run({ action: 'left_click', x: 10, y: 20 })
+        expect(single.text).toBe('Clicked at 10, 20.')
     })
 })

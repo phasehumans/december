@@ -12,6 +12,7 @@ import {
 } from '@/features/preview/api/artifacts'
 import { artifactTargetOfSearch, artifactViewer } from '@/features/preview/lib/artifacts'
 import { requestWorkspaceArtifact } from '@/features/preview/lib/workspaceTabRequest'
+import { joinSessionRoom } from '@/shared/lib/pageSocket'
 
 interface ArtifactSharedEvent {
     type?: string
@@ -79,9 +80,12 @@ export const useSessionArtifacts = (sessionId?: string | null) => {
             }
             void queryClient.invalidateQueries({ queryKey: sessionArtifactsKey(sessionId) })
         }
+        // the events come to the room of the session: the page is in it while this listens
+        const leaveRoom = joinSessionRoom(sessionId)
         socket.on('agent_event', onAgentEvent)
         return () => {
             socket.off('agent_event', onAgentEvent)
+            leaveRoom()
         }
     }, [sessionId, queryClient])
 

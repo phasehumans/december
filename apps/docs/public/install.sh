@@ -281,6 +281,19 @@ main() {
     STAGED_BIN=""
     log_tree "installed v${installed_version#v} to ${INSTALL_DIR}/december"
 
+    # ripgrep, for the code search of December. The binary knows the version and the
+    # checksum, and checks the file before it keeps it. An older binary prints its
+    # report here, which is not shown. A failure never stops the install: December
+    # downloads ripgrep on its first start.
+    local rg_out=""
+    if rg_out="$("${INSTALL_DIR}/december" doctor --ripgrep 2>/dev/null)"; then
+        case "$rg_out" in
+            ripgrep*) log_tree "$(printf '%s\n' "$rg_out" | head -n 1)" ;;
+        esac
+    else
+        log_warn "ripgrep was not installed. December downloads it on the first start."
+    fi
+
     # Put the install folder on PATH for new shells.
     local profile="" path_added=0
     case ":${PATH}:" in

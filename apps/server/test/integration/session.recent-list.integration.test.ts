@@ -86,6 +86,63 @@ describe('Session recent list (pin, needs answer, archive merged)', () => {
         if (otherId) await cleanupTestUser({ id: otherId })
     })
 
+    describe('time worked of each row (#672)', () => {
+        it('returns the sum, and the start of the run only while the session works', async () => {
+            await clearOwnerSessions()
+            const startedAt = new Date(Date.UTC(2026, 11, 25, 9, 30))
+            const fresh = await makeSession(ownerId, { title: 'never ran' })
+            const done = await makeSession(ownerId, { title: 'ran twice', workedMs: 840_000 })
+            const working = await makeSession(ownerId, {
+                title: 'runs now',
+                vmStatus: 'RUNNING',
+                workedMs: 120_000,
+                runStartedAt: startedAt,
+            })
+            // a start that no run ended: the session does not work, so nothing counts up
+            const stale = await makeSession(ownerId, {
+                title: 'lost its end',
+                vmStatus: 'FAILED',
+                workedMs: 60_000,
+                runStartedAt: startedAt,
+            })
+
+            const findMany = sessionRepository.findManySessions
+            let reads = 0
+            sessionRepository.findManySessions = async (...args) => {
+                reads += 1
+                return findMany(...args)
+            }
+            try {
+                const rows = (await as(ownerToken).get('').query({ limit: '36' })).body.data
+                    .sessions
+                const time = (id: string) => {
+                    const { workedMs, runStartedAt } = rows.find((s: any) => s.id === id)
+                    return { workedMs, runStartedAt }
+                }
+                expect(time(fresh.id)).toEqual({ workedMs: 0, runStartedAt: null })
+                expect(time(done.id)).toEqual({ workedMs: 840_000, runStartedAt: null })
+                expect(time(working.id)).toEqual({
+                    workedMs: 120_000,
+                    runStartedAt: startedAt.toISOString(),
+                })
+                expect(time(stale.id)).toEqual({ workedMs: 60_000, runStartedAt: null })
+                // the time is on the rows of the one list read: no query for each session
+                expect(reads).toBe(1)
+
+                // a search reads the same rows
+                const found = (await as(ownerToken).get('').query({ search: 'runs now' })).body.data
+                    .sessions
+                expect(found[0]).toMatchObject({
+                    id: working.id,
+                    workedMs: 120_000,
+                    runStartedAt: startedAt.toISOString(),
+                })
+            } finally {
+                sessionRepository.findManySessions = findMany
+            }
+        })
+    })
+
     describe('cost of each row (#672)', () => {
         const spend = (sessionId: string, billingSource: 'CREDITS' | 'OWN_KEY', cents: number) =>
             prisma.usageEvent.create({

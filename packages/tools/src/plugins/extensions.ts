@@ -91,6 +91,7 @@ function skillScope(skill: DiscoveredSkill, workspaceDir: string): ExtensionScop
             return 'project'
         case 'global':
         case 'global-plugin':
+        case 'account':
             return 'user'
         default:
             return isInside(skill.directoryPath, workspaceDir) ? 'project' : 'user'
@@ -114,9 +115,11 @@ function skillEntry(
     const source =
         skill.origin === 'builtin'
             ? 'built-in'
-            : parentPlugin
-              ? `via ${parentPlugin}`
-              : displayDir(path.dirname(skill.directoryPath), workspaceDir)
+            : skill.origin === 'account'
+              ? 'December account'
+              : parentPlugin
+                ? `via ${parentPlugin}`
+                : displayDir(path.dirname(skill.directoryPath), workspaceDir)
     return {
         key: `skill:${skill.name}`,
         kind: 'skill',

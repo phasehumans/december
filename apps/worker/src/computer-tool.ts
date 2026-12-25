@@ -31,6 +31,7 @@ import {
 } from './artifacts'
 import { recordBrowserStep } from './browser-steps'
 import { SHOT_PATH, buildComputerScript, parseComputerScript } from './computer-script'
+import { readComputerSpeed } from './computer-speed'
 import { maskSecretValues, secretRefName } from './sandbox-secrets'
 import { readScreenNow } from './screen-sleep'
 import { shellQuote } from './shell-quote'
@@ -38,6 +39,7 @@ import { createStepQueue } from './step-queue'
 
 import type { ArtifactStore } from './artifacts'
 import type { ScriptResult, StepCheck } from './computer-script'
+import type { ComputerSpeed } from './computer-speed'
 import type { ScreenDimensions, ScreenSizeSource, Tool, ToolOutput } from '@december/shared'
 
 export const COMPUTER_TOOL_NAME = 'computer'
@@ -171,6 +173,8 @@ export type ComputerToolDeps = {
     onRecordingStart?: () => void
     /** the secrets of the run (name: value): a typed value shows as $NAME in the steps */
     secretEnvs?: Record<string, string>
+    /** the switches that are tried against measured runs; not given: the worker's environment */
+    speed?: Partial<ComputerSpeed>
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -557,6 +561,10 @@ const COMPUTER_SCHEMA = {
     },
 }
 
+const { actions: _actions, ...SINGLE_PROPERTIES } = COMPUTER_SCHEMA.properties
+/** the input with no `actions`, for a tool that takes one action a call */
+const SINGLE_ACTION_SCHEMA = { type: 'object', properties: SINGLE_PROPERTIES }
+
 const tail = (output: string) => clip(output.trim().split('\n').slice(-3).join(' '), 300)
 
 /**
@@ -808,6 +816,7 @@ export const createComputerTool = (data: ComputerToolDeps): ComputerTool => {
         onRecordingStart,
         secretEnvs,
     } = data
+    const speed: ComputerSpeed = { ...readComputerSpeed(), ...data.speed }
     /**
      * the size of the last screenshot the agent got: its points are in it. Read from Redis
      * before the first pointed action of a run (an earlier run's picture, Q7)
@@ -1075,6 +1084,8 @@ export const createComputerTool = (data: ComputerToolDeps): ComputerTool => {
         execMs: number
         readMs: number
         pictureBytes: number
+        /** the size of the picture the agent got, when there is one */
+        shown: ScreenDimensions
         totalMs: number
         toolCallId: string | null
         onTiming?: (parts: Record<string, number>) => void
@@ -1089,8 +1100,15 @@ export const createComputerTool = (data: ComputerToolDeps): ComputerTool => {
             readMs: timing.readMs,
             execMs: timing.execMs,
             pictureBytes: timing.pictureBytes,
+            ...(timing.pictureBytes > 0
+                ? { pictureWidth: timing.shown.width, pictureHeight: timing.shown.height }
+                : {}),
             totalMs,
             commands,
+            // a faster program was asked for and `import` took the picture
+            ...(speed.screenshotTool !== 'import' && timing.pictureBytes > 0
+                ? { shotFallback: result.shotTool === speed.screenshotTool ? 0 : 1 }
+                : {}),
         }
         console.log(
             '[ComputerTool] step',
@@ -1112,10 +1130,12 @@ export const createComputerTool = (data: ComputerToolDeps): ComputerTool => {
             'Use the screen of the sandbox (a Linux desktop) with the mouse and the keyboard. ' +
             'Every action but wait returns a new screenshot, taken when the screen is still; x and y are pixels of that screenshot (1024x768 unless a result gives another size). ' +
             'Use browser_action for web pages first; use computer for what it cannot do: file pickers, native dialogs, canvas apps, desktop apps. ' +
-            'open_app starts chromium (shown as Chrome), files, terminal, text-editor, image-viewer or pdf-viewer, with a url or path in target. ' +
-            'actions runs 2 to 8 actions in one call with one screenshot at the end. Use it when you know the next steps without a new look. ' +
-            'It stops at the first action that fails, at a check that is not true, or when the screen changes size, and tells you which actions ran.',
-        inputSchema: COMPUTER_SCHEMA,
+            'open_app starts chromium (shown as Chrome), files, terminal, text-editor, image-viewer or pdf-viewer, with a url or path in target.' +
+            (speed.batch
+                ? ' actions runs 2 to 8 actions in one call with one screenshot at the end. Use it when you know the next steps without a new look. ' +
+                  'It stops at the first action that fails, at a check that is not true, or when the screen changes size, and tells you which actions ran.'
+                : ''),
+        inputSchema: speed.batch ? COMPUTER_SCHEMA : SINGLE_ACTION_SCHEMA,
         executionMode: 'sequential',
         drainSteps: (maxMs) => steps.drain(maxMs),
         execute: async (input, context): Promise<string | ToolOutput> => {
@@ -1128,6 +1148,7 @@ export const createComputerTool = (data: ComputerToolDeps): ComputerTool => {
                 input.actions !== null &&
                 !(input.action && Array.isArray(input.actions) && input.actions.length === 0)
             if (isBatch && input.action) return 'Error: give "action" or "actions", not both.'
+            if (isBatch && !speed.batch) return 'Error: "actions" is off. Give one "action".'
             if (input?.action === 'start_recording') return startRecording(screen.live)
             if (input?.action === 'stop_recording') return stopRecording(input.title)
 
@@ -1173,6 +1194,9 @@ export const createComputerTool = (data: ComputerToolDeps): ComputerTool => {
                         shown: agentScreenSize(real),
                         actions: planned,
                         batch: isBatch,
+                        settle: speed.settle,
+                        quality: speed.quality,
+                        screenshotTool: speed.screenshotTool,
                     })
                 ).finally(() => {
                     execMs += Date.now() - sentAt
@@ -1236,6 +1260,7 @@ export const createComputerTool = (data: ComputerToolDeps): ComputerTool => {
                     if (!picture.otherSize) break
                 }
                 result.captureMs = picture.captureMs
+                result.shotTool = picture.shotTool
             }
             const shown = agentScreenSize(real)
             const timed = result
@@ -1251,6 +1276,7 @@ export const createComputerTool = (data: ComputerToolDeps): ComputerTool => {
                     execMs,
                     readMs,
                     pictureBytes,
+                    shown,
                     totalMs: Date.now() - startedAt,
                     toolCallId,
                     onTiming: context?.onTiming,

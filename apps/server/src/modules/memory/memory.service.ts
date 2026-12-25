@@ -8,7 +8,15 @@ import { AppError } from '../../shared/appError'
 import { memoryRepository } from './memory.repository'
 import { isOverUserTotal, memoryLengthError, toPublicMemory } from './memory.utils'
 
-import type { AddMemory, MemoryRef, SetMemoryEnabled, UpdateMemory, UserRef } from './memory.types'
+import type {
+    AddMemory,
+    AddNote,
+    MemoryRef,
+    SetMemoryEnabled,
+    UpdateMemory,
+    UpdateNote,
+    UserRef,
+} from './memory.types'
 
 const USER_TOTAL_ERROR = `All your memories together can be up to ${USER_MEMORIES_TOTAL_MAX_BYTES / 1024} KiB. Make one shorter.`
 
@@ -69,6 +77,52 @@ const updateMemory = async (data: UpdateMemory) => {
     return { memory: toPublicMemory(memory) }
 }
 
+/** December saves and changes its notes only while the user lets it (M4) */
+const requireMemoryOn = async (data: UserRef) => {
+    const { userId } = data
+    if (!(await memoryRepository.findMemoryEnabled(userId))) {
+        throw new AppError('Saving memories is off.', 403)
+    }
+}
+
+/**
+ * A note December saved with its memory tool in a terminal session. The same limits as a
+ * note of a cloud run: 500 characters, and 100 memories in all (M7, M8).
+ */
+const addNote = async (data: AddNote) => {
+    const { userId, content, sessionTitle } = data
+    await requireMemoryOn({ userId })
+    const lengthError = memoryLengthError('agent', content)
+    if (lengthError) throw new AppError(lengthError, 400)
+    if ((await memoryRepository.countMemories(userId)) >= MEMORIES_PER_USER_MAX) {
+        throw new AppError(
+            `You can keep up to ${MEMORIES_PER_USER_MAX} memories. Delete one first.`,
+            409
+        )
+    }
+    const memory = await memoryRepository.createNote({ userId, content, sessionTitle })
+    return { memory: toPublicMemory(memory) }
+}
+
+/** a new text for one of December's notes; a memory from the user is not found here (M5) */
+const updateNote = async (data: UpdateNote) => {
+    const { userId, id, content } = data
+    await requireMemoryOn({ userId })
+    const lengthError = memoryLengthError('agent', content)
+    if (lengthError) throw new AppError(lengthError, 400)
+    const result = await memoryRepository.updateNote({ userId, id, content })
+    if (result.count === 0) throw new AppError('Memory not found', 404)
+    return { updated: true }
+}
+
+const deleteNote = async (data: MemoryRef) => {
+    const { userId, id } = data
+    await requireMemoryOn({ userId })
+    const result = await memoryRepository.deleteNote(userId, id)
+    if (result.count === 0) throw new AppError('Memory not found', 404)
+    return { deleted: true }
+}
+
 const deleteMemory = async (data: MemoryRef) => {
     const { userId, id } = data
     const result = await memoryRepository.deleteMemory(userId, id)
@@ -86,6 +140,9 @@ export const memoryService = {
     listMemories,
     setMemoryEnabled,
     addMemory,
+    addNote,
+    updateNote,
+    deleteNote,
     updateMemory,
     deleteMemory,
     deleteAllMemories,

@@ -40,6 +40,8 @@ export const SETTING_DESCRIPTIONS: Record<string, string> = {
     browser_visible: 'Show the browser window or run it hidden.',
     notify: 'Ring the bell or send a desktop notification when December needs you.',
     prompt_suggestions: 'Sometimes offer a next prompt in grey. Tab puts it in the box.',
+    account_memory: 'Read and save the memory of your December account. New sessions.',
+    account_skills: 'Load the skills saved on your December account. New sessions.',
 }
 
 /** the amounts of the session cost limit, in the order that enter goes through them */

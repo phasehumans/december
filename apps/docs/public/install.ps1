@@ -241,6 +241,25 @@ function Install-December {
         }
         Log-Tree "installed v$InstalledVersion to $DestExe"
 
+        # ripgrep, for the code search of December. The binary knows the version and the
+        # checksum, and checks the file before it keeps it. An older binary prints its
+        # report here, which is not shown. A failure never stops the install: December
+        # downloads ripgrep on its first start.
+        $RgLine = ""
+        $RgFailed = $false
+        try {
+            $RgOut = Get-ProgramOutput $DestExe @("doctor", "--ripgrep")
+            if ($LASTEXITCODE -ne 0) { $RgFailed = $true }
+            elseif ($RgOut) { $RgLine = "$(@($RgOut)[0])".Trim() }
+        } catch {
+            $RgFailed = $true
+        }
+        if ($RgFailed) {
+            Log-Warn "ripgrep was not installed. December downloads it on the first start."
+        } elseif ($RgLine -like "ripgrep*") {
+            Log-Tree $RgLine
+        }
+
         $NeedsNewTerminal = $false
         if ($env:DECEMBER_NO_MODIFY_PATH -ne "1") {
             # Read the PATH without expanding it: entries such as %USERPROFILE%\bin must

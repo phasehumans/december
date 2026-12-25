@@ -310,6 +310,11 @@ model Session {
   // state of each check suite of that commit
   prChecks             String?
   prChecksDetail       Json?
+  // the time the agent worked (#672). workedMs: the sum of the runs that ended, in
+  // milliseconds. runStartedAt: the start of the part of a run that is counted now; empty
+  // when no run works, and while a run waits for an answer of the user
+  workedMs             Int            @default(0)
+  runStartedAt         DateTime?
   // messages before this sequence are out of the agent's context (/clear, /compact)
   contextStartSequence Int            @default(0)
   // pinned sessions come first in the recent list; the date orders the pins

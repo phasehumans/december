@@ -4,6 +4,7 @@ import React from 'react'
 import { useAppStore } from '@/app/store'
 import { getSharedSocket } from '@/features/generation/api/generation'
 import { readSessionTitleEvent, withSessionTitle } from '@/features/sessions/lib/sessionTitle'
+import { joinSessionRoom } from '@/shared/lib/pageSocket'
 
 /**
  * The open session's title follows the worker: when the first run starts it swaps the title cut
@@ -29,9 +30,12 @@ export const useSessionTitleEvents = (sessionId?: string | null) => {
             const state = useAppStore.getState()
             if (state.activeProjectId === sessionId) state.setActiveProjectName(title)
         }
+        // the events come to the room of the session: the page is in it while this listens
+        const leaveRoom = joinSessionRoom(sessionId)
         socket.on('agent_event', onAgentEvent)
         return () => {
             socket.off('agent_event', onAgentEvent)
+            leaveRoom()
         }
     }, [sessionId, queryClient])
 }

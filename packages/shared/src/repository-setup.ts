@@ -29,6 +29,26 @@ export const TOLD_COMMAND_KEYS = [
     'devCommand',
 ] as const
 
+/**
+ * The saved commands as the environment block of the prompt shows them, by what they do.
+ * `setup: false` leaves the setup commands out: they prepare a cloud computer, and on the
+ * machine of the user nothing of it runs.
+ */
+export const projectCommandsOf = (
+    saved: Partial<SuggestedSetup> | null | undefined,
+    options: { setup?: boolean } = {}
+): Record<string, string> | undefined => {
+    if (!saved) return undefined
+    const found: Record<string, string> = {}
+    const commands = Array.isArray(saved.commands) ? saved.commands : []
+    if (options.setup !== false && commands.length > 0) found.setup = commands.join(' && ')
+    if (saved.testCommand) found.test = saved.testCommand
+    if (saved.lintCommand) found.lint = saved.lintCommand
+    if (saved.typecheckCommand) found['type check'] = saved.typecheckCommand
+    if (saved.devCommand) found['dev server'] = saved.devCommand
+    return Object.keys(found).length > 0 ? found : undefined
+}
+
 /** one line: no line break and no other control character but a tab */
 export const isOneLine = (value: string): boolean => !/[^\P{Cc}\t]/u.test(value)
 

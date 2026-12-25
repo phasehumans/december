@@ -9,7 +9,7 @@ import { parseUnifiedDiff } from './session-facts'
 import type { AgentFileChange, AgentWaiting, MessageItem } from '@december/tui'
 
 // keeps "cli" in it, so the server labels the sign-in as the CLI
-const CLI_USER_AGENT = `december-cli/${pkg.version} (${process.platform}; ${process.arch})`
+export const CLI_USER_AGENT = `december-cli/${pkg.version} (${process.platform}; ${process.arch})`
 const REQUEST_TIMEOUT_MS = 6_000
 /** C7-b: finished cloud sessions stay this long */
 const RECENT_MS = 24 * 60 * 60 * 1000
@@ -37,6 +37,10 @@ export interface CloudSessionItem {
     githubRepoOwner?: string | null
     /** december credits used; an older server does not send it */
     costInCents?: number | null
+    /** ms the agent worked in the runs that ended; an older server does not send it */
+    workedMs?: number | null
+    /** the start of the run that goes on now, to count up from; null when no run works */
+    runStartedAt?: string | null
     /** the session's run settings: model, provider, effort */
     config?: { model?: unknown } | null
 }
@@ -49,6 +53,20 @@ export interface CloudSessionState {
 
 export function isWorkingVmStatus(status: CloudSessionItem['vmStatus']): boolean {
     return status === 'PROVISIONING' || status === 'RUNNING'
+}
+
+/**
+ * The time the agent worked: the runs that ended, plus the run that goes on up to now. The
+ * part that goes on counts in whole minutes, as the header shows it, so a row changes once
+ * a minute and not on each read. Undefined when the server sent no time.
+ */
+export function cloudWorkedMs(item: CloudSessionItem, now: number): number | undefined {
+    if (typeof item.workedMs !== 'number') return undefined
+    const startedAt = item.runStartedAt ? Date.parse(item.runStartedAt) : NaN
+    // the event of a run that ended comes before the list with its sum: stop counting then
+    if (!isWorkingVmStatus(item.vmStatus) || !Number.isFinite(startedAt)) return item.workedMs
+    const total = item.workedMs + Math.max(0, now - startedAt)
+    return Math.floor(total / 60_000) * 60_000
 }
 
 /** the server's `session_status` event: the run state of one session, and its checks */

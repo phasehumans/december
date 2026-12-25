@@ -396,6 +396,20 @@ export const webLinkOrNull = (url: string | null | undefined): string | null => 
 export const isWorkingVmStatus = (vmStatus: unknown): boolean =>
     vmStatus === 'PROVISIONING' || vmStatus === 'RUNNING'
 
+/**
+ * The time the agent worked in a session (#672): the sum of the parts that ended, and the
+ * start of the part that goes on now, so a list counts up by itself. The start goes out only
+ * while the session works: a start that no run ended must not count for ever.
+ */
+export const toWorkedTime = (row: {
+    vmStatus?: unknown
+    workedMs?: number | null
+    runStartedAt?: Date | null
+}): { workedMs: number; runStartedAt: Date | null } => ({
+    workedMs: row.workedMs ?? 0,
+    runStartedAt: isWorkingVmStatus(row.vmStatus) ? (row.runStartedAt ?? null) : null,
+})
+
 /** the user-level `session_status` socket event of a session row (R2) */
 export const toSessionStatusEvent = (
     row: {

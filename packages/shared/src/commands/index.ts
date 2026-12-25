@@ -41,6 +41,11 @@ export const COMMAND_LIST = [
         shortDescription: 'Clear context',
     },
     {
+        name: 'cloud',
+        description: 'Start a cloud session on this repository',
+        args: '<task>',
+    },
+    {
         name: 'codesearch',
         description: 'Search code in the workspace',
         shortDescription: 'Search code',

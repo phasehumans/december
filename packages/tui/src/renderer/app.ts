@@ -753,6 +753,14 @@ export interface DifferentialAppOptions extends DifferentialScreenOptions {
     onChangePermissionRule?: (change: PermissionRuleChange) => Promise<void>
     /** `/github`: the repository in this folder and whether the December GitHub App is on it */
     onLoadGithubApp?: () => Promise<GithubAppData>
+    /**
+     * `/cloud <task>`: starts a cloud session on the repository of this folder. It asks
+     * through `confirm` before it uses credits, and returns one line for the user.
+     */
+    onStartCloud?: (
+        task: string,
+        confirm: (question: string) => Promise<boolean>
+    ) => Promise<{ ok: boolean; message: string; cancelled?: boolean }>
     /** `/hooks`: hooks from the global and project hooks.json */
     onLoadHooks?: () => Promise<HooksData>
     /** ~/.december/keybindings.json; without it the default keys are used */
@@ -1086,6 +1094,8 @@ export class DifferentialApp {
     private onSessionDeleteCallback?: (sessionId: string) => Promise<void> | void
     private onSessionRenameCallback?: (sessionId: string, newTitle: string) => Promise<void> | void
     private onRenameSessionCallback?: (title?: string) => Promise<string | void> | string | void
+    /** a /cloud start is between its checks and its answer */
+    private cloudStarting = false
     private onRewindTurnCallback?: (snapshotId: string) => Promise<void> | void
     private onOpenBillingPortalCallback?: (url?: string) => void
     private questionResolveCallback?: (answers: string | string[]) => void
@@ -5506,6 +5516,11 @@ export class DifferentialApp {
             return
         }
 
+        if (cmd === 'cloud') {
+            this.startCloudSession(args)
+            return
+        }
+
         if (cmd === 'keybindings') {
             this.openKeybindingsFile()
             return
@@ -9745,6 +9760,7 @@ export class DifferentialApp {
             { label: 'Project plugins', origins: ['workspace-plugin'] },
             { label: 'User', origins: ['global'] },
             { label: 'User plugins', origins: ['global-plugin'] },
+            { label: 'Account', origins: ['account'] },
             { label: 'Built-in', origins: ['builtin'] },
         ]
         const rows: ReportRow[] = []
@@ -10067,6 +10083,39 @@ export class DifferentialApp {
                     isLoading: false,
                     rows: [{ text: 'Could not load rules', tone: 'fail', detail: err?.message }],
                 })
+            })
+    }
+
+    /** /cloud <task>: a cloud session on the repository and branch of this folder */
+    private startCloudSession(task: string): void {
+        const onStart = this.options?.onStartCloud
+        if (!onStart) {
+            this.showToast('Cloud sessions are not available in this session.', 'error')
+            return
+        }
+        if (!task.trim()) {
+            this.showToast('Usage: /cloud <task>', 'info')
+            return
+        }
+        // the question takes the place of a tool approval, so no turn can run with it
+        if (this.state.isStreaming || this.cloudStarting) {
+            this.showToast('Wait for the current turn to finish, then run /cloud.', 'info')
+            return
+        }
+        this.cloudStarting = true
+        this.showToast('Checking the repository…', 'info')
+        onStart(task, (question) => this.requestConfirm(question))
+            .then((result) =>
+                this.showToast(
+                    result.message,
+                    result.ok ? 'success' : result.cancelled ? 'info' : 'error'
+                )
+            )
+            .catch((err: any) =>
+                this.showToast(err?.message || 'The cloud session did not start.', 'error')
+            )
+            .finally(() => {
+                this.cloudStarting = false
             })
     }
 

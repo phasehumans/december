@@ -8,6 +8,7 @@ import { cloudRow, liveRow } from '../../src/agents/agents-source'
 import { convertCloudMessages, cloudEventStep } from '../../src/agents/cloud-messages'
 import {
     applyCloudStatus,
+    cloudWorkedMs,
     keepCloudSession,
     toCloudWaiting,
     type CloudSessionItem,
@@ -279,6 +280,49 @@ describe('cloud sessions', () => {
         expect(
             cloudRow({ item: { ...item, prChecks: 'weird' } }, undefined).prChecks
         ).toBeUndefined()
+    })
+
+    it('a cloud row shows the time worked, and counts a run that goes on up to now', () => {
+        const item: CloudSessionItem = {
+            id: 'c1',
+            title: 'Refund page',
+            updatedAt: '2026-12-20T11:00:00Z',
+            needsAnswer: false,
+            vmStatus: 'STOPPED',
+        }
+        const MIN = 60_000
+        const now = Date.parse('2026-12-20T11:10:30Z')
+        // an older server sends no time, and a session that never ran has none
+        expect(cloudRow({ item }, undefined, now).workedMs).toBeUndefined()
+        expect(
+            cloudRow({ item: { ...item, workedMs: 0 } }, undefined, now).workedMs
+        ).toBeUndefined()
+        // the runs that ended
+        expect(
+            cloudRow({ item: { ...item, workedMs: 14 * MIN, runStartedAt: null } }, undefined, now)
+                .workedMs
+        ).toBe(14 * MIN)
+
+        // a run that started 6.5 minutes ago, after 2 minutes of older runs: whole minutes
+        const running: CloudSessionItem = {
+            ...item,
+            vmStatus: 'RUNNING',
+            workedMs: 2 * MIN,
+            runStartedAt: '2026-12-20T11:04:00Z',
+        }
+        expect(cloudRow({ item: running }, undefined, now).workedMs).toBe(8 * MIN)
+        expect(cloudRow({ item: running }, undefined, now + 20_000).workedMs).toBe(8 * MIN)
+        expect(cloudRow({ item: running }, undefined, now + 30_000).workedMs).toBe(9 * MIN)
+        // a first run under a minute shows no time yet
+        expect(
+            cloudRow({ item: { ...running, workedMs: 0 } }, undefined, now - 6 * MIN).workedMs
+        ).toBeUndefined()
+
+        // the run ended (the status event came before the list): the count stops
+        expect(cloudWorkedMs({ ...running, vmStatus: 'STOPPED' }, now)).toBe(2 * MIN)
+        // a computer clock that is behind the server adds no negative time
+        expect(cloudWorkedMs(running, Date.parse('2026-12-20T11:00:00Z'))).toBe(2 * MIN)
+        expect(cloudWorkedMs({ ...running, runStartedAt: 'not a date' }, now)).toBe(2 * MIN)
     })
 
     it('a session_status event of the checks alone keeps the date of the row', () => {

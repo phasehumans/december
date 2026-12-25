@@ -2,7 +2,7 @@ import React from 'react'
 
 import type { MachineStatus } from '@/features/preview/api/workspace'
 
-import { getWebSocketUrl } from '@/shared/config/env'
+import { getPageSocket, joinTerminalRoom } from '@/shared/lib/pageSocket'
 
 /** the socket to the shells: on the way, up, or lost */
 export type TerminalSocketState = 'connecting' | 'connected' | 'lost'
@@ -93,8 +93,8 @@ interface PendingAction {
 }
 
 /**
- * The Terminal's one socket (TM2-B): the session's status, the list of shells, and each
- * shell's keys, sizes and output by its id.
+ * The Terminal's link (TM2-B), on the socket of the page: the session's status, the list of
+ * shells, and each shell's keys, sizes and output by its id.
  */
 export const useTerminalSocket = (
     sessionId: string | null | undefined,
@@ -141,7 +141,8 @@ export const useTerminalSocket = (
         if (!sessionId) return
         setSocketState('connecting')
         setShellStatus(null)
-        let socket: any = null
+        const socket = getPageSocket()
+        socketRef.current = socket
         let isMounted = true
         let lostTimer: number | undefined
         joinedRef.current = false
@@ -151,7 +152,7 @@ export const useTerminalSocket = (
             if (lostTimer !== undefined) return
             lostTimer = window.setTimeout(() => {
                 lostTimer = undefined
-                if (isMounted && !socket?.connected) setSocketState('lost')
+                if (isMounted && !socket.connected) setSocketState('lost')
             }, LOST_AFTER_MS)
         }
         const stopLostTimer = () => {
@@ -164,104 +165,97 @@ export const useTerminalSocket = (
             const now = Date.now()
             const due = actionsRef.current.filter((item) => now - item.at <= PENDING_ACTION_MS)
             actionsRef.current = []
-            for (const item of due) socket?.emit('TERMINAL_SHELL', { sessionId, ...item.payload })
+            for (const item of due) socket.emit('TERMINAL_SHELL', { sessionId, ...item.payload })
         }
 
         const emitSize = (shellId: string, size: { cols: number; rows: number }) => {
-            socket?.emit('TERMINAL_RESIZE', { sessionId, shellId, ...size })
+            socket.emit('TERMINAL_RESIZE', { sessionId, shellId, ...size })
         }
 
-        import('socket.io-client')
-            .then(({ io }) => {
-                if (!isMounted) return
-                // the socket server itself (:4000 locally), not the page's same-origin api proxy
-                socket = io(getWebSocketUrl(), {
-                    path: '/socket.io/',
-                    withCredentials: true,
-                    // keep trying: a server restart or a deploy must not leave the terminal dead
-                    reconnection: true,
-                    reconnectionAttempts: Infinity,
-                    reconnectionDelay: 1000,
-                    reconnectionDelayMax: 5000,
-                })
-                socketRef.current = socket
+        // the page joined the terminal just before (its listener of `connect` is the first)
+        const onConnect = () => {
+            if (!isMounted) return
+            stopLostTimer()
+            joinedRef.current = false
+            // "connected" is only the socket: the bar waits for TERMINAL_STATUS (B2)
+            setSocketState('connected')
+            for (const [shellId, size] of sizesRef.current) emitSize(shellId, size)
+            for (const item of pendingRef.current) {
+                socket.emit('TERMINAL_INPUT', { sessionId, ...item })
+            }
+            pendingRef.current = []
+            pendingBytesRef.current = 0
+        }
 
-                socket.on('connect', () => {
-                    if (!isMounted) return
-                    stopLostTimer()
-                    joinedRef.current = false
-                    // "connected" is only the socket: the bar waits for TERMINAL_STATUS (B2)
-                    setSocketState('connected')
-                    socket.emit('join_session_terminal', { sessionId })
-                    for (const [shellId, size] of sizesRef.current) emitSize(shellId, size)
-                    for (const item of pendingRef.current) {
-                        socket.emit('TERMINAL_INPUT', { sessionId, ...item })
-                    }
-                    pendingRef.current = []
-                    pendingBytesRef.current = 0
-                })
+        const onStatus = (payload: any) => {
+            if (!isMounted) return
+            if (payload?.sessionId && payload.sessionId !== sessionId) return
+            const next = payload?.status
+            if (TERMINAL_STATUSES.includes(next)) setShellStatus(next)
+            // the first word after a join: the server knows this socket's terminal now
+            if (!joinedRef.current) {
+                joinedRef.current = true
+                flushActions()
+            }
+        }
 
-                socket.on('TERMINAL_STATUS', (payload: any) => {
-                    if (!isMounted) return
-                    if (payload?.sessionId && payload.sessionId !== sessionId) return
-                    const next = payload?.status
-                    if (TERMINAL_STATUSES.includes(next)) setShellStatus(next)
-                    // the first word after a join: the server knows this socket's terminal now
-                    if (!joinedRef.current) {
-                        joinedRef.current = true
-                        flushActions()
-                    }
-                })
+        const onShells = (payload: any) => {
+            if (!isMounted) return
+            if (payload?.sessionId && payload.sessionId !== sessionId) return
+            const shells = readTerminalShells(payload)
+            if (shells) setShellList(shells)
+            if (!joinedRef.current) {
+                joinedRef.current = true
+                flushActions()
+            }
+        }
 
-                socket.on('TERMINAL_SHELLS', (payload: any) => {
-                    if (!isMounted) return
-                    if (payload?.sessionId && payload.sessionId !== sessionId) return
-                    const shells = readTerminalShells(payload)
-                    if (shells) setShellList(shells)
-                    if (!joinedRef.current) {
-                        joinedRef.current = true
-                        flushActions()
-                    }
-                })
+        const onData = (payload: unknown) => {
+            if (!isMounted) return
+            const item = readTerminalData(payload, sessionId)
+            if (item) deliver(item.shellId, item.data, item.replay)
+        }
 
-                socket.on('TERMINAL_DATA', (payload: unknown) => {
-                    if (!isMounted) return
-                    const item = readTerminalData(payload, sessionId)
-                    if (item) deliver(item.shellId, item.data, item.replay)
-                })
+        // the socket of the page connects again by itself, also when the server closed it
+        const onDisconnect = () => {
+            if (!isMounted) return
+            joinedRef.current = false
+            setSocketState('connecting')
+            waitThenLost()
+        }
 
-                socket.on('disconnect', (reason: string) => {
-                    if (!isMounted) return
-                    // the server closed it on purpose: socket.io does not retry that by itself
-                    if (reason === 'io server disconnect') socket.connect()
-                    joinedRef.current = false
-                    setSocketState('connecting')
-                    waitThenLost()
-                })
+        const onConnectError = () => {
+            if (!isMounted) return
+            // still retrying: "Connecting" until 15 s have gone, then "lost"
+            if (!socket.active) {
+                stopLostTimer()
+                setSocketState('lost')
+                return
+            }
+            waitThenLost()
+        }
 
-                socket.on('connect_error', () => {
-                    if (!isMounted) return
-                    // still retrying: "Connecting" until 15 s have gone, then "lost"
-                    if (!socket.active) {
-                        stopLostTimer()
-                        setSocketState('lost')
-                        return
-                    }
-                    waitThenLost()
-                })
-            })
-            .catch(() => {
-                if (isMounted) setSocketState('lost')
-            })
+        socket.on('connect', onConnect)
+        socket.on('TERMINAL_STATUS', onStatus)
+        socket.on('TERMINAL_SHELLS', onShells)
+        socket.on('TERMINAL_DATA', onData)
+        socket.on('disconnect', onDisconnect)
+        socket.on('connect_error', onConnectError)
+        // the join goes out now on a socket that is up, and after each connect
+        const leaveTerminal = joinTerminalRoom(sessionId)
+        if (socket.connected) onConnect()
 
         return () => {
             isMounted = false
             joinedRef.current = false
             stopLostTimer()
-            if (socket) {
-                socket.emit('leave_session_terminal', { sessionId })
-                socket.disconnect()
-            }
+            socket.off('connect', onConnect)
+            socket.off('TERMINAL_STATUS', onStatus)
+            socket.off('TERMINAL_SHELLS', onShells)
+            socket.off('TERMINAL_DATA', onData)
+            socket.off('disconnect', onDisconnect)
+            socket.off('connect_error', onConnectError)
+            leaveTerminal()
             socketRef.current = null
         }
     }, [sessionId, attempt, deliver])

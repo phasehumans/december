@@ -10,6 +10,8 @@ export interface ParsedCliArgs {
     rpc: boolean
     print: boolean
     fix: boolean
+    /** `doctor --ripgrep`: the ripgrep step of the installers */
+    ripgrep: boolean
     force: boolean
     check: boolean
     isGlobal: boolean
@@ -111,6 +113,7 @@ function defaultParsedArgs(): ParsedCliArgs {
         rpc: false,
         print: false,
         fix: false,
+        ripgrep: false,
         force: false,
         check: false,
         isGlobal: false,
@@ -143,6 +146,7 @@ export function parseCliArgs(args: string[]): ParsedCliArgs {
                 rpc: { type: 'boolean' },
                 print: { type: 'boolean' },
                 fix: { type: 'boolean' },
+                ripgrep: { type: 'boolean' },
                 force: { type: 'boolean', short: 'f' },
                 check: { type: 'boolean' },
                 global: { type: 'boolean', short: 'g' },
@@ -175,6 +179,7 @@ export function parseCliArgs(args: string[]): ParsedCliArgs {
         const rpc = Boolean(values.rpc)
         const print = Boolean(values.print)
         const fix = Boolean(values.fix)
+        const ripgrep = Boolean(values.ripgrep)
         const force = Boolean(values.force)
         const check = Boolean(values.check)
         const isGlobal = Boolean(values.global)
@@ -249,6 +254,7 @@ export function parseCliArgs(args: string[]): ParsedCliArgs {
             rpc,
             print,
             fix,
+            ripgrep,
             force,
             check,
             isGlobal,

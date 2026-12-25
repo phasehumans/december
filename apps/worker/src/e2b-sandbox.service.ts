@@ -126,6 +126,7 @@ import { TerminalBridgeService } from './terminal-bridge.service'
 import { SILENT_END_MESSAGE, TURN_END_PROMPT_LINE } from './turn-end-reply'
 import { viewImageToolFor } from './view-image-tool'
 import { startWarmComputer, takeWarmComputer, WARM_FRESH_MS } from './warm-computer'
+import { workedTime } from './worked-time'
 
 import type { ComputerMoveDeps } from './computer-move'
 import type {
@@ -1977,7 +1978,12 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
         currentSandboxId: () => activeSandboxes.get(effectiveSandboxId)?.sandboxId,
         // the inbox item, the toast and the push come from the server's AskQuestionPrompt
         // handler (markQuestionAsked), which checks the user's level and an open tab
-        onQuestionSettled: () => clearPendingQuestion(sessionId, getRedisPub()),
+        // the wait for an answer is not time worked (#672). a question that parks ends the run
+        onQuestion: () => workedTime.pause({ sessionId }),
+        onQuestionSettled: async () => {
+            await workedTime.resume({ sessionId })
+            await clearPendingQuestion(sessionId, getRedisPub())
+        },
         // a stop (#637) kills the sandbox command in flight and ends a wait for an answer
         signal: data.stop?.signal,
     })

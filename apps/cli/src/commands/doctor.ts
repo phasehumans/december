@@ -1,6 +1,21 @@
 import pkg from '../../package.json' with { type: 'json' }
 
-export async function handleDoctorCommand(options?: { fix?: boolean }): Promise<void> {
+export async function handleDoctorCommand(options?: {
+    fix?: boolean
+    ripgrep?: boolean
+}): Promise<void> {
+    // the installers run this after each install. They show the first line that it prints
+    if (options?.ripgrep) {
+        const { installRipgrepNow } = await import('../utils/ripgrep')
+        try {
+            console.log(await installRipgrepNow())
+        } catch (err: any) {
+            console.error(`ripgrep was not installed: ${err?.message || err}`)
+            process.exitCode = 1
+        }
+        return
+    }
+
     const { diagnoseBinaryCollisions, resolveAndCleanStaleBinaries, selectPrimaryBinary } =
         await import('../utils/bin-discovery')
     const { getAuthStatus, loadConfig } = await import('../config')

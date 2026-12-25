@@ -2,8 +2,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { getDecemberDir, readExtensionPreferences } from '../extensions/preferences'
+import {
+    getDecemberDir,
+    getUserConfigPath,
+    readExtensionPreferences,
+} from '../extensions/preferences'
 
+import { readAccountSkillsCopy } from './account'
 import { CORE_SKILLS } from './core-skills.generated'
 import { parseSkillContent, parseSkillFile } from './parser'
 
@@ -69,6 +74,9 @@ export class SkillDiscoveryEngine {
 
         // 1. Scan Builtin Skills (Lowest Precedence)
         this.scanBuiltinSkills(skillMap)
+
+        // The skills of the December account: every skill on this machine wins over them
+        this.scanAccountSkills(skillMap)
 
         // 2. Scan Global Declared Skills (~/.december/skills.json, ~/.config/december/skills.json)
         this.scanGlobalDeclaredSkills(skillMap)
@@ -218,6 +226,23 @@ export class SkillDiscoveryEngine {
         if (!isMockHome) {
             for (const skill of coreSkills()) map.set(skill.name, skill)
         }
+    }
+
+    /**
+     * The terminal's copy of the account skills. It is read only while the user is signed in
+     * and did not turn account skills off in /settings, so a sign-out or the switch takes
+     * them away at once.
+     */
+    private scanAccountSkills(map: Map<string, DiscoveredSkill>) {
+        let config: { decemberToken?: unknown; accountSkills?: unknown }
+        try {
+            config = JSON.parse(fs.readFileSync(getUserConfigPath(this.explicitHomeDir), 'utf8'))
+        } catch {
+            // Intentionally swallowed: no config means nobody is signed in
+            return
+        }
+        if (!config?.decemberToken || config.accountSkills === false) return
+        for (const skill of readAccountSkillsCopy(this.decemberDir)) map.set(skill.name, skill)
     }
 
     private scanGlobalDeclaredSkills(map: Map<string, DiscoveredSkill>) {

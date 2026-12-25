@@ -216,6 +216,10 @@ export interface DecemberConfig {
     promptSuggestions?: boolean
     /** #706: at this cost in dollars a session asks before the next model call; unset means off */
     sessionCostLimit?: number
+    /** #706: a signed-in session reads the memory of the account; unset means on */
+    accountMemory?: boolean
+    /** #706: a signed-in session loads the skills of the account; unset means on */
+    accountSkills?: boolean
     /** H2-A: how much of the model's thoughts the chat shows; unset means short */
     showThinking?: 'short' | 'full' | 'off'
     mcpServers?: Record<string, any>

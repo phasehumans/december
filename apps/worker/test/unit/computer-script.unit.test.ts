@@ -294,6 +294,121 @@ describe('a batch in the sandbox', () => {
     })
 })
 
+describe('the switches of a step', () => {
+    const click = [{ command: act('click 1'), settleMs: 300 }]
+    /** a program that writes down its call and makes the picture file, the last argument */
+    const fastTool = (name: string, bytes = '\\xff\\xd8\\xff\\xe0fast') =>
+        program(
+            name,
+            `for last; do :; done; printf '%s\\n' "${name} $*" >> '${at('log')}'; printf '${bytes}' > "$last"`
+        )
+
+    it('with no switch the script is the one of before', () => {
+        const plain = buildComputerScript({ real: SIZE, shown: SIZE, actions: click })
+        expect(
+            buildComputerScript({
+                real: SIZE,
+                shown: SIZE,
+                actions: click,
+                settle: 'still',
+                quality: 80,
+                screenshotTool: 'import',
+            })
+        ).toBe(plain)
+        expect(plain).toContain('import -window root -quality 80 jpeg:')
+        expect(plain).not.toContain('_dec_tool')
+    })
+
+    it('a fixed settle waits the whole time and takes no grabs', async () => {
+        const result = await run({ actions: click, settle: 'fixed' })
+        expect(result.ran[0]!.settleMs).toBeGreaterThanOrEqual(295)
+        expect(result.log.filter((line) => line === 'grab')).toEqual([])
+        expect(result.shot?.bytes).not.toBeNull()
+    })
+
+    it('the still settle is never longer than the fixed one on a still screen', async () => {
+        const still = await run({ actions: click })
+        const fixed = await run({ actions: click, settle: 'fixed' })
+        expect(still.ran[0]!.settleMs).toBeLessThan(fixed.ran[0]!.settleMs)
+    })
+
+    it('the quality goes to the picture; a bad one is 80', async () => {
+        const low = await run({ quality: 60 })
+        expect(low.log).toEqual([
+            'import -window root -quality 60 jpeg:/tmp/december-computer-shot.jpg',
+        ])
+        for (const quality of [0, 101, 60.5, Number.NaN]) {
+            expect(
+                buildComputerScript({ real: SIZE, shown: SIZE, actions: [], quality })
+            ).toContain('-quality 80 jpeg:')
+        }
+    })
+
+    it('a faster program takes the picture when the computer has it', async () => {
+        for (const tool of ['ffmpeg', 'maim', 'scrot'] as const) {
+            writeFileSync(at('log'), '')
+            fastTool(tool)
+            const result = await run({ screenshotTool: tool, quality: 60 })
+            expect(result.shotTool).toBe(tool)
+            expect(Buffer.from(result.shot!.bytes!).subarray(4).toString()).toBe('fast')
+            expect(result.log).toHaveLength(1)
+            expect(result.log[0]).toStartWith(`${tool} `)
+            rmSync(at(tool))
+        }
+    })
+
+    it('ffmpeg takes the real size and scales to the size the agent sees', () => {
+        const script = buildComputerScript({
+            real: { width: 1600, height: 1000 },
+            shown: { width: 1280, height: 800 },
+            actions: [],
+            screenshotTool: 'ffmpeg',
+            quality: 60,
+        })
+        expect(script).toContain('-video_size 1600x1000 -i :0 -frames:v 1 -vf scale=1280:800 ')
+        expect(script).toContain('-q:v 8 ')
+    })
+
+    it('a computer without the program takes the picture as before', async () => {
+        // one of the programs that this machine does not have
+        const missing = (['maim', 'scrot', 'ffmpeg'] as const).find((tool) => !Bun.which(tool))
+        if (!missing) return
+        const result = await run({ screenshotTool: missing })
+        expect(result.shotTool).toBe('import')
+        expect(Buffer.from(result.shot!.bytes!).subarray(4).toString()).toBe('picture')
+        expect(result.log).toEqual([
+            'import -window root -quality 80 jpeg:/tmp/december-computer-shot.jpg',
+        ])
+    })
+
+    it('a program that fails, or gives no JPEG, is followed by import', async () => {
+        program('maim', `echo "maim $*" >> '${at('log')}'; exit 1`)
+        const failed = await run({ screenshotTool: 'maim' })
+        expect(failed.shotTool).toBe('import')
+        expect(Buffer.from(failed.shot!.bytes!).subarray(4).toString()).toBe('picture')
+        writeFileSync(at('log'), '')
+        fastTool('maim', 'PNG-not-a-jpeg')
+        const wrong = await run({ screenshotTool: 'maim' })
+        expect(wrong.shotTool).toBe('import')
+        expect(Buffer.from(wrong.shot!.bytes!).subarray(4).toString()).toBe('picture')
+        expect(wrong.log.map((line) => line.split(' ')[0])).toEqual(['maim', 'import'])
+        rmSync(at('maim'))
+    })
+
+    it('maim and scrot do not scale: a scaled picture comes from import', () => {
+        for (const screenshotTool of ['maim', 'scrot'] as const) {
+            const script = buildComputerScript({
+                real: { width: 1600, height: 1000 },
+                shown: { width: 1280, height: 800 },
+                actions: [],
+                screenshotTool,
+            })
+            expect(script).not.toContain(`${screenshotTool} `)
+            expect(script).toContain('import -window root -resize 1280x800! -quality 80 jpeg:')
+        }
+    })
+})
+
 describe('the picture line', () => {
     const line = (size: number, base64: string) =>
         parseComputerScript(`${SCRIPT_MARKER}shot 20 ${size} ${base64}\n${SCRIPT_MARKER}end\n`)

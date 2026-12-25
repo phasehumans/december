@@ -12,6 +12,7 @@ import { sessionAPI } from '@/features/sessions/api/session'
 import { isSessionWorking } from '@/features/sessions/lib/runState'
 import { takeSessionDetail } from '@/features/sessions/lib/sessionDetailCache'
 import { FOLLOW_RUN_EVENT, type FollowRunDetail } from '@/shared/lib/appEvents'
+import { joinSessionRoom } from '@/shared/lib/pageSocket'
 
 export const useSessionController = (
     view: ViewState,
@@ -272,6 +273,14 @@ export const useSessionController = (
             setActiveOperation,
         ]
     )
+
+    // the page is in the room of the open session, with a run or without: the events that
+    // come after the stream of a run (RunClosed, a pull request), and the parts of the page
+    // that only listen (the computer's state, the title, artifacts) need it
+    React.useEffect(() => {
+        if (!activeProjectId) return
+        return joinSessionRoom(activeProjectId)
+    }, [activeProjectId])
 
     React.useEffect(() => {
         if (!activeProjectId) return

@@ -3,6 +3,7 @@ import type { ScreenMachine, ScreenSizeInfo } from '@/features/preview/api/scree
 import { SCREEN_AREA_FILE_NAME } from '@/features/chat/lib/promptRequest'
 import { getSharedSocket } from '@/features/generation/api/generation'
 import { getWebSocketUrl } from '@/shared/config/env'
+import { joinSessionRoom } from '@/shared/lib/pageSocket'
 
 /**
  * The session's real screen (CU1-B): its state from the worker's events (ScreenStatus,
@@ -422,17 +423,15 @@ export const applyScreenEvent = (sessionId: string, raw: unknown): boolean => {
     }
 }
 
-/** the agent events of one session; the socket joins its room (again after a reconnect) */
+/** the agent events of one session; the page is in its room while a listener is there */
 export const screenEvents = {
     listen: (sessionId: string, onEvent: (event: unknown) => void): (() => void) => {
         const socket = getSharedSocket()
-        const join = () => socket.emit('join_session', sessionId)
-        if (socket.connected) join()
-        socket.on('connect', join)
+        const leaveRoom = joinSessionRoom(sessionId)
         socket.on('agent_event', onEvent)
         return () => {
-            socket.off('connect', join)
             socket.off('agent_event', onEvent)
+            leaveRoom()
         }
     },
 }

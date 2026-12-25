@@ -22,7 +22,9 @@ december --model claude-opus-5
 
 If you pass a prompt, December runs it without the interactive session. By default it streams JSON events (NDJSON). Add `--print` to get plain text. See [Security](/docs/security/) for what each run can do without asking you.
 
-December searches your code with [ripgrep](https://github.com/BurntSushi/ripgrep) (`rg`). If `rg` is not on your computer, December downloads it from GitHub on the first start (about 2 MB), checks the file, and keeps it in `~/.december/bin`. If the download fails, December searches with `git grep`.
+To give a task to December Cloud from the terminal, type `/cloud <task>` in an interactive session. It starts a cloud session on the GitHub repository and branch of the folder, and asks you first. Push your work before you use it.
+
+December searches your code with [ripgrep](https://github.com/BurntSushi/ripgrep) (`rg`). If `rg` is not on your computer, the install script downloads it from GitHub (about 2 MB) with December, and each update keeps it up to date. With the npm package, December downloads it on the first start. December checks the file and keeps it in `~/.december/bin`. If the download fails, December searches with `git grep`.
 
 ## Global CLI Commands
 

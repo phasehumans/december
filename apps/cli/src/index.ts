@@ -190,8 +190,8 @@ async function main() {
 
     if (parsedArgs.command === 'doctor') {
         const { handleDoctorCommand } = await import('./commands')
-        await handleDoctorCommand({ fix: parsedArgs.fix })
-        process.exit(0)
+        await handleDoctorCommand({ fix: parsedArgs.fix, ripgrep: parsedArgs.ripgrep })
+        process.exit(process.exitCode || 0)
     }
 
     if (parsedArgs.command === 'changelog') {
@@ -307,6 +307,12 @@ async function main() {
     if (isHeadless) {
         if (parsedArgs.print && !parsedArgs.prompt) {
             console.error('Error: Please provide a prompt or pipe input when using --print.\n')
+            process.exit(1)
+        }
+        // /cloud asks before it uses credits, and nobody can answer in a one-prompt run
+        if (/^\/cloud(\s|$)/.test((parsedArgs.prompt ?? '').trim())) {
+            const { CLOUD_ONE_PROMPT_REFUSAL } = await import('./agents/cloud-start')
+            console.error(CLOUD_ONE_PROMPT_REFUSAL)
             process.exit(1)
         }
         const [
@@ -437,9 +443,15 @@ async function main() {
         const { setupRipgrep } = await import('./utils/ripgrep')
         void setupRipgrep({ onInstalled: resetRipgrepCheck })
 
+        // #706: a signed-in run reads the memory, skills and saved commands of the account
+        const { loadAccountStart, harnessAccountOptions } = await import('./utils/account-context')
+        const account = await loadAccountStart({ config, workspaceDir, readOnly: isAskMode })
+        if (account.notice && parsedArgs.print) console.error(account.notice)
+
         const harness = new AgentHarness({
             llm: llm,
-            tools: effectiveTools,
+            tools: [...effectiveTools, ...(account.memoryTool ? [account.memoryTool] : [])],
+            ...harnessAccountOptions({ account, workspaceDir }),
             deferredTools,
             mcpClientManager,
             operations: localOperations,
@@ -702,10 +714,23 @@ async function main() {
     void setupRipgrep({ onInstalled: resetRipgrepCheck })
 
     const { ViewImageTool } = await import('./utils/view-image')
+    // #706: a signed-in session reads the memory, skills and saved commands of the account
+    const { loadAccountStart, harnessAccountOptions } = await import('./utils/account-context')
+    const account = await loadAccountStart({
+        config,
+        workspaceDir: targetWorkspaceDir,
+        sessionTitle: () => agent?.sessionTitle,
+    })
     const harness = new AgentHarness({
         llm: llm,
         // #706: one-prompt runs do not get ask_question, because nobody is there to answer
-        tools: [...toolsModule.CORE_TOOLS, toolsModule.AskQuestionTool, ViewImageTool],
+        tools: [
+            ...toolsModule.CORE_TOOLS,
+            toolsModule.AskQuestionTool,
+            ViewImageTool,
+            ...(account.memoryTool ? [account.memoryTool] : []),
+        ],
+        ...harnessAccountOptions({ account, workspaceDir: targetWorkspaceDir }),
         deferredTools: toolsModule.DEFERRED_TOOLS,
         mcpClientManager,
         operations: localOperations,
@@ -1501,6 +1526,10 @@ async function main() {
                 cfg.showThinking = newValue as 'short' | 'full' | 'off'
             } else if (settingId === 'prompt_suggestions') {
                 cfg.promptSuggestions = newValue === 'on'
+            } else if (settingId === 'account_memory') {
+                cfg.accountMemory = newValue === 'on'
+            } else if (settingId === 'account_skills') {
+                cfg.accountSkills = newValue === 'on'
             } else if (settingId === 'session_cost_limit') {
                 const { parseCostLimit } = await import('./utils/cost-limit')
                 cfg.sessionCostLimit = parseCostLimit(newValue)
@@ -2625,6 +2654,20 @@ async function main() {
             const local = gh.readGitRepository(process.cwd())
             return gh.getGithubAppStatus({ ...local, token: cfg.decemberToken })
         },
+        onStartCloud: async (task, confirm) => {
+            const { runCloudCommand } = await import('./agents/cloud-start')
+            const cfg = await loadConfig()
+            return runCloudCommand({
+                task,
+                cwd: process.cwd(),
+                token: cfg.decemberToken,
+                authMethod: differentialApp.state.authMethod,
+                provider: differentialApp.state.selectedProvider,
+                model: differentialApp.state.activeModel,
+                modelLabel: getModelLabel,
+                confirm,
+            })
+        },
         keybindingsPath: path.join(getConfigDir(), 'keybindings.json'),
         // console.* output and Node warnings would print over the drawn screen
         consoleLogPath: path.join(getConfigDir(), 'logs', 'tui.log'),
@@ -2947,6 +2990,8 @@ async function main() {
     )
 
     differentialApp.start()
+    // #706: the account could not be read, so the session uses the last copy
+    if (account.notice) differentialApp.showToast(account.notice, 'info')
 
     // B1: other terminals see this session in /agents; V8-A: theirs that wait on you
     const { startLiveStatus } = await import('./agents/live-status')

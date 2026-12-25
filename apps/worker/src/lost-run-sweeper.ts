@@ -23,6 +23,7 @@ import {
 } from '@december/shared'
 
 import { CLOSING_LEASE_OWNER } from './run-closing'
+import { workedTime } from './worked-time'
 
 import type { Prisma } from '@december/database'
 
@@ -80,6 +81,8 @@ const saveLostRun = async (sessionId: string): Promise<boolean> =>
             },
         })
         if (ended.count === 0) return false
+        // the time worked stops with the run, so a lost run does not count on (#672)
+        await workedTime.endLost({ sessionId, db: tx })
         // the update holds the session row, so a prompt saved now gets the next number
         const last = await tx.message.findFirst({
             where: { sessionId },

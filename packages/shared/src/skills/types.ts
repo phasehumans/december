@@ -27,6 +27,8 @@ export type SkillOrigin =
     | 'global'
     | 'global-plugin'
     | 'builtin'
+    /** saved on the December account, read from the terminal's copy of it */
+    | 'account'
 
 export interface DiscoveredSkill {
     name: string

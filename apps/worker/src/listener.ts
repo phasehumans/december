@@ -64,6 +64,7 @@ import { saveSessionPullRequestRow } from './session-pull-request'
 import { shellQuote as sh } from './shell-quote'
 import { checkRunSpend, prismaSpendLimitStore, spendLimitEvent } from './spend-limits'
 import { chargeOnce, usageEventMetadata } from './usage-charge'
+import { workedTime } from './worked-time'
 
 import type { BillingSource } from './llm-source'
 import type { RunSteering } from './run-steering'
@@ -971,6 +972,8 @@ export async function processGrpcStream(
                     sessionId,
                     vmStatus: runHasError ? 'FAILED' : 'STOPPED',
                 })
+                // the row says stopped: the backup after a stop is not time worked
+                await workedTime.end({ sessionId })
                 await E2BSandboxService.announceSessionStatus({ sessionId })
             }
             await backUpRunWork({ sessionId, sandbox: activeSandbox })
@@ -1114,6 +1117,8 @@ export async function processGrpcStream(
         }
     }
 
+    // the agent works from here until the run ends (#672)
+    await workedTime.start({ sessionId })
     try {
         for await (const event of stream) {
             // a save found the run taken by another worker: this one stops here
@@ -1368,6 +1373,8 @@ export async function processGrpcStream(
         // S2-A: the run is over and saved: its kept events go
         await replay.clear()
         await finishRun(hasError)
+        // the time worked ends here, before a run that follows can start its own
+        await workedTime.end({ sessionId })
         // ST5-B: the run that goes on is queued with the messages that nobody took
         if (handedOff()) {
             await options?.handOff?.queueContinue().catch((error: unknown) => {

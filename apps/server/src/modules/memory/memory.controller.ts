@@ -7,6 +7,8 @@ import {
     memoryIdParamsSchema,
     memorySettingsSchema,
     memoryUpdateSchema,
+    noteCreateSchema,
+    noteUpdateSchema,
 } from './memory.schema'
 import { memoryService } from './memory.service'
 
@@ -50,6 +52,30 @@ const updateMemory = asyncHandler(async (req: Request, res: Response) => {
     )
 })
 
+const addNote = asyncHandler(async (req: Request, res: Response) => {
+    const userId = requireUser(req)
+    const { content, sessionTitle } = noteCreateSchema.parse(req.body)
+    return sendSuccess(
+        res,
+        'memory saved',
+        await memoryService.addNote({ userId, content, sessionTitle: sessionTitle || null }),
+        201
+    )
+})
+
+const updateNote = asyncHandler(async (req: Request, res: Response) => {
+    const userId = requireUser(req)
+    const { id } = memoryIdParamsSchema.parse(req.params)
+    const { content } = noteUpdateSchema.parse(req.body)
+    return sendSuccess(res, 'memory saved', await memoryService.updateNote({ userId, id, content }))
+})
+
+const deleteNote = asyncHandler(async (req: Request, res: Response) => {
+    const userId = requireUser(req)
+    const { id } = memoryIdParamsSchema.parse(req.params)
+    return sendSuccess(res, 'memory deleted', await memoryService.deleteNote({ userId, id }))
+})
+
 const deleteMemory = asyncHandler(async (req: Request, res: Response) => {
     const userId = requireUser(req)
     const { id } = memoryIdParamsSchema.parse(req.params)
@@ -65,6 +91,9 @@ export const memoryController = {
     listMemories,
     setMemoryEnabled,
     addMemory,
+    addNote,
+    updateNote,
+    deleteNote,
     updateMemory,
     deleteMemory,
     deleteAllMemories,

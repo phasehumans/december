@@ -3,7 +3,7 @@
  * steps of one with run_skill when a task matches (the same as the cli). From strongest to
  * weakest, by name: the account's saved skills, its plugins, the repository, December's own.
  */
-import { coreSkills, parseSkillContent, type DiscoveredSkill } from '@december/shared'
+import { accountSkill, coreSkills, parseSkillContent, type DiscoveredSkill } from '@december/shared'
 
 import type { SkillRow } from './connections'
 import type { PlatformAdapter } from '@december/agent'
@@ -70,23 +70,6 @@ export const loadSandboxRepoSkills = async (data: {
     return [...skills.values()]
 }
 
-/** a saved skill, or a skill of an installed plugin */
-const accountSkill = (row: SkillRow): DiscoveredSkill => ({
-    name: row.name,
-    metadata: {
-        name: row.name,
-        description: row.description,
-        // "Only you" on the Skills tab: the agent does not start it by itself
-        ...(row.runs === 'agent' ? {} : { userOnly: true }),
-    },
-    directoryPath: '',
-    entryFilePath: '',
-    content: row.body,
-    origin: 'global',
-    scripts: [],
-    references: [],
-})
-
 /** every skill of the run, one for each name, sorted so the prompt stays the same */
 export const buildRunSkills = (data: {
     account: SkillRow[]
@@ -97,7 +80,8 @@ export const buildRunSkills = (data: {
     const all = [
         ...coreSkills(),
         ...repo,
-        ...account.filter((row) => row.enabled).map(accountSkill),
+        // a saved skill, or a skill of an installed plugin
+        ...account.filter((row) => row.enabled).map((row) => accountSkill(row, 'global')),
     ]
     for (const skill of all) byName.set(skill.name.toLowerCase(), skill)
     return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name))

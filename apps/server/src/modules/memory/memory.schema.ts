@@ -1,4 +1,4 @@
-import { USER_MEMORY_MAX_BYTES, utf8Bytes } from '@december/shared/agent-context'
+import { MEMORY_MAX_CHARS, USER_MEMORY_MAX_BYTES, utf8Bytes } from '@december/shared/agent-context'
 import { z } from 'zod'
 
 // the longest memory of all; a memory December saved has a shorter limit, which the service
@@ -25,3 +25,27 @@ export const memoryUpdateSchema = z
     .refine((value) => value.content !== undefined || value.enabled !== undefined, {
         message: 'nothing to change',
     })
+
+// a note December saves is one line, as the memory tool writes it
+const noteContent = z
+    .string()
+    .transform((value) => value.replace(/\s+/g, ' ').trim())
+    .pipe(
+        z
+            .string()
+            .min(1, 'write the memory')
+            .max(
+                MEMORY_MAX_CHARS,
+                `a memory December saved is at most ${MEMORY_MAX_CHARS} characters`
+            )
+    )
+
+/** a new note; the title is the one of the terminal session that saved it */
+export const noteCreateSchema = z
+    .object({
+        content: noteContent,
+        sessionTitle: z.string().trim().max(200).nullish(),
+    })
+    .strict()
+
+export const noteUpdateSchema = z.object({ content: noteContent }).strict()

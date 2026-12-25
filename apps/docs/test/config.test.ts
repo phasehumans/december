@@ -73,6 +73,15 @@ describe('apps/docs astro configuration', () => {
         expect(code).toContain('& npm.cmd install')
         expect(code).not.toContain('& npm install')
         expect(code).not.toMatch(/Expand-Archive|Get-FileHash/)
+
+        // Both scripts ask the new binary for ripgrep, and go on when that step fails.
+        expect(sh).toContain('december" doctor --ripgrep')
+        expect(code).toContain('@("doctor", "--ripgrep")')
+        for (const script of [sh, ps1]) {
+            expect(script).toContain(
+                'ripgrep was not installed. December downloads it on the first start.'
+            )
+        }
         // Windows PowerShell 5.1 reads a file with no BOM as ANSI, so keep it ASCII.
         expect(/^\p{ASCII}*$/u.test(ps1)).toBe(true)
     })

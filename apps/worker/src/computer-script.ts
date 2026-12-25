@@ -48,6 +48,11 @@ export type ScriptAction = {
     check?: StepCheck
 }
 
+/** the program that takes the picture; `import` is the one every computer has */
+export type ScreenshotTool = 'import' | 'ffmpeg' | 'maim' | 'scrot'
+
+export const JPEG_QUALITY = 80
+
 export type ComputerScriptInput = {
     /** the screen size the commands are made for */
     real: ScreenDimensions
@@ -56,6 +61,15 @@ export type ComputerScriptInput = {
     actions: ScriptAction[]
     /** a batch looks at the size after each action, and has a picture after a failure too */
     batch?: boolean
+    /** `fixed` waits the whole settle time and does not look at the screen. Default: still */
+    settle?: 'still' | 'fixed'
+    /** the JPEG quality of the picture, 1 to 100. Default: 80 */
+    quality?: number
+    /**
+     * A faster program for the picture. A computer that does not have it, or where it gives
+     * no JPEG, takes the picture with `import` as before. Default: import
+     */
+    screenshotTool?: ScreenshotTool
 }
 
 const HELPERS = [
@@ -110,7 +124,12 @@ const HELPERS = [
 ]
 
 /** the lines of one action, inside the `while` that a stop leaves with `break` */
-const actionLines = (action: ScriptAction, index: number, batch: boolean): string[] => {
+const actionLines = (
+    action: ScriptAction,
+    index: number,
+    batch: boolean,
+    fixed: boolean
+): string[] => {
     const { command, settleMs, check } = action
     const still = `_dec_since "$_dec_from"; _dec_say "still ${index} $_dec_ms"`
     const failed = (what: string) =>
@@ -140,7 +159,7 @@ const actionLines = (action: ScriptAction, index: number, batch: boolean): strin
                   `_dec_changed || ${failed('changed')}`,
               ]
             : []),
-        ...(settleMs > 0 ? [`_dec_settle ${settleMs}`] : []),
+        ...(settleMs > 0 ? [`${fixed ? '_dec_pause' : '_dec_settle'} ${settleMs}`] : []),
         ...(check?.screen === 'unchanged'
             ? [
                   `_dec_since "$_dec_from"; _dec_pause $((${UNCHANGED_WAIT_MS} - _dec_ms))`,
@@ -155,8 +174,53 @@ const actionLines = (action: ScriptAction, index: number, batch: boolean): strin
     ]
 }
 
+/**
+ * The command of a faster program for the picture, or null when it cannot make this one
+ * (maim and scrot do not scale). The cursor is not in the picture, as with `import`.
+ */
+const fastShotCommand = (
+    tool: ScreenshotTool,
+    quality: number,
+    real: ScreenDimensions,
+    shown: ScreenDimensions
+): string | null => {
+    const scaled = real.width !== shown.width || real.height !== shown.height
+    const run = (command: string) =>
+        `DISPLAY=:0 timeout ${SCREENSHOT_TIMEOUT_SECONDS} ${command} >/dev/null 2>&1`
+    switch (tool) {
+        case 'ffmpeg': {
+            // ffmpeg counts the other way: 2 is the best picture, 31 the smallest
+            const q = Math.min(31, Math.max(2, Math.round((100 - quality) / 5)))
+            const scale = scaled ? `-vf scale=${shown.width}:${shown.height} ` : ''
+            return run(
+                `ffmpeg -nostdin -loglevel error -y -f x11grab -draw_mouse 0 -video_size ${real.width}x${real.height} -i :0 -frames:v 1 ${scale}-c:v mjpeg -q:v ${q} -f image2 -update 1 ${SHOT_PATH}`
+            )
+        }
+        case 'maim':
+            return scaled
+                ? null
+                : run(`maim -u -f jpg -m ${Math.max(1, Math.ceil(quality / 10))} ${SHOT_PATH}`)
+        case 'scrot':
+            return scaled ? null : run(`scrot -q ${quality} ${SHOT_PATH}`)
+        default:
+            return null
+    }
+}
+
+const cleanQuality = (quality: number | undefined) =>
+    Number.isInteger(quality) && quality! >= 1 && quality! <= 100 ? quality! : JPEG_QUALITY
+
 export const buildComputerScript = (data: ComputerScriptInput): string => {
-    const { real, shown, actions, batch = false } = data
+    const {
+        real,
+        shown,
+        actions,
+        batch = false,
+        settle = 'still',
+        screenshotTool = 'import',
+    } = data
+    const quality = cleanQuality(data.quality)
+    const fast = fastShotCommand(screenshotTool, quality, real, shown)
     // scaled down to the agent's size (exact, so its points map back)
     const resize =
         real.width === shown.width && real.height === shown.height
@@ -178,11 +242,22 @@ export const buildComputerScript = (data: ComputerScriptInput): string => {
         // the size this command read decides, not a second read
         'if [[ $_dec_geo =~ ^[0-9]{2,5}\' \'[0-9]{2,5}$ ]] && [ "$_dec_geo" != "$_dec_want" ]; then _dec_say other; exit 0; fi',
         'while :; do',
-        ...actions.flatMap((action, index) => actionLines(action, index, batch)),
+        ...actions.flatMap((action, index) =>
+            actionLines(action, index, batch, settle === 'fixed')
+        ),
         'break; done',
         'if [ "$_dec_shot" = 1 ]; then',
         '_dec_now; _dec_from=$_dec_t',
-        `if DISPLAY=:0 timeout ${SCREENSHOT_TIMEOUT_SECONDS} import -window root ${resize}-quality 80 jpeg:${SHOT_PATH} >"$_dec_dir/out" 2>&1; then`,
+        ...(fast
+            ? [
+                  '_dec_tool=import',
+                  // an old picture is not taken for a new one
+                  `rm -f ${SHOT_PATH}`,
+                  `if command -v ${screenshotTool} >/dev/null && ${fast} && [ "$(head -c 2 ${SHOT_PATH} | od -An -tx1 | tr -d ' \n')" = ffd8 ]; then _dec_tool=${screenshotTool}; fi`,
+                  '_dec_say "tool $_dec_tool"',
+              ]
+            : []),
+        `if ${fast ? '[ "$_dec_tool" != import ] || ' : ''}DISPLAY=:0 timeout ${SCREENSHOT_TIMEOUT_SECONDS} import -window root ${resize}-quality ${quality} jpeg:${SHOT_PATH} >"$_dec_dir/out" 2>&1; then`,
         '_dec_since "$_dec_from"',
         `_dec_say "shot $_dec_ms $(stat -c %s ${SHOT_PATH}) $(base64 -w 0 ${SHOT_PATH})"`,
         'else',
@@ -217,6 +292,8 @@ export type ScriptResult = {
     /** the picture; `bytes` is null when the printed one is not whole (read the file) */
     shot: { bytes: Uint8Array | null } | null
     shotError: string | null
+    /** the program that took the picture, when a faster one than `import` was asked for */
+    shotTool: string | null
     captureMs: number
     /** the script came to its end */
     ended: boolean
@@ -243,6 +320,7 @@ export const parseComputerScript = (output: string): ScriptResult => {
         stop: null,
         shot: null,
         shotError: null,
+        shotTool: null,
         captureMs: 0,
         ended: false,
         rest: '',
@@ -303,6 +381,10 @@ export const parseComputerScript = (output: string): ScriptResult => {
                     index: number(0),
                     size: { width: number(1), height: number(2) },
                 }
+                break
+            }
+            case 'tool': {
+                result.shotTool = args[0] ?? null
                 break
             }
             case 'shot': {

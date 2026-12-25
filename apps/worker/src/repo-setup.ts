@@ -155,14 +155,5 @@ export const runSetupCommands = async (data: {
 export const setupFailedNote = (failed: { command: string; output: string }): string =>
     `The setup command \`${failed.command}\` failed before you started, so packages may be missing. The end of its output:\n${failed.output}`
 
-/** the saved commands as the environment block of the prompt shows them */
-export const projectCommandsOf = (setup: RepoSetup | null): Record<string, string> | undefined => {
-    if (!setup) return undefined
-    const found: Record<string, string> = {}
-    if (setup.commands.length > 0) found.setup = setup.commands.join(' && ')
-    if (setup.testCommand) found.test = setup.testCommand
-    if (setup.lintCommand) found.lint = setup.lintCommand
-    if (setup.typecheckCommand) found['type check'] = setup.typecheckCommand
-    if (setup.devCommand) found['dev server'] = setup.devCommand
-    return Object.keys(found).length > 0 ? found : undefined
-}
+// the saved commands as the environment block of the prompt shows them
+export { projectCommandsOf } from '@december/shared/repository-setup'

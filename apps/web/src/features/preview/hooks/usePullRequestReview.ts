@@ -15,6 +15,7 @@ import {
     pullRequestReviewAPI,
     type PullRequestTarget,
 } from '@/features/pullrequests/api/pullRequestReview'
+import { joinSessionRoom } from '@/shared/lib/pageSocket'
 
 export type PullRequestView = 'detail' | 'timeline' | 'commits' | 'checks' | 'files'
 
@@ -135,16 +136,16 @@ export const usePullRequestFiles = (
 const LIVE_DEBOUNCE_MS = 2500
 
 /**
- * A GitHub webhook for this pull request (C11-A): read every view of it again. The socket
- * joins the session's room itself (and again after a reconnect): an idle session with no
- * run never joined it, and the server sends the event only to that room.
+ * A GitHub webhook for this pull request (C11-A): read every view of it again. The hook is
+ * a user of the session's room (the page joins it again after a reconnect): an idle session
+ * with no run never joined it, and the server sends the event only to that room.
  */
 export const usePullRequestLive = (sessionId: string) => {
     const queryClient = useQueryClient()
     React.useEffect(() => {
         const socket = getSharedSocket()
         let timer: ReturnType<typeof setTimeout> | null = null
-        const join = () => socket.emit('join_session', sessionId)
+        const leaveRoom = joinSessionRoom(sessionId)
         const onUpdated = (event: PullRequestUpdatedEvent | null) => {
             if (event?.sessionId !== sessionId) return
             if (timer) clearTimeout(timer)
@@ -155,13 +156,11 @@ export const usePullRequestLive = (sessionId: string) => {
                 void queryClient.invalidateQueries({ queryKey: sessionPullRequestsKey(sessionId) })
             }, LIVE_DEBOUNCE_MS)
         }
-        if (socket.connected) join()
-        socket.on('connect', join)
         socket.on('pull_request_updated', onUpdated)
         return () => {
             if (timer) clearTimeout(timer)
-            socket.off('connect', join)
             socket.off('pull_request_updated', onUpdated)
+            leaveRoom()
         }
     }, [sessionId, queryClient])
 }

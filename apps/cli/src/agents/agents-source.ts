@@ -5,7 +5,12 @@ import { getDecemberServerUrl } from '../utils/december-credits'
 import { convertAgentMessagesToDifferentialMessages } from '../utils/message-converter'
 import { getModelLabel } from '../utils/models'
 
-import { CloudSessions, isWorkingVmStatus, type CloudSessionState } from './cloud-sessions'
+import {
+    cloudWorkedMs,
+    CloudSessions,
+    isWorkingVmStatus,
+    type CloudSessionState,
+} from './cloud-sessions'
 import { readLiveStatuses, readPlace, readSavedChanges, requestLiveSession } from './local-sessions'
 import { agentsSeenFile } from './paths'
 import { trimForTransfer } from './session-facts'
@@ -110,7 +115,11 @@ function toPrChecks(value: unknown): AgentPrChecks | undefined {
     return value === 'pending' || value === 'passing' || value === 'failing' ? value : undefined
 }
 
-export function cloudRow(state: CloudSessionState, seenAt: number | undefined): AgentRow {
+export function cloudRow(
+    state: CloudSessionState,
+    seenAt: number | undefined,
+    now: number = Date.now()
+): AgentRow {
     const { item } = state
     const updatedAt = Date.parse(item.updatedAt) || Date.now()
     let rowState: AgentRow['state']
@@ -129,6 +138,7 @@ export function cloudRow(state: CloudSessionState, seenAt: number | undefined): 
         live: isWorkingVmStatus(item.vmStatus),
         activity: state.activity,
         costCents: item.costInCents ?? undefined,
+        workedMs: cloudWorkedMs(item, now) || undefined,
         waiting:
             rowState === 'waiting'
                 ? (state.waiting ?? {

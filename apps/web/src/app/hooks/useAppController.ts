@@ -26,6 +26,7 @@ import { sessionDetailKey } from '@/features/sessions/lib/sessionDetailCache'
 import { ApiError } from '@/shared/api/client'
 import { getWebUrl } from '@/shared/config/env'
 import { NEW_SESSION_REQUEST_EVENT, OPEN_SESSION_EVENT } from '@/shared/lib/appEvents'
+import { closePageSocket } from '@/shared/lib/pageSocket'
 import { resetUserQueryCache } from '@/shared/lib/query-cache'
 import {
     clearLoggedInCookie,
@@ -162,6 +163,12 @@ export const useAppController = () => {
             isMounted = false
         }
     }, [queryClient, setIsAuthenticated, setIsAuthRestored])
+
+    // signed out (here, or the server said so): the socket of the page closes, so the next
+    // sign in opens one with its own sign-in
+    React.useEffect(() => {
+        if (!isAuthenticated) closePageSocket()
+    }, [isAuthenticated])
 
     // Handle /login or /signup route behavior
     React.useEffect(() => {

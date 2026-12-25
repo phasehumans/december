@@ -132,6 +132,44 @@ export async function installRipgrep(options: InstallRipgrepOptions): Promise<bo
     return true
 }
 
+const ripgrepFolder = () => path.join(getConfigDir(), 'bin', `ripgrep-${VERSION}`)
+
+/** the folders of other ripgrep versions: an update changed VERSION, and only one is used */
+const removeOtherVersions = (folder: string) => {
+    const bin = path.dirname(folder)
+    for (const name of fs.readdirSync(bin)) {
+        if (!name.startsWith('ripgrep-') || name === path.basename(folder)) continue
+        try {
+            fs.rmSync(path.join(bin, name), { recursive: true, force: true })
+        } catch {
+            // Intentionally swallowed: another December window can have the old file open
+        }
+    }
+}
+
+/**
+ * The ripgrep step of the curl and PowerShell installs (`december doctor --ripgrep`). The
+ * installer runs it after each install and each update, so the first start needs no
+ * download. It returns one line for the installer and throws when the download fails: the
+ * first start then tries again.
+ */
+export async function installRipgrepNow(
+    options: { install?: typeof installRipgrep } = {}
+): Promise<string> {
+    const { install = installRipgrep } = options
+    if (findTools(['rg']).length > 0) return 'ripgrep found on your PATH'
+
+    const folder = ripgrepFolder()
+    const system = `${process.platform}-${process.arch}`
+    if (!fs.existsSync(path.join(folder, programName(system)))) {
+        // a CI machine is new each time and would download it on every install
+        if (process.env.CI) return 'ripgrep is not downloaded on a CI machine'
+        if (!(await install({ folder }))) return `ripgrep has no file for ${system}`
+    }
+    removeOtherVersions(folder)
+    return `ripgrep ${VERSION} is ready`
+}
+
 const addToPath = (folder: string) => {
     const current = process.env.PATH ?? ''
     if (current.split(path.delimiter).includes(folder)) return
@@ -151,7 +189,7 @@ export function setupRipgrep(options: {
     const { onInstalled, install = installRipgrep } = options
     if (findTools(['rg']).length > 0) return Promise.resolve()
 
-    const folder = path.join(getConfigDir(), 'bin', `ripgrep-${VERSION}`)
+    const folder = ripgrepFolder()
     const system = `${process.platform}-${process.arch}`
     if (fs.existsSync(path.join(folder, programName(system)))) {
         addToPath(folder)

@@ -104,6 +104,7 @@ import {
     toTagsCacheKey,
     toLimitQuestionPrompt,
     toListTitle,
+    toWorkedTime,
     toGitHostName,
     parseWorkspaceFileLines,
     parseWorkspaceFileRead,
@@ -342,6 +343,8 @@ const getUserSessions = async (data: GetUserSessions) => {
                 vmStatus: session.vmStatus ?? null,
                 // the Computer: Stop session also shows while only the sandbox is up
                 sandboxStatus: session.sandboxStatus ?? null,
+                // the time the agent worked: the sum, and the start of a run that goes on (#672)
+                ...toWorkedTime(session),
                 branch: session.branch ?? null,
                 // only what the worker saved when it opened the pull request; unknown stays null
                 prNumber,

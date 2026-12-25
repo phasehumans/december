@@ -14,6 +14,18 @@ export type AddMemory = {
     content: string
 }
 
+export type AddNote = {
+    userId: string
+    content: string
+    sessionTitle: string | null
+}
+
+export type UpdateNote = {
+    userId: string
+    id: string
+    content: string
+}
+
 export type UpdateMemory = {
     userId: string
     id: string

@@ -1,10 +1,10 @@
-import { getWebSocketUrl } from '@/shared/config/env'
+import { getPageSocket, joinScreenRoom } from '@/shared/lib/pageSocket'
 
 /**
- * The live picture of the agent's browser (CV-B). One socket per session, shared by every
- * view that shows it (the Computer tab, the New tab card); it joins the session's screen room
- * while one of them is on screen and leaves when the last one goes, so the worker only sends
- * frames while someone looks.
+ * The live picture of the agent's browser (CV-B). One feed per session on the socket of the
+ * page, shared by every view that shows it (the Computer tab, the New tab card); the page is
+ * in the session's screen room while one of them is on screen and leaves when the last one
+ * goes, so the worker only sends frames while someone looks.
  */
 
 export interface ScreenFrame {
@@ -24,11 +24,11 @@ export interface ScreenSnapshot {
 }
 
 interface Feed {
-    socket: any | null
+    /** takes the feed off the socket and gives the screen room back */
+    stop: (() => void) | null
     listeners: Set<() => void>
     snapshot: ScreenSnapshot
     refresh: ReturnType<typeof setInterval> | null
-    closed: boolean
 }
 
 // the worker stops the screencast when no join came for 60 s: join again every 30 s
@@ -67,41 +67,34 @@ export const toScreenFrame = (payload: any): ScreenFrame | null => {
 }
 
 const open = (sessionId: string, feed: Feed) => {
-    import('socket.io-client')
-        .then(({ io }) => {
-            if (feed.closed) return
-            const socket = io(getWebSocketUrl(), {
-                path: '/socket.io/',
-                withCredentials: true,
-                reconnection: true,
-                reconnectionAttempts: 10,
-                reconnectionDelay: 2000,
-            })
-            feed.socket = socket
-            const join = () => socket.emit('join_session_screen', { sessionId })
-            socket.on('connect', () => {
-                join()
-                if (feed.refresh) clearInterval(feed.refresh)
-                feed.refresh = setInterval(join, REJOIN_MS)
-            })
-            socket.on('disconnect', () => publish(feed, { status: 'connecting' }))
-            socket.on('SCREEN_FRAME', (payload: any) => {
-                if (payload?.sessionId && payload.sessionId !== sessionId) return
-                const frame = toScreenFrame(payload)
-                if (!frame) return
-                lastFrames.set(sessionId, frame)
-                publish(feed, { frame, status: 'live' })
-            })
-            socket.on('SCREEN_STATUS', (payload: any) => {
-                if (payload?.sessionId && payload.sessionId !== sessionId) return
-                const status = payload?.status === 'live' ? 'live' : 'idle'
-                publish(feed, { status })
-            })
-        })
-        .catch((error: unknown) => {
-            console.warn('[screenFeed] could not open the socket', error)
-            publish(feed, { status: 'idle' })
-        })
+    const socket = getPageSocket()
+    const onDisconnect = () => publish(feed, { status: 'connecting' })
+    const onFrame = (payload: any) => {
+        if (payload?.sessionId && payload.sessionId !== sessionId) return
+        const frame = toScreenFrame(payload)
+        if (!frame) return
+        lastFrames.set(sessionId, frame)
+        publish(feed, { frame, status: 'live' })
+    }
+    const onStatus = (payload: any) => {
+        if (payload?.sessionId && payload.sessionId !== sessionId) return
+        const status = payload?.status === 'live' ? 'live' : 'idle'
+        publish(feed, { status })
+    }
+    socket.on('disconnect', onDisconnect)
+    socket.on('SCREEN_FRAME', onFrame)
+    socket.on('SCREEN_STATUS', onStatus)
+    // the page joins the room now, and again after each reconnect
+    const leaveRoom = joinScreenRoom(sessionId)
+    feed.refresh = setInterval(() => {
+        if (socket.connected) socket.emit('join_session_screen', { sessionId })
+    }, REJOIN_MS)
+    feed.stop = () => {
+        socket.off('disconnect', onDisconnect)
+        socket.off('SCREEN_FRAME', onFrame)
+        socket.off('SCREEN_STATUS', onStatus)
+        leaveRoom()
+    }
 }
 
 /** watches the session's screen; returns the call that stops watching */
@@ -109,11 +102,10 @@ export const subscribeScreen = (sessionId: string, listener: () => void): (() =>
     let feed = feeds.get(sessionId)
     if (!feed) {
         feed = {
-            socket: null,
+            stop: null,
             listeners: new Set(),
             snapshot: { frame: lastFrames.get(sessionId) ?? null, status: 'connecting' },
             refresh: null,
-            closed: false,
         }
         feeds.set(sessionId, feed)
         open(sessionId, feed)
@@ -123,12 +115,8 @@ export const subscribeScreen = (sessionId: string, listener: () => void): (() =>
     return () => {
         current.listeners.delete(listener)
         if (current.listeners.size > 0) return
-        current.closed = true
         if (current.refresh) clearInterval(current.refresh)
-        if (current.socket) {
-            current.socket.emit('leave_session_screen', { sessionId })
-            current.socket.disconnect()
-        }
+        current.stop?.()
         feeds.delete(sessionId)
     }
 }

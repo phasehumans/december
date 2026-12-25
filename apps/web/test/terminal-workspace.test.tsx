@@ -18,14 +18,24 @@ if (!globalThis.ResizeObserver) {
 /** a socket.io socket the test drives: it records what the Terminal sends */
 class FakeSocket {
     connected = false
-    handlers = new Map<string, (payload?: any) => void>()
+    active = true
+    handlers = new Map<string, Array<(payload?: any) => void>>()
     emitted: Array<[string, any]> = []
+    io = { on: () => {}, off: () => {} }
     on(event: string, handler: (payload?: any) => void) {
-        this.handlers.set(event, handler)
+        this.handlers.set(event, [...(this.handlers.get(event) ?? []), handler])
+        return this
+    }
+    off(event: string, handler?: (payload?: any) => void) {
+        const rest = handler ? (this.handlers.get(event) ?? []).filter((h) => h !== handler) : []
+        this.handlers.set(event, rest)
         return this
     }
     emit(event: string, payload?: any) {
         this.emitted.push([event, payload])
+        return this
+    }
+    connect() {
         return this
     }
     disconnect() {
@@ -33,12 +43,14 @@ class FakeSocket {
     }
     fire(event: string, payload?: any) {
         if (event === 'connect') this.connected = true
-        this.handlers.get(event)?.(payload)
+        if (event === 'disconnect') this.connected = false
+        for (const handler of [...(this.handlers.get(event) ?? [])]) handler(payload)
     }
     sent(event: string) {
         return this.emitted.filter(([name]) => name === event).map(([, payload]) => payload)
     }
 }
+// the Terminal uses the socket of the page: each test closes it, so the next one opens its own
 const sockets: FakeSocket[] = []
 mock.module('socket.io-client', () => ({
     io: () => {
@@ -59,6 +71,7 @@ const { peekWorkspaceTabRequest, clearWorkspaceTabRequest } =
 const { readTerminalData, readTerminalShells } =
     await import('../src/features/preview/hooks/useTerminalSocket')
 const helpers = await import('../src/features/preview/lib/terminalHelpers')
+const { closePageSocket } = await import('../src/shared/lib/pageSocket')
 
 let processesSpy: ReturnType<typeof spyOn>
 let logSpy: ReturnType<typeof spyOn>
@@ -79,6 +92,7 @@ const pageMatchMedia = window.matchMedia
 beforeEach(() => {
     window.matchMedia = mediaList(() => false)
     useAppStore.setState({ messages: [], isGenerating: false })
+    closePageSocket()
     sockets.length = 0
     processesSpy = spyOn(terminalAPI, 'getProcesses').mockResolvedValue([])
     logSpy = spyOn(terminalAPI, 'readProcessLog').mockResolvedValue({

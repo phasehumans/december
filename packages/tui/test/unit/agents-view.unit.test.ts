@@ -230,6 +230,18 @@ describe('agents view helpers', () => {
             '1.2M tokens · other terminal'
         )
     })
+
+    it('a cloud row shows its time worked in the preview header, as a local row does', () => {
+        const cloud = { ...cloudQuestion, model: 'Sonnet 5.5', costCents: 31 }
+        expect(previewHeaderMeta({ ...cloud, workedMs: 14 * 60_000 })).toBe(
+            `Sonnet 5.5 · 14m · $0.31 · ${previewHeaderMeta({ ...cloudQuestion })}`
+        )
+        expect(previewHeaderMeta({ ...cloud, workedMs: 3 * 3_600_000 })).toContain(' · 3h · ')
+        // under a minute, and a row with no time, show no time
+        const none = `Sonnet 5.5 · $0.31 · ${previewHeaderMeta({ ...cloudQuestion })}`
+        expect(previewHeaderMeta({ ...cloud, workedMs: 40_000 })).toBe(none)
+        expect(previewHeaderMeta(cloud)).toBe(none)
+    })
 })
 
 function fakeSource(initial: AgentRow[]) {

@@ -5,7 +5,12 @@ import { deflateRawSync, gzipSync } from 'node:zlib'
 
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 
-import { extractRipgrep, installRipgrep, setupRipgrep } from '../../src/utils/ripgrep'
+import {
+    extractRipgrep,
+    installRipgrep,
+    installRipgrepNow,
+    setupRipgrep,
+} from '../../src/utils/ripgrep'
 
 const tarFile = (name: string, text: string): Buffer => {
     const header = Buffer.alloc(512)
@@ -139,5 +144,82 @@ describe('ripgrep for a computer that has none', () => {
             },
         })
         expect(process.env.PATH).toBe(before)
+    })
+    describe('the ripgrep step of the installers', () => {
+        const program = process.platform === 'win32' ? 'rg.exe' : 'rg'
+        const fakeInstall = (calls: string[]) => async (options: { folder: string }) => {
+            calls.push(options.folder)
+            fs.mkdirSync(options.folder, { recursive: true })
+            fs.writeFileSync(path.join(options.folder, program), '')
+            return true
+        }
+
+        test('downloads to the folder that the first start reads, so that start downloads nothing', async () => {
+            const calls: string[] = []
+            const line = await installRipgrepNow({ install: fakeInstall(calls) })
+            expect(line).toMatch(/^ripgrep \d+\.\d+\.\d+ is ready$/)
+            expect(calls).toHaveLength(1)
+            expect(path.dirname(calls[0]!)).toBe(path.join(dir, 'bin'))
+
+            const start = await setup()
+            expect(start).toEqual({ folders: [], installed: 0 })
+            expect(process.env.PATH!.split(path.delimiter).at(-1)).toBe(calls[0]!)
+        })
+
+        test('an update keeps the file, and downloads nothing when the version is the same', async () => {
+            const calls: string[] = []
+            await installRipgrepNow({ install: fakeInstall(calls) })
+            expect(await installRipgrepNow({ install: fakeInstall(calls) })).toContain('is ready')
+            expect(calls).toHaveLength(1)
+            expect(fs.existsSync(path.join(calls[0]!, program))).toBe(true)
+        })
+
+        test('an update to another version replaces the old folder', async () => {
+            const old = path.join(dir, 'bin', 'ripgrep-0.0.1')
+            fs.mkdirSync(old, { recursive: true })
+            fs.writeFileSync(path.join(old, program), '')
+            fs.writeFileSync(path.join(dir, 'bin', 'december'), '')
+            const calls: string[] = []
+            await installRipgrepNow({ install: fakeInstall(calls) })
+            expect(fs.existsSync(old)).toBe(false)
+            expect(fs.readdirSync(path.join(dir, 'bin')).sort()).toEqual(
+                ['december', path.basename(calls[0]!)].sort()
+            )
+        })
+
+        test('the rg of the user is used, and nothing is downloaded', async () => {
+            if (process.platform === 'win32') return
+            const own = path.join(dir, 'own')
+            fs.mkdirSync(own)
+            fs.writeFileSync(path.join(own, 'rg'), '#!/bin/sh\n', { mode: 0o755 })
+            process.env.PATH = own
+            const calls: string[] = []
+            expect(await installRipgrepNow({ install: fakeInstall(calls) })).toBe(
+                'ripgrep found on your PATH'
+            )
+            expect(calls).toEqual([])
+        })
+
+        test('a failed download throws and leaves the old version in place', async () => {
+            const old = path.join(dir, 'bin', 'ripgrep-0.0.1')
+            fs.mkdirSync(old, { recursive: true })
+            const install = async () => {
+                throw new Error('the ripgrep download has a wrong checksum')
+            }
+            await expect(installRipgrepNow({ install })).rejects.toThrow('wrong checksum')
+            expect(fs.existsSync(old)).toBe(true)
+        })
+
+        test('says so when the system has no file, and does not download on a CI machine', async () => {
+            expect(await installRipgrepNow({ install: async () => false })).toContain(
+                'ripgrep has no file for'
+            )
+            process.env.CI = '1'
+            const calls: string[] = []
+            expect(await installRipgrepNow({ install: fakeInstall(calls) })).toBe(
+                'ripgrep is not downloaded on a CI machine'
+            )
+            expect(calls).toEqual([])
+        })
     })
 })

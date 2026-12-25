@@ -7,6 +7,7 @@ import { getSharedSocket } from '@/features/generation/api/generation'
 import { workspaceAPI } from '@/features/preview/api/workspace'
 import { machineStatusOf } from '@/features/preview/lib/machineStatus'
 import { sessionAPI } from '@/features/sessions/api/session'
+import { joinSessionRoom } from '@/shared/lib/pageSocket'
 
 /**
  * The session's computer: its state (read again every 3 s while it starts), and Resume,
@@ -40,9 +41,12 @@ export const useSessionMachine = (sessionId?: string | null) => {
                 void queryClient.invalidateQueries({ queryKey: ['session', sessionId] })
             }
         }
+        // the events come to the room of the session: the page is in it while this listens
+        const leaveRoom = joinSessionRoom(sessionId)
         socket.on('agent_event', onAgentEvent)
         return () => {
             socket.off('agent_event', onAgentEvent)
+            leaveRoom()
         }
     }, [sessionId, queryClient])
 

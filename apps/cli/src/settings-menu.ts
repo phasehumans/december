@@ -60,5 +60,20 @@ export function buildSettingsFromConfig(
             // A6-A: unset means on
             value: cfg.promptSuggestions === false ? 'off' : 'on',
         },
+        // #706: only a signed-in user has an account to read; unset means on
+        ...(cfg.decemberToken
+            ? [
+                  {
+                      id: 'account_memory',
+                      title: 'Account memory',
+                      value: cfg.accountMemory === false ? 'off' : 'on',
+                  },
+                  {
+                      id: 'account_skills',
+                      title: 'Account skills',
+                      value: cfg.accountSkills === false ? 'off' : 'on',
+                  },
+              ]
+            : []),
     ]
 }

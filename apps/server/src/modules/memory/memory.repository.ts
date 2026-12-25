@@ -23,6 +23,30 @@ const createMemory = async (data: { userId: string; content: string }) => {
     return prisma.userMemory.create({ data: { ...data, source: 'user', enabled: true } })
 }
 
+/** a note December saved in a terminal session: no cloud session to link to */
+const createNote = async (data: {
+    userId: string
+    content: string
+    sessionTitle: string | null
+}) => {
+    return prisma.userMemory.create({
+        data: { ...data, source: 'agent', enabled: true, sessionId: null },
+    })
+}
+
+/** only December's own notes: the memories from the user are never changed here (M5) */
+const updateNote = async (data: { userId: string; id: string; content: string }) => {
+    const { userId, id, content } = data
+    return prisma.userMemory.updateMany({
+        where: { id, userId, source: 'agent' },
+        data: { content },
+    })
+}
+
+const deleteNote = async (userId: string, id: string) => {
+    return prisma.userMemory.deleteMany({ where: { id, userId, source: 'agent' } })
+}
+
 const updateMemory = async (id: string, data: MemoryChange) => {
     return prisma.userMemory.update({ where: { id }, data })
 }
@@ -56,6 +80,9 @@ export const memoryRepository = {
     countMemories,
     findMemory,
     createMemory,
+    createNote,
+    updateNote,
+    deleteNote,
     updateMemory,
     deleteMemory,
     deleteAllMemories,

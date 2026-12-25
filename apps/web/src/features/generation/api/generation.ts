@@ -1,7 +1,6 @@
 import { shortResultText } from '@december/shared/pull-request-notice'
 import { resolveWalletModel } from '@december/shared/reasoning'
 import { eventSeqOf } from '@december/shared/run-replay'
-import { io } from 'socket.io-client'
 
 import type { BillingSource, ReasoningLevel } from '@/features/home/model-selection'
 import type { PromptRunConfig, UploadedAttachment } from '@/features/home/types'
@@ -16,7 +15,7 @@ import { setupStepOf } from '@/features/chat/lib/setupSteps'
 import { getModelSelection } from '@/features/home/model-selection'
 import { sessionAPI } from '@/features/sessions/api/session'
 import { ApiError, refreshAuthSession } from '@/shared/api/client'
-import { getWebSocketUrl } from '@/shared/config/env'
+import { getPageSocket, joinSessionRoom } from '@/shared/lib/pageSocket'
 
 export type GenerationMessageStatus = 'thinking' | 'building' | 'done' | 'error'
 
@@ -707,10 +706,8 @@ type ApplyProjectFixInput = {
     onEvent: (event: GenerationStreamEvent) => void
 }
 
-let sharedSocket: ReturnType<typeof io> | null = null
-
 // the listeners of `prompt_queued` (#637). they are kept here, because the socket object
-// is made again after a disconnect
+// is made again after a sign out
 const promptQueuedListeners = new Set<(event: any) => void>()
 const dispatchPromptQueued = (event: any) => {
     for (const listener of [...promptQueuedListeners]) listener(event)
@@ -735,8 +732,8 @@ const dispatchRunClosed = (raw: any) => {
     }
 }
 
-// the socket stays in the room of every session opened before: a pull request of another
-// session is not put on the one on screen
+// the socket can be in the room of another session (a run that goes on after a switch): a
+// pull request of another session is not put on the one on screen
 const showPullRequest = (sessionId: string, pullRequest: unknown) => {
     const store = useAppStore.getState()
     if (pullRequest !== undefined && sessionId === store.activeProjectId) {
@@ -753,18 +750,12 @@ const dispatchPullRequest = (raw: any) => {
     showPullRequest(event.data.sessionId, event.data.pullRequest)
 }
 
-export const getSharedSocket = (): ReturnType<typeof io> => {
-    if (!sharedSocket || sharedSocket.disconnected) {
-        const baseUrl = getWebSocketUrl()
-        sharedSocket = io(baseUrl, {
-            path: '/socket.io/',
-            withCredentials: true,
-            reconnection: true,
-            reconnectionAttempts: 10,
-            reconnectionDelay: 1000,
-            transports: ['websocket', 'polling'],
-        })
-    }
+/** the tries to connect again that a run waits for, before its stream ends with an error */
+export const RUN_RECONNECT_TRIES = 10
+
+/** the socket of the page (one for every feature), with the listeners of this file on it */
+export const getSharedSocket = (): ReturnType<typeof getPageSocket> => {
+    const sharedSocket = getPageSocket()
     // bound again on each use: `off` with no listener (a test, a reset) removes them
     sharedSocket.off('prompt_queued', dispatchPromptQueued)
     sharedSocket.on('prompt_queued', dispatchPromptQueued)
@@ -851,8 +842,14 @@ const runOverSocket = async (
         let catchingUp = false
         let catchUpTimer: ReturnType<typeof setTimeout> | null = null
         const held: unknown[] = []
+        // the stream is a user of the session's room until it ends
+        let leaveRoom: (() => void) | null = null
+        // the tries to connect again that failed one after the other
+        let failedTries = 0
 
         const cleanup = () => {
+            leaveRoom?.()
+            leaveRoom = null
             if (catchUpTimer !== null) clearTimeout(catchUpTimer)
             catchUpTimer = null
             socket.off('connect', handleConnect)
@@ -862,6 +859,7 @@ const runOverSocket = async (
             socket.off('disconnect', handleDisconnect)
             socket.io.off('reconnect', handleReconnect)
             socket.io.off('reconnect_failed', handleReconnectFailed)
+            socket.io.off('reconnect_error', handleReconnectError)
         }
 
         const endCatchUp = () => {
@@ -880,10 +878,12 @@ const runOverSocket = async (
          */
         const joinSession = (reconnecting: boolean) => {
             const after = lastSeq ?? options?.replayAfter ?? null
-            if (after === null) {
-                socket.emit('join_session', sessionId)
-                return
+            // a plain join is counted with the other users of the room, and the page sends
+            // it again after a reconnect. a join that asks for the kept events is always sent
+            if (!leaveRoom && !hasResolved) {
+                leaveRoom = joinSessionRoom(sessionId, { joined: after !== null })
             }
+            if (after === null) return
             catchingUp = true
             const sawEvents = lastSeq !== null
             // a server from before S2-A gives no answer: the live events go on after a while
@@ -930,7 +930,15 @@ const runOverSocket = async (
         }
 
         const handleReconnect = () => {
+            failedTries = 0
             joinSession(true)
+        }
+
+        // the socket of the page never gives up. a run does: after this many failed tries
+        // its stream ends with the error of before
+        const handleReconnectError = () => {
+            failedTries += 1
+            if (failedTries >= RUN_RECONNECT_TRIES) handleReconnectFailed()
         }
 
         const handleReconnectFailed = () => {
@@ -944,11 +952,9 @@ const runOverSocket = async (
         const handleConnectError = async (err: any) => {
             const errMsg = err?.message || ''
             if (errMsg.includes('Authentication error') || errMsg.includes('401')) {
+                // the socket of the page connects again itself after the same refresh
                 const refreshed = await refreshAuthSession()
-                if (refreshed && !hasResolved) {
-                    socket.connect()
-                    return
-                }
+                if (refreshed && !hasResolved) return
             }
             if (!hasResolved && !socket.active) {
                 hasResolved = true
@@ -958,7 +964,7 @@ const runOverSocket = async (
         }
 
         function handleAgentEvent(rawEvent: any, fromReplay = false) {
-            // the socket stays in the room of every session opened before: the server names
+            // the socket can be in the rooms of more sessions than this one: the server names
             // the session of each event, and this stream drops the events of other sessions
             // (the end of another run must not end this one)
             const eventSession = eventSessionIdOf(rawEvent)
@@ -1092,6 +1098,7 @@ const runOverSocket = async (
         socket.on('disconnect', handleDisconnect)
         socket.io.on('reconnect', handleReconnect)
         socket.io.on('reconnect_failed', handleReconnectFailed)
+        socket.io.on('reconnect_error', handleReconnectError)
 
         if (socket.connected) {
             handleConnect()
