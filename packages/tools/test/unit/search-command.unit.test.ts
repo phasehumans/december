@@ -8,6 +8,8 @@ describe('a search with no match (#697)', () => {
     test.each([
         'rg foo',
         'git grep -n --untracked "foo\\.bar" -- src',
+        'git grep -nE --untracked "truncate|BASH_[0-9]+" -- packages/tools',
+        "grep -rnE '(foo|bar)[0-9]+' src",
         'git -C packages --no-pager grep foo',
         'grep -rn "a|b" src | head -5',
         'cat a.txt | grep foo',

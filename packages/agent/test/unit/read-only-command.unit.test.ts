@@ -10,6 +10,8 @@ describe('isReadOnlyCommand (F6)', () => {
         'git status --short; ls -la',
         'ls missing 2>/dev/null || echo none',
         "find . -name '*.ts' | wc -l",
+        'git grep -nE --untracked "a|b[0-9]" -- src',
+        "grep -rnE 'a|b' src",
         "sed -n '10,40p' src/a.ts",
         'cat package.json 2>&1 | jq .scripts',
     ])('yes: %s', (command) => {

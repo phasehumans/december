@@ -170,12 +170,22 @@ describe('Prompts & Model Specialization (Unit)', () => {
                 workspaceDir: '/repo',
                 environment: { isGitRepo: true, tools: ['git', 'node'] },
             })
-            expect(gitOnly).toContain('Search: rg is not installed. Use git grep -n --untracked.')
+            expect(gitOnly).toContain(
+                'Search: rg is not installed. Use git grep -nE --untracked. Write [0-9], not \\d.'
+            )
             const bare = assembleSystemPrompt({
                 workspaceDir: '/repo',
                 environment: { isGitRepo: false, tools: ['node'] },
             })
-            expect(bare).toContain('Search: rg is not installed. Use grep -rn.')
+            expect(bare).toContain(
+                'Search: rg is not installed. Use grep -rnE. Write [0-9], not \\d.'
+            )
+            const powershell = assembleSystemPrompt({
+                workspaceDir: '/repo',
+                environment: { shell: 'powershell', tools: ['node'] },
+            })
+            expect(powershell).toContain('Use Select-String.')
+            expect(powershell).not.toContain('Write [0-9]')
             expect(bare).toContain('Git repository: no')
 
             // nothing known: only the folder

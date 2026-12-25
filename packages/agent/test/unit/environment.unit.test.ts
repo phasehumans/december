@@ -42,11 +42,11 @@ describe('environment block (P3)', () => {
     test('searchCommandFor picks rg, then git grep, then grep', () => {
         expect(searchCommandFor({ tools: ['git', 'rg'], isGitRepo: true })).toBe('rg')
         expect(searchCommandFor({ tools: ['git'], isGitRepo: true })).toBe(
-            'git grep -n --untracked'
+            'git grep -nE --untracked'
         )
         // git is installed but the folder is no repository: git grep would fail
-        expect(searchCommandFor({ tools: ['git'], isGitRepo: false })).toBe('grep -rn')
-        expect(searchCommandFor({ tools: [] })).toBe('grep -rn')
+        expect(searchCommandFor({ tools: ['git'], isGitRepo: false })).toBe('grep -rnE')
+        expect(searchCommandFor({ tools: [] })).toBe('grep -rnE')
         expect(searchCommandFor({ tools: ['git'], shell: 'powershell' })).toBe('Select-String')
         // nothing known about the tools: say nothing
         expect(searchCommandFor({})).toBeUndefined()
