@@ -513,7 +513,9 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
     usePrefetchPullRequest(projectId || undefined, pullRequestCount > 0)
     const hasPullRequestTab = mobileTabs.some(({ id }) => id === 'pull_requests')
     const autoPullRequestTab = pullRequestCount > 0 && !hasPullRequestTab
-    const shownAddableTabs = autoPullRequestTab
+    // a session with no repository can have no pull request: "+" does not offer the tab
+    const hidesPullRequestRow = autoPullRequestTab || prListQuery.data?.hasRepository === false
+    const shownAddableTabs = hidesPullRequestRow
         ? mobileAddableTabs.filter((id) => id !== 'pull_requests')
         : mobileAddableTabs
     const shownMobileTabs = (

@@ -252,6 +252,15 @@ describe('one rule for "Create pull request"', () => {
         expect(offeredPushedBranch({ prNumber: 9, headRef: 'x' }, null)).toBeNull()
     })
 
+    test('a session with no repository offers none (#686)', () => {
+        expect(offeredPushedBranch(branch, { repoUrl: null, githubRepoName: null })).toBeNull()
+        expect(offeredPushedBranch(branch, { repoUrl: null, githubRepoName: 'web' })).toBe(
+            'december/fix'
+        )
+        // an answer without the fields says nothing
+        expect(offeredPushedBranch(branch, { prNumber: null })).toBe('december/fix')
+    })
+
     test('a pull request a run opened does not take the saved branch of an older one', () => {
         expect(
             realPullRequestOf({ prNumber: 9, title: 'New' }, { prNumber: 4, prBranch: 'old' })

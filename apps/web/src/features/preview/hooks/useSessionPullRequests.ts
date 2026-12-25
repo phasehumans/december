@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import React from 'react'
 
 import { useAppStore } from '@/app/store'
+import { generationAPI } from '@/features/generation/api/generation'
 import { toStoredPullRequest } from '@/features/preview/lib/pullRequestState'
 import { sessionAPI, type SessionPullRequestsResponse } from '@/features/sessions/api/session'
 
@@ -17,7 +18,8 @@ const signatureOf = (entry: any | null | undefined): string =>
 /**
  * The session's pull requests (GET /session/:id/pull-requests), read once for the tab row
  * and the PR tab. A run that opens or pushes changes the store entry: the list is read again
- * then, and when a webhook says a pull request changed (usePullRequestLive).
+ * then, when the worker is done with a run, and when a webhook says a pull request changed
+ * (usePullRequestLive).
  */
 export const useSessionPullRequests = (sessionId: string | undefined) => {
     const queryClient = useQueryClient()
@@ -42,6 +44,19 @@ export const useSessionPullRequests = (sessionId: string | undefined) => {
         if (!sessionId || storedSignature === readSignatureRef.current) return
         void queryClient.invalidateQueries({ queryKey: sessionPullRequestsKey(sessionId) })
     }, [sessionId, storedSignature, queryClient])
+
+    // the pull request step of the run is over: a run the GitHub app started sends no event
+    // for the pull request it opened (#680)
+    React.useEffect(() => {
+        if (!sessionId) return
+        return generationAPI.onRunClosed((event) => {
+            if (event.sessionId !== sessionId) return
+            void queryClient.invalidateQueries(
+                { queryKey: sessionPullRequestsKey(sessionId) },
+                { cancelRefetch: false }
+            )
+        })
+    }, [sessionId, queryClient])
 
     return query
 }
