@@ -1,6 +1,7 @@
 // The docs pages as plain Markdown, for AI tools: /docs/<page>.md and /llms-full.txt.
 // It reads the source of each page at build time, so the text is always the text of the page.
 import { byokProviders } from './byok-providers'
+import { coreSkillMarkdown, pluginSkillMarkdown, skillCount } from './skill-list'
 
 const SITE = 'https://trydecember.com'
 
@@ -38,6 +39,9 @@ const convertText = (text: string) =>
     text
         .replace(/^import .*$/gm, '')
         .replaceAll('{byokProviders.length}', String(byokProviders.length))
+        .replaceAll('{skillCount}', String(skillCount))
+        .replace(/^<CoreSkills \/>$/gm, coreSkillMarkdown)
+        .replace(/^<PluginSkills \/>$/gm, pluginSkillMarkdown)
         .replace(/^<table>[\s\S]*?^<\/table>/gm, providerTable)
         .replace(/^<div[\s\S]*?^<\/div>/gm, diagramToList)
         .replace(/\]\(\//g, `](${SITE}/`)

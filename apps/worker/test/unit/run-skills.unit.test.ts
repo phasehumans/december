@@ -43,7 +43,15 @@ const bash = {
 describe('the skills of a cloud run', () => {
     it("has December's own skills with no setup", () => {
         const names = buildRunSkills({ account: [], repo: [] }).map((skill) => skill.name)
-        expect(names).toEqual(['code-review', 'debug', 'plan', 'pr-ready', 'tdd', 'verify'])
+        expect(names).toEqual([
+            'code-review',
+            'debug',
+            'plan',
+            'pr-ready',
+            'tdd',
+            'using-december-skills',
+            'verify',
+        ])
     })
 
     it('an account skill wins over the repository, and that wins over ours', async () => {

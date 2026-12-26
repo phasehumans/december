@@ -1,0 +1,28 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: All skills
+description: Find a skill for your task. See what each December skill does and how to install it.
+currentSlug: 'all-skills'
+---
+
+import CoreSkills from '../../components/CoreSkills.astro'
+import PluginSkills from '../../components/PluginSkills.astro'
+import { skillCount } from '../../lib/skill-list'
+
+There are {skillCount} skills. To learn how skills work or to write your own, read [Skills](/docs/skills/).
+
+To install a plugin in the CLI, run the command under its name. In December Cloud, open **Settings > Connections > Plugins**.
+
+To use one of our skills in another coding agent, run this command with the name of the skill:
+
+```bash
+npx skills add trydecember/skills --skill verify
+```
+
+## Built-in skills
+
+December has these skills from the start. You do not install them.
+
+<CoreSkills />
+
+<PluginSkills />

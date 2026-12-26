@@ -6,6 +6,7 @@ import { beforeAll, describe, expect, it } from 'bun:test'
 
 import { BUILT_IN_MARKETPLACE } from '../../../packages/shared/src/plugin-catalog'
 import { PROVIDER_LOGOS } from '../../../packages/shared/src/provider-logos'
+import { CORE_SKILLS } from '../../../packages/shared/src/skills/core-skills.generated'
 import { PROVIDER_MENU_ITEMS } from '../../../packages/tui/src/constants/providers'
 import toolLogos from '../../web/src/features/connections/lib/toolLogos.json'
 import { POPULAR_PROVIDER_IDS } from '../../web/src/features/onboarding/providerKeys'
@@ -1197,7 +1198,7 @@ describe('apps/docs page content & layout tests', () => {
         )
 
         it('D1-A: every docs page has the page list at the left and a Pages row for phones, with the open page marked', () => {
-            expect(subpageSlugs.length).toBe(20)
+            expect(subpageSlugs.length).toBe(21)
             for (const slug of subpageSlugs) {
                 const html = readFileSync(join(docsDir, slug, 'index.html'), 'utf-8')
                 expect(html).toContain('aria-label="Docs pages"')
@@ -1220,6 +1221,33 @@ describe('apps/docs page content & layout tests', () => {
             expect(quickstart).toMatch(
                 /<pre class="astro-code[^>]*data-language="bash"><code><span class="line cmd-line"><span[^>]*>npm<\/span><span[^>]*> install<\/span><span[^>]*> -g<\/span><span[^>]*> @trydecember\/cli<\/span>/
             )
+        })
+
+        it('lists every skill of the product on the All skills page, under its plugin (issue 675)', () => {
+            const html = readFileSync(join(docsDir, 'all-skills', 'index.html'), 'utf-8')
+            const markdown = readFileSync(join(docsDir, 'all-skills.md'), 'utf-8')
+            const plugins = BUILT_IN_MARKETPLACE.plugins.filter((plugin) => plugin.skills?.length)
+            const pluginSkills = plugins.flatMap((plugin) => plugin.skills!)
+            expect(html.match(/<tr[ >]/g)!.length).toBe(
+                pluginSkills.length + CORE_SKILLS.length + plugins.length + 1
+            )
+            expect(html).toContain(`There are ${pluginSkills.length + CORE_SKILLS.length} skills.`)
+            for (const plugin of plugins) {
+                const start = html.indexOf(`<h3 id="${plugin.name}"`)
+                expect(start, plugin.name).toBeGreaterThan(0)
+                const group = html.slice(start, html.indexOf('</table>', start))
+                expect(group).toContain(`december plugin install ${plugin.name}`)
+                expect(html).toContain(`href="#${plugin.name}"`)
+                for (const skill of plugin.skills!) {
+                    expect(group, skill.name).toContain(`>${skill.name}</code>`)
+                    expect(markdown).toContain(`[\`${skill.name}\`](https://github.com/`)
+                }
+                const repo = plugin.remote?.repo ?? plugin.skills!.find((skill) => skill.from)?.from
+                if (repo)
+                    expect(group).toMatch(new RegExp(`from <a href="https://github.com/${repo}"`))
+            }
+            // house style: the texts of other teams come without em dashes
+            expect(markdown).not.toContain('\u2014')
         })
 
         it('D6-A: tables stack on phones, and wide tables label each cell', () => {

@@ -80,6 +80,11 @@ export const docCategories: DocsNavCategory[] = [
                 desc: 'Teach December specialized workflows for your codebase.',
             },
             {
+                slug: 'all-skills',
+                label: 'All skills',
+                desc: 'What each skill does, and the plugin that has it.',
+            },
+            {
                 slug: 'hooks',
                 label: 'Hooks',
                 desc: 'Run your own shell commands before tool calls, on prompts, and at the end of a turn.',

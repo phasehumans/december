@@ -40,6 +40,7 @@ describe('apps/docs link integrity verification', () => {
         '/docs/slash-commands',
         '/docs/memory',
         '/docs/skills',
+        '/docs/all-skills',
         '/docs/plugins',
         '/docs/hooks',
         '/docs/prompting',

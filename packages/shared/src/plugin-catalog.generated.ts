@@ -2660,13 +2660,17 @@ export const CATALOG_PLUGINS: Omit<BuiltInMarketplaceEntry, 'env'>[] = [
         "description": "Refactor, explain and security review",
         "category": "Skills",
         "author": "December",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "docs": "https://trydecember.com/docs/skills/",
         "mcpServers": {},
         "skills": [
             {
                 "name": "explain",
                 "description": "Explains how a piece of code or a system works, with real files and one example followed from start to end. Use when the user asks how something works, why it is built this way, where something happens, or is new to a code base."
+            },
+            {
+                "name": "git-guardrails",
+                "description": "Installs a hook that stops an agent before it runs a Git command that destroys work, such as a force push, reset --hard or clean -f. Use when the user wants to protect a repository from agents, wants to block git push, or lost work because an agent threw it away."
             },
             {
                 "name": "refactor",

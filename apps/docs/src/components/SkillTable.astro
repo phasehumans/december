@@ -1,0 +1,38 @@
+---
+import type { ListedSkill } from '../lib/skill-list';
+
+interface Props {
+  skills: ListedSkill[];
+}
+
+const { skills } = Astro.props;
+---
+
+<table class="skill-table">
+  <thead>
+    <tr>
+      <th>Skill</th>
+      <th>When to use it</th>
+    </tr>
+  </thead>
+  <tbody>
+    {skills.map((skill) => (
+      <tr>
+        <td><a href={skill.url} target="_blank" rel="noopener noreferrer"><code>{skill.name}</code></a></td>
+        <td>{skill.text}</td>
+      </tr>
+    ))}
+  </tbody>
+</table>
+
+<style>
+  /* the same first column in every table of the page */
+  @media (min-width: 640px) {
+    .skill-table {
+      table-layout: fixed;
+    }
+    .skill-table th:first-child {
+      width: 36%;
+    }
+  }
+</style>

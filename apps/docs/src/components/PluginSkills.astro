@@ -1,0 +1,30 @@
+---
+import { skillSections, sourceLead } from '../lib/skill-list';
+import SkillTable from './SkillTable.astro';
+---
+
+{skillSections.map((section) => (
+  <>
+    <h2 id={section.title.toLowerCase().replaceAll(' ', '-')}>{section.title}</h2>
+    <p>{section.intro}</p>
+    <p>
+      {section.groups.map((group, index) => (
+        <>{index > 0 && ', '}<a href={`#${group.name}`}>{group.title}</a></>
+      ))}
+    </p>
+    {section.groups.map((group) => (
+      <>
+        <h3 id={group.name}>{group.title}</h3>
+        <p>
+          <code>december plugin install {group.name}</code>
+          {group.source && (
+            <span class="block mt-1.5">
+              {sourceLead(group)}{' '}<a href={`https://github.com/${group.source}`} target="_blank" rel="noopener noreferrer">{group.source}</a>.
+            </span>
+          )}
+        </p>
+        <SkillTable skills={group.skills} />
+      </>
+    ))}
+  </>
+))}
