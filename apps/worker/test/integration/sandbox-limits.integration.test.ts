@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 import Redis from 'ioredis'
 
 import { E2BSandboxService, WAKE_FAILED_WORDS } from '../../src/e2b-sandbox.service'
+import { ALL_BUSY_WORDS, YOURS_BUSY_WORDS } from '../../src/sandbox-busy'
 import {
     IdleSandboxSweeper,
     maxRunningSandboxesPerUser,
@@ -554,6 +555,58 @@ describe('sandbox limits (#624 part 4)', () => {
         })
         expect(result.sandboxId).toBe(`vm-kept-${stamp}`)
         E2BSandboxService.resetMockClient()
+    })
+
+    // Resume was refused before the wake began, and the session stayed on Starting
+    it('a Resume with no free computer stays paused and says why', async () => {
+        const wakeRefused = async (title: string) => {
+            // the server marked it STARTING when it took the click
+            const session = await prisma.session.create({
+                data: { userId, title, vmId: `vm-${title}-${stamp}`, sandboxStatus: 'STARTING' },
+            })
+            const events: any[] = []
+            const sub = new Redis(process.env.REDIS_URL!)
+            await sub.subscribe(`session_events:${session.id}`)
+            sub.on('message', (_channel, message) => events.push(JSON.parse(message)))
+            const result = await E2BSandboxService.wakeSandbox({ sessionId: session.id, userId })
+            await new Promise((resolve) => setTimeout(resolve, 100))
+            await sub.quit()
+            expect(result).toEqual({ status: 'FAILED' })
+            expect(await sandboxOf(session.id)).toBe('PAUSED')
+            return events.map((event) => event.error).filter(Boolean)
+        }
+
+        // an agent works in every computer the user may run
+        await clearSessions()
+        for (let i = 0; i < LIMIT; i++) {
+            await createRunning(minutesAgo(5), `resume-${i}`, 'RUNNING')
+        }
+        expect(await wakeRefused('resume-user')).toEqual([YOURS_BUSY_WORDS])
+
+        // our own count of the account is full
+        await clearSessions()
+        await createRunning(minutesAgo(1), 'resume-acct', 'RUNNING')
+        const savedCap = process.env.E2B_MAX_RUNNING
+        process.env.E2B_MAX_RUNNING = '1'
+        try {
+            expect(await wakeRefused('resume-account')).toEqual([ALL_BUSY_WORDS])
+        } finally {
+            if (savedCap === undefined) delete process.env.E2B_MAX_RUNNING
+            else process.env.E2B_MAX_RUNNING = savedCap
+        }
+
+        // E2B itself says the account is full
+        await clearSessions()
+        E2BSandboxService.setMockClient({
+            resume: async () => {
+                throw Object.assign(new Error('too many sandboxes'), { name: 'RateLimitError' })
+            },
+        })
+        try {
+            expect(await wakeRefused('resume-e2b')).toEqual([ALL_BUSY_WORDS])
+        } finally {
+            E2BSandboxService.resetMockClient()
+        }
     })
 
     it('a prompt waits while an agent works in every computer, then starts (#668)', async () => {

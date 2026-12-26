@@ -2,10 +2,12 @@ import React from 'react'
 
 import type { MachineStatus } from '@/features/preview/api/workspace'
 
+import { getSharedSocket } from '@/features/generation/api/generation'
 import { machineAPI } from '@/features/preview/api/screen'
 import { workspaceAPI } from '@/features/preview/api/workspace'
 import { machineRefusalOf, type MachineRefusal } from '@/features/preview/lib/computerScreen'
 import { ApiError } from '@/shared/api/client'
+import { joinSessionRoom } from '@/shared/lib/pageSocket'
 import { queryClient } from '@/shared/providers/query-provider'
 
 /** waking: a paused computer resumes (AS1-B); starting: a new computer (AS2-B) */
@@ -66,6 +68,30 @@ export const useComputerMachine = (data: {
         setPhase('idle')
         setRefusal(null)
         setCancelError(null)
+    }, [sessionId])
+
+    // it runs now: why an older start failed is no longer true
+    React.useEffect(() => {
+        if (machineStatus === 'ready') setRefusal(null)
+    }, [machineStatus])
+
+    // the server took the start, then the worker could not do it (every computer is busy, E2B
+    // did not answer): the event says why, and useSessionMachine reads the new status
+    React.useEffect(() => {
+        if (!sessionId) return
+        const socket = getSharedSocket()
+        const onAgentEvent = (event: { type?: string; error?: unknown } | null) => {
+            if (event?.type !== 'SandboxStatus') return
+            if (typeof event.error !== 'string' || !event.error) return
+            setPhase('idle')
+            setRefusal({ kind: 'other', text: event.error })
+        }
+        const leaveRoom = joinSessionRoom(sessionId)
+        socket.on('agent_event', onAgentEvent)
+        return () => {
+            socket.off('agent_event', onAgentEvent)
+            leaveRoom()
+        }
     }, [sessionId])
 
     const run = React.useCallback(

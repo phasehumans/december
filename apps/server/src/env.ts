@@ -236,6 +236,9 @@ const envSchema = z
         // lists every key of the env files
         // cloud sandboxes (worker, and the server's sandbox commands)
         E2B_API_KEY: emptyAsUndefined,
+        // running computers of all users together, a little under the cap of the E2B plan.
+        // empty: no count, and only a refusal from E2B says the account is full (worker)
+        E2B_MAX_RUNNING: optionalInt,
         // the test database (packages/database, when NODE_ENV is test). empty in production
         TEST_DATABASE_URL: emptyAsUndefined,
         // production redis password (docker-compose.yml). local redis has none

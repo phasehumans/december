@@ -92,6 +92,7 @@ import { buildRunSkills, loadSandboxRepoSkills } from './run-skills'
 import { failedRunEvents, runKillableCommand, stoppableRun, untilStopped } from './run-stop'
 import { createCloudBeforeStop } from './run-stop-checks'
 import { runTiming } from './run-timing'
+import { busyWordsOf } from './sandbox-busy'
 import { CONNECT_RETRY_WAITS_MS, retryUnlessGone } from './sandbox-connect'
 import { exitCodeOfCommandError, SandboxNotConnectedError } from './sandbox-connection'
 import { ENVIRONMENT_PROBE_TIMEOUT_MS, probeSandboxEnvironment } from './sandbox-environment'
@@ -1635,6 +1636,24 @@ const startSessionSandbox = async (
     return started
 }
 
+/** a wake that failed: the session is paused again, not left on STARTING, and the tab says why */
+const keepPaused = async (data: { sessionId: string; error: unknown }): Promise<void> => {
+    const { sessionId, error } = data
+    await prisma.session
+        .update({ where: { id: sessionId }, data: { sandboxStatus: 'PAUSED' } })
+        .catch(() => {
+            // Intentionally swallowed: the session may be gone
+        })
+    await emitSessionEvent({
+        sessionId,
+        event: {
+            type: 'SandboxStatus',
+            sandboxStatus: 'PAUSED',
+            error: busyWordsOf(error) ?? WAKE_FAILED_WORDS,
+        },
+    })
+}
+
 /**
  * The Resume button of the Computer and Terminal tabs: wakes the paused sandbox of a
  * session, under the same slot limit and with the same secrets as a run. A sandbox that
@@ -1662,8 +1681,9 @@ const wakeSandbox = async (data: WakeSandboxInput): Promise<WakeSandboxResult> =
                 })
             }
         } catch (error) {
-            // L1: the E2B account is full. the computer stays paused, Resume can try again
+            // L1: no computer is free. this one stays paused, Resume can try again
             if (!isE2bFull(error)) throw error
+            await keepPaused({ sessionId, error })
             return { status: 'FAILED' }
         }
     }
@@ -1716,21 +1736,9 @@ const wakeSandbox = async (data: WakeSandboxInput): Promise<WakeSandboxResult> =
     } catch (error) {
         console.error(`[E2BSandboxService] could not wake the sandbox of ${sessionId}:`, error)
         if (!isSandboxGone(error)) {
-            // still on E2B (a timeout, a network error): it stays paused, with its files,
-            // and the next wake tries again
-            await prisma.session
-                .update({ where: { id: sessionId }, data: { sandboxStatus: 'PAUSED' } })
-                .catch(() => {
-                    // Intentionally swallowed: the session may be gone
-                })
-            await emitSessionEvent({
-                sessionId,
-                event: {
-                    type: 'SandboxStatus',
-                    sandboxStatus: 'PAUSED',
-                    error: WAKE_FAILED_WORDS,
-                },
-            })
+            // still on E2B (a full account, a timeout, a network error): it stays paused,
+            // with its files, and the next wake tries again
+            await keepPaused({ sessionId, error })
             return { status: 'FAILED' }
         }
         // killed, or past E2B's paused retention: the next prompt starts a new sandbox

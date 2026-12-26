@@ -46,6 +46,7 @@ const { ApiError } = await import('../src/shared/api/client')
 const startRequest = await import('../src/features/preview/lib/computerStartRequest')
 const { workspaceAPI } = await import('../src/features/preview/api/workspace')
 const { sessionAPI } = await import('../src/features/sessions/api/session')
+const { getSharedSocket } = await import('../src/features/generation/api/generation')
 const { vncLoader, screenRetry, screenLinger } =
     await import('../src/features/preview/hooks/useComputerScreen')
 // the retry waits, short enough for a test; the tries still go on for 2 min (RN4-B)
@@ -1977,6 +1978,33 @@ describe('Computer tab round 2: size, bar, steps', () => {
         fireEvent.click(card('computer-refused').button('Try again'))
         await waitFor(() => expect(resume).toHaveBeenCalledTimes(4))
         expect(card('computer-waking').title).toBe('Waking the computer')
+    })
+
+    it('a wake the worker could not do says why, with Try again', async () => {
+        const resume = spyOn(workspaceAPI, 'resume').mockResolvedValue({
+            sandboxStatus: 'STARTING',
+        })
+        spies.push(resume)
+        const busy = 'All computers are busy. Try again in a few minutes.'
+        const tell = (event: Record<string, unknown>) =>
+            act(() => {
+                for (const listener of [...getSharedSocket().listeners('agent_event')]) {
+                    listener(event)
+                }
+            })
+        const view = render(<DesktopWorkspace sessionId="s1" machineStatus="paused" />)
+        fireEvent.click(card('desktop-paused').button('Resume'))
+        await waitFor(() => expect(card('computer-waking').title).toBe('Waking the computer'))
+        tell({ type: 'SandboxStatus', sandboxStatus: 'PAUSED', error: busy })
+        await waitFor(() => expect(card('computer-refused').title).toBe(busy))
+        fireEvent.click(card('computer-refused').button('Try again'))
+        await waitFor(() => expect(resume).toHaveBeenCalledTimes(2))
+
+        // once it ran, a later pause is a plain pause
+        tell({ type: 'SandboxStatus', sandboxStatus: 'PAUSED', error: busy })
+        view.rerender(<DesktopWorkspace sessionId="s1" machineStatus="ready" />)
+        view.rerender(<DesktopWorkspace sessionId="s1" machineStatus="paused" />)
+        await waitFor(() => expect(card('desktop-paused').title).toBe('Paused'))
     })
 
     it('G3 + AS2-B: no computer yet; Start computer really starts one', async () => {

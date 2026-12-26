@@ -28,3 +28,14 @@ export const isE2bFull = (error: unknown): boolean => {
     const name = (error as { name?: string } | null)?.name
     return name === 'RateLimitError'
 }
+
+// what the Computer and Terminal tabs say when a start or a resume found no free computer
+export const ALL_BUSY_WORDS = 'All computers are busy. Try again in a few minutes.'
+export const YOURS_BUSY_WORDS = 'Your computers are busy. Stop another session, then try again.'
+
+/** the words for a full account or a user at their own limit, or null for any other error */
+export const busyWordsOf = (error: unknown): string | null => {
+    if (!isE2bFull(error)) return null
+    const isUserLimit = error instanceof SandboxBusyError && error.scope === 'user'
+    return isUserLimit ? YOURS_BUSY_WORDS : ALL_BUSY_WORDS
+}

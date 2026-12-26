@@ -1,6 +1,6 @@
 import { machineCancelKey, machineStartingKey } from '@december/shared'
 
-import { isE2bFull } from './sandbox-busy'
+import { busyWordsOf } from './sandbox-busy'
 
 import type { ProvisionSandboxResult, WakeSandboxResult } from './e2b-sandbox.types'
 import type Redis from 'ioredis'
@@ -62,8 +62,6 @@ export interface MachineStartJob {
 export type MachineStartOutcome = 'RUNNING' | 'CANCELLED' | 'SKIPPED' | 'GONE' | 'FAILED'
 
 export const START_FAILED_WORDS = 'Could not start the computer. Try again.'
-// L1: the E2B account runs as many computers as it may
-export const BUSY_WORDS = 'All computers are busy. Try again in a few minutes.'
 
 const STATUSES: readonly string[] = ['STARTING', 'RUNNING', 'PAUSED', 'STOPPED']
 
@@ -148,7 +146,7 @@ const provisionNew = async (
             event: {
                 type: 'SandboxStatus',
                 sandboxStatus: 'STOPPED',
-                error: isE2bFull(error) ? BUSY_WORDS : START_FAILED_WORDS,
+                error: busyWordsOf(error) ?? START_FAILED_WORDS,
             },
         })
         return null
