@@ -83,6 +83,8 @@ jobs:
     tests-windows:
         name: Tests (Windows, ${{ matrix.suite }})
         runs-on: windows-latest
+        # about 4 minutes. a test that hangs must not hold the deploy, which waits for this run
+        timeout-minutes: 15
         strategy:
             fail-fast: false
             matrix:

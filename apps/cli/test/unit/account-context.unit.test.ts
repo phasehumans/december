@@ -49,7 +49,13 @@ const fakeServer = (state: {
         if (state.fail === 'unauthorized') return json(401, null, 'Session expired')
         if (state.fail === 'hang') {
             return new Promise<Response>((_resolve, reject) => {
-                init.signal?.addEventListener('abort', () => reject(init.signal.reason))
+                // a real request holds a connection open. with nothing open, bun on windows
+                // sleeps and AbortSignal.timeout never fires
+                const open = setInterval(() => undefined, 20)
+                init.signal?.addEventListener('abort', () => {
+                    clearInterval(open)
+                    reject(init.signal.reason)
+                })
             })
         }
         const memories = (state.memories ??= [])
