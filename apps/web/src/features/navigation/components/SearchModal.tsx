@@ -610,11 +610,12 @@ const ItemRowContent: React.FC<{
                 <span className="shrink-0 flex items-center gap-2.5 text-[11.5px] text-[#7B7A79] tabular-nums">
                     {item.meta && <span>{item.meta}</span>}
                     {item.repo && <span className="max-w-[140px] truncate">{item.repo}</span>}
-                    {/* Needs answer, Running or Starting take the place of the time (R7) */}
+                    {/* Needs answer, Running, Starting or Computer on take the place of the time (R7) */}
                     {runState ? (
                         <RunStatus
                             vmStatus={item.vmStatus}
                             needsAnswer={item.needsAnswer}
+                            sandboxStatus={item.sandboxStatus}
                             className="text-[11.5px]"
                         />
                     ) : (

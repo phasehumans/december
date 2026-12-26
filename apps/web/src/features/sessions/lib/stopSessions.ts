@@ -1,3 +1,5 @@
+import { isSessionOn } from './runState'
+
 import { sandboxAPI } from '@/features/profile/api/sandbox'
 
 /**
@@ -7,9 +9,7 @@ import { sandboxAPI } from '@/features/profile/api/sandbox'
 export const canStopSession = (session: {
     vmStatus?: string | null
     sandboxStatus?: string | null
-}): boolean =>
-    ['PROVISIONING', 'RUNNING'].includes(session.vmStatus ?? '') ||
-    ['STARTING', 'RUNNING'].includes(session.sandboxStatus ?? '')
+}): boolean => isSessionOn(session)
 
 /** the worker pauses the sandbox a moment after a stop. lists are read again after this */
 export const STOP_REFRESH_MS = 2000

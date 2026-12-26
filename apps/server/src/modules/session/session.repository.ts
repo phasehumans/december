@@ -60,6 +60,7 @@ export async function findManySessions(userId: string, filters?: SessionFilters)
     const where: Prisma.SessionWhereInput = {
         userId,
     }
+    const and: Prisma.SessionWhereInput[] = []
 
     if (filters?.type) where.type = filters.type
     if (filters?.isArchived !== undefined) where.isArchived = filters.isArchived
@@ -69,7 +70,10 @@ export async function findManySessions(userId: string, filters?: SessionFilters)
     if (filters?.hasPr) where.prNumber = { not: null }
     if (filters?.needsAnswer) where.pendingQuestionAt = { not: null }
     if (filters?.vmStatus) {
-        if (filters.vmStatus === 'active' || filters.vmStatus === 'running') {
+        if (filters.vmStatus === 'running') {
+            // the Running filter: the agent works, or only the computer is on
+            and.push(sessionIsOnWhere())
+        } else if (filters.vmStatus === 'active') {
             where.vmStatus = { in: ['PROVISIONING', 'RUNNING'] }
         } else {
             where.vmStatus = filters.vmStatus as any
@@ -81,7 +85,7 @@ export async function findManySessions(userId: string, filters?: SessionFilters)
         const titleMatch: Prisma.SessionWhereInput = {
             title: { contains: searchTerms, mode: 'insensitive' },
         }
-        where.AND = [
+        and.push(
             filters.searchIn === 'title'
                 ? titleMatch
                 : {
@@ -95,11 +99,10 @@ export async function findManySessions(userId: string, filters?: SessionFilters)
                               },
                           },
                       ],
-                  },
-        ]
+                  }
+        )
     }
 
-    const and: Prisma.SessionWhereInput[] = Array.isArray(where.AND) ? [...where.AND] : []
     if (filters?.titleAny && filters.titleAny.length > 0) {
         and.push({
             OR: filters.titleAny.map((word) => ({
@@ -495,8 +498,23 @@ export async function clearStaleHeldRun(sessionId: string) {
     return result.count > 0
 }
 
-// "running" in the list: the sandbox starts or runs
+// the agent of the session starts or works
 const ACTIVE_VM_STATUSES = ['PROVISIONING', 'RUNNING'] as const
+
+// the computer of the session runs, or started a short while ago. an older start is left
+// over from a crashed worker
+const computerIsOnConditions = (now: Date = new Date()): Prisma.SessionWhereInput[] => [
+    { sandboxStatus: 'RUNNING' },
+    {
+        sandboxStatus: 'STARTING',
+        updatedAt: { gt: new Date(now.getTime() - STALE_SANDBOX_START_MS) },
+    },
+]
+
+// "Running" in the list and its count: the agent works, or only the computer is on
+const sessionIsOnWhere = (): Prisma.SessionWhereInput => ({
+    OR: [{ vmStatus: { in: [...ACTIVE_VM_STATUSES] } }, ...computerIsOnConditions()],
+})
 
 // what "Archive merged" archives, and what its count counts: keep the two in step
 const mergedIdleWhere = (userId: string): Prisma.SessionWhereInput => ({
@@ -599,7 +617,7 @@ export async function countSessions(userId: string) {
     const active = { userId, isArchived: false }
     const [running, needsAnswer, needsYou, openPullRequests, merged] = await Promise.all([
         prisma.session.count({
-            where: { ...active, vmStatus: { in: [...ACTIVE_VM_STATUSES] } },
+            where: { ...active, ...sessionIsOnWhere() },
         }),
         prisma.session.count({ where: { ...active, pendingQuestionAt: { not: null } } }),
         // the Home Recent count: running or waiting for an answer, each session once
@@ -709,6 +727,7 @@ export async function findSessionRunStatus(sessionId: string) {
             id: true,
             userId: true,
             vmStatus: true,
+            sandboxStatus: true,
             pendingQuestionAt: true,
             // the checks of its pull request travel with the run state (#672)
             prNumber: true,
@@ -777,13 +796,7 @@ export async function findRunningSandboxes(userId: string, now: Date = new Date(
     return prisma.session.findMany({
         where: {
             userId,
-            OR: [
-                { sandboxStatus: 'RUNNING' },
-                {
-                    sandboxStatus: 'STARTING',
-                    updatedAt: { gt: new Date(now.getTime() - STALE_SANDBOX_START_MS) },
-                },
-            ],
+            OR: computerIsOnConditions(now),
         },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         // far over the 3 running computers a user can have (#668)

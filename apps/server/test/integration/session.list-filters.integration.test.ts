@@ -339,6 +339,31 @@ describe('Sessions list filters and facets (#641)', () => {
             expect(await listIds({ vmStatus: 'running' })).toEqual([working.id])
         })
 
+        it('vmStatus=running lists a session whose computer is on, and the count agrees', async () => {
+            const working = await makeSession(ownerId, { vmStatus: 'RUNNING' })
+            const computerOn = await makeSession(ownerId, { sandboxStatus: 'RUNNING' })
+            const starting = await makeSession(ownerId, {
+                sandboxStatus: 'STARTING',
+                updatedAt: new Date(),
+            })
+            await makeSession(ownerId, { sandboxStatus: 'PAUSED' })
+            // a start left over from a crashed worker
+            await makeSession(ownerId, { sandboxStatus: 'STARTING' })
+
+            const ids = await listIds({ vmStatus: 'running' })
+            expect(ids.sort()).toEqual([working.id, computerOn.id, starting.id].sort())
+            expect(await listIds({ vmStatus: 'active' })).toEqual([working.id])
+            // a search and the filter apply together
+            expect(
+                await listIds({ vmStatus: 'running', search: computerOn.title as string })
+            ).toEqual([computerOn.id])
+
+            const counts = await get(ownerToken, '/counts')
+            expect(counts.body.data.running).toBe(3)
+            // only the agent at work needs you
+            expect(counts.body.data.needsYou).toBe(1)
+        })
+
         it('message paging refuses a limit that is not a number or over 100', async () => {
             const session = await makeSession(ownerId)
             for (const query of [{ limit: 'abc' }, { limit: '101' }, { beforeSequence: '-1' }]) {

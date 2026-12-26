@@ -26,7 +26,8 @@ export const getSessionsSchema = z.object({
         (val) => (val !== undefined && val !== '' ? Number(val) : undefined),
         z.number().int().min(1).max(100).optional()
     ),
-    // 'running' and 'active' mean PROVISIONING or RUNNING; anything else is a 400, not a 500
+    // 'running': the agent works, or the computer is on. 'active': the agent works
+    // (PROVISIONING or RUNNING). anything else is a 400, not a 500
     vmStatus: z
         .enum(['running', 'active', 'PROVISIONING', 'RUNNING', 'STOPPED', 'FAILED'])
         .optional(),

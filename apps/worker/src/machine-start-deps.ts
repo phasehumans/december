@@ -10,7 +10,7 @@ import type Redis from 'ioredis'
 export const createMachineStartDeps = (redis: () => Redis | null): MachineStartDeps => ({
     redis,
     wake: (data) => E2BSandboxService.wakeSandbox(data),
-    reserveSlot: (data) => reserveSandboxSlot(data),
+    reserveSlot: (data) => reserveSandboxSlot({ ...data, withoutRun: true }),
     provision: (data) => E2BSandboxService.provisionSandbox(data),
     pause: (data) => E2BSandboxService.pauseSandbox(data),
     stillThere: (data) => E2BSandboxService.sandboxStillThere(data),

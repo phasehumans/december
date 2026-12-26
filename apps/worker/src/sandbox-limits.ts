@@ -109,6 +109,8 @@ type ReserveSandboxSlotInput = {
     maxRunning?: number
     // the cap of the whole E2B account (L1), E2B_MAX_RUNNING by default; 0: no cap
     maxOnAccount?: number
+    /** the computer starts or wakes with no prompt: the agent status (vmStatus) stays */
+    withoutRun?: boolean
 }
 
 /**
@@ -128,6 +130,7 @@ export const reserveSandboxSlot = async (
         sessionId,
         maxRunning = maxRunningSandboxesPerUser(),
         maxOnAccount = maxRunningOnAccount(),
+        withoutRun = false,
     } = data
 
     return prisma.$transaction(async (tx) => {
@@ -227,7 +230,9 @@ export const reserveSandboxSlot = async (
         await tx.session.update({
             where: { id: sessionId },
             data: {
-                ...(current?.vmStatus === 'RUNNING' ? {} : { vmStatus: 'PROVISIONING' }),
+                ...(withoutRun || current?.vmStatus === 'RUNNING'
+                    ? {}
+                    : { vmStatus: 'PROVISIONING' }),
                 sandboxStatus: 'STARTING',
                 vmLastActivityAt: new Date(),
             },

@@ -22,7 +22,7 @@ import {
     useSessionCounts,
     useSessions,
 } from '@/features/sessions/hooks/useSessions'
-import { sessionRunState } from '@/features/sessions/lib/runState'
+import { isSessionWorking, sessionRunState } from '@/features/sessions/lib/runState'
 import { CrewBench } from '@/features/supercrew/components/intro/CrewTable'
 import { JoinWaitlistButton, WaitlistTag } from '@/features/supercrew/components/WaitlistParts'
 import { SUPER_CREW_LINE, SUPER_CREW_LINE_SHORT } from '@/features/supercrew/lib/copy'
@@ -85,7 +85,7 @@ const readStartTab = (): HomeTab => (readIsPhone() ? 'super-crew' : 'recent')
 const rankOf = (session: BackendSession) => {
     const state = sessionRunState(session)
     if (state === 'needs-answer') return 0
-    if (state) return 1
+    if (state === 'running' || state === 'starting') return 1
     return session.isPinned || session.pinnedAt ? 2 : 3
 }
 
@@ -159,14 +159,15 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
 
     // Recent: three short lists, merged. each reads again every 5 s while a row works
     const recentQuery = useSessions(RECENT_FILTERS, { refreshWhileWorking: true })
-    // the same list as the Sessions nav dot and the Recent Running count (R6)
+    // the same request as the Sessions nav dot and the Recent Running count (R6). a session
+    // whose computer is only on keeps its place by time, so it is not added from here
     const runningQuery = useSessions(RUNNING_SESSIONS_FILTERS, { refreshWhileWorking: true })
     const needsAnswerQuery = useSessions(NEEDS_ANSWER_FILTERS, { refreshWhileWorking: true })
     const recent = React.useMemo(
         () =>
             homeRecentRows([
                 needsAnswerQuery.data?.sessions,
-                runningQuery.data?.sessions,
+                runningQuery.data?.sessions?.filter(isSessionWorking),
                 recentQuery.data?.sessions,
             ]),
         [needsAnswerQuery.data?.sessions, runningQuery.data?.sessions, recentQuery.data?.sessions]
@@ -311,10 +312,11 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
                                     )}
                                 </span>
                                 {sessionRunState(session) ? (
-                                    // Needs answer, Running or Starting: the same in every list
+                                    // Needs answer, Running, Starting or Computer on
                                     <RunStatus
                                         vmStatus={session.vmStatus}
                                         needsAnswer={session.needsAnswer}
+                                        sandboxStatus={session.sandboxStatus}
                                         className={metaClass}
                                     />
                                 ) : (

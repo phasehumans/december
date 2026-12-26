@@ -12,6 +12,8 @@ export interface SessionStatusEvent {
     sessionId: string
     vmStatus: string
     needsAnswer: boolean
+    /** the computer of the session. an older server does not send it: the row keeps its own */
+    sandboxStatus?: string | null
 }
 
 /** a list reads again this often while one of its rows works (refreshWhileWorking) */
@@ -42,15 +44,25 @@ export const toSessionStatusEvent = (raw: unknown): SessionStatusEvent | null =>
         sessionId: value.sessionId,
         vmStatus: value.vmStatus,
         needsAnswer: value.needsAnswer === true,
+        ...(value.sandboxStatus === undefined ? {} : { sandboxStatus: value.sandboxStatus }),
     }
 }
 
-type RunFields = { vmStatus?: string | null; needsAnswer?: boolean | null }
+type RunFields = {
+    vmStatus?: string | null
+    needsAnswer?: boolean | null
+    sandboxStatus?: string | null
+}
 
-const patchRow = <T extends RunFields>(row: T, event: SessionStatusEvent): T =>
-    row.vmStatus === event.vmStatus && Boolean(row.needsAnswer) === event.needsAnswer
+const patchRow = <T extends RunFields>(row: T, event: SessionStatusEvent): T => {
+    const sandboxStatus =
+        event.sandboxStatus === undefined ? row.sandboxStatus : event.sandboxStatus
+    return row.vmStatus === event.vmStatus &&
+        Boolean(row.needsAnswer) === event.needsAnswer &&
+        (row.sandboxStatus ?? null) === (sandboxStatus ?? null)
         ? row
-        : { ...row, vmStatus: event.vmStatus, needsAnswer: event.needsAnswer }
+        : { ...row, vmStatus: event.vmStatus, needsAnswer: event.needsAnswer, sandboxStatus }
+}
 
 /** a list of rows: sessions by `id`, pull requests by `sessionId` */
 const patchRows = <T>(rows: T[], event: SessionStatusEvent): T[] => {

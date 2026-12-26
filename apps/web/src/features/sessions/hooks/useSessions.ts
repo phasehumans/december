@@ -2,7 +2,7 @@ import { keepPreviousData, useQuery, useInfiniteQuery } from '@tanstack/react-qu
 import React from 'react'
 
 import { sessionAPI, type SessionFilters } from '../api/session'
-import { isSessionWorking } from '../lib/runState'
+import { isSessionOn, isSessionWorking } from '../lib/runState'
 import { listRefreshMs } from '../lib/sessionStatus'
 
 import { useAppStore } from '@/app/store'
@@ -37,9 +37,10 @@ export const useSessions = (
 }
 
 /**
- * Every web session that runs or starts and is not archived (R6). The Sessions nav dot, the
- * phone menu dot, the Recent "Running" count and the Home Running tab all read this one
- * list, so they always agree.
+ * Every web session that is on and not archived (R6): the agent works, or only the computer
+ * is on. The Recent "Running" count and "Stop running sessions" take all of them
+ * (`sessions`); the Sessions nav dot, the phone menu dot and Home take the ones whose agent
+ * works (`working`).
  */
 export const RUNNING_SESSIONS_FILTERS = {
     type: 'WEB',
@@ -58,11 +59,12 @@ export const useRunningSessions = (options?: {
         () =>
             (query.data?.sessions ?? []).filter(
                 (session) =>
-                    !session.isArchived && session.type !== 'SEARCH' && isSessionWorking(session)
+                    !session.isArchived && session.type !== 'SEARCH' && isSessionOn(session)
             ),
         [query.data?.sessions]
     )
-    return { ...query, sessions }
+    const working = React.useMemo(() => sessions.filter(isSessionWorking), [sessions])
+    return { ...query, sessions, working }
 }
 
 export const useInfiniteSessions = (filters?: SessionFilters) => {

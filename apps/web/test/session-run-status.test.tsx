@@ -17,7 +17,8 @@ const { profileAPI } = await import('../src/features/profile/api/profile')
 const { sessionAPI } = await import('../src/features/sessions/api/session')
 const { RunStatus } = await import('../src/features/sessions/components/ListParts')
 const { RUNNING_SESSIONS_FILTERS } = await import('../src/features/sessions/hooks/useSessions')
-const { isSessionWorking, sessionRunState } = await import('../src/features/sessions/lib/runState')
+const { isSessionOn, isSessionWorking, sessionRunState } =
+    await import('../src/features/sessions/lib/runState')
 const {
     applySessionStatus,
     FALLBACK_REFRESH_MS,
@@ -60,6 +61,18 @@ describe('one rule for "working" (R1)', () => {
         expect(sessionRunState({ vmStatus: 'PROVISIONING' })).toBe('starting')
         expect(sessionRunState({ vmStatus: 'STOPPED' })).toBeNull()
     })
+
+    test('only the computer is on: a state of its own, after every agent state', () => {
+        const idle = { vmStatus: 'STOPPED', sandboxStatus: 'RUNNING' }
+        expect(sessionRunState(idle)).toBe('computer')
+        expect(sessionRunState({ ...idle, sandboxStatus: 'STARTING' })).toBe('computer')
+        expect(sessionRunState({ ...idle, sandboxStatus: 'PAUSED' })).toBeNull()
+        expect(sessionRunState({ ...idle, vmStatus: 'RUNNING' })).toBe('running')
+        expect(sessionRunState({ ...idle, needsAnswer: true })).toBe('needs-answer')
+        // the filter takes it, the dots do not
+        expect(isSessionOn(idle)).toBe(true)
+        expect(isSessionWorking(idle)).toBe(false)
+    })
 })
 
 describe('RunStatus shows one mark (R1)', () => {
@@ -76,7 +89,9 @@ describe('RunStatus shows one mark (R1)', () => {
         expect(screen.getByText('Running')).toBeDefined()
         rerender(<RunStatus vmStatus="PROVISIONING" />)
         expect(screen.getByText('Starting')).toBeDefined()
-        rerender(<RunStatus vmStatus="STOPPED" />)
+        rerender(<RunStatus vmStatus="STOPPED" sandboxStatus="RUNNING" />)
+        expect(screen.getByText('Computer on')).toBeDefined()
+        rerender(<RunStatus vmStatus="STOPPED" sandboxStatus="PAUSED" />)
         expect(container.textContent).toBe('')
     })
 
@@ -121,6 +136,14 @@ describe('the session_status event (R2)', () => {
             vmStatus: 'RUNNING',
             needsAnswer: true,
         })
+    })
+
+    test('the computer state comes with the event; an older server leaves the row as it is', () => {
+        const list = { sessions: [{ ...row('s1', 'STOPPED'), sandboxStatus: 'RUNNING' }] }
+        const event = { sessionId: 's1', vmStatus: 'STOPPED', needsAnswer: false }
+        expect(patchSessionList(list, event)).toBe(list)
+        const paused = toSessionStatusEvent({ ...event, sandboxStatus: 'PAUSED' })!
+        expect(patchSessionList(list, paused).sessions[0].sandboxStatus).toBe('PAUSED')
     })
 
     test('a list with no change keeps its object, so nothing draws again', () => {
@@ -195,7 +218,7 @@ describe('the session_status event (R2)', () => {
 })
 
 describe('the same counting for dots and counts (R6)', () => {
-    test('one list: web sessions that run or start and are not archived', () => {
+    test('one list: web sessions that are on and not archived', () => {
         expect(RUNNING_SESSIONS_FILTERS).toMatchObject({
             type: 'WEB',
             isArchived: false,

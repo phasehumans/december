@@ -20,7 +20,7 @@ import type { DeleteModalState, RenameModalState } from '@/features/sessions/typ
 
 import { useAppStore } from '@/app/store'
 import { MobileTopBar } from '@/features/navigation/components/MobileTopBar'
-import { isSessionWorking } from '@/features/sessions/lib/runState'
+import { isSessionOn } from '@/features/sessions/lib/runState'
 import {
     applySessionsView,
     readSessionsView,
@@ -182,7 +182,7 @@ export const SessionList: React.FC<{
 
         // status filter
         if (statusFilter === 'running') {
-            result = result.filter((session) => isSessionWorking(session))
+            result = result.filter((session) => isSessionOn(session))
         }
 
         return result

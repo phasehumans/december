@@ -206,10 +206,11 @@ const RecentRow: React.FC<RecentRowProps> = ({
                 </span>
                 <div className="flex items-center gap-1.5 text-[11px] text-[#8F8E8D] tracking-tight truncate mt-[2px]">
                     {sessionRunState(session) ? (
-                        // Needs answer, Running or Starting: the same in every list (R1)
+                        // Needs answer, Running, Starting or Computer on: the same in every list (R1)
                         <RunStatus
                             vmStatus={session.vmStatus}
                             needsAnswer={session.needsAnswer}
+                            sandboxStatus={session.sandboxStatus}
                             className="text-[11px] gap-1"
                         />
                     ) : (
@@ -324,7 +325,7 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
     const mergedCount = counts?.merged ?? 0
     // every running session, also when the list shows other rows: the count beside
     // Running and the sessions that "Stop running sessions" stops
-    // the same list as the Sessions nav dot and the phone menu dot (R6)
+    // "running" here is the agent at work, or only the computer on (R6)
     const { sessions: runningSessions } = useRunningSessions({ enabled: isAuthenticated })
     const runningCount = runningSessions.length
 

@@ -114,12 +114,8 @@ describe('runMachineStart', () => {
             secrets: [{ key: 'A', value: 'b' }],
             withoutRun: true,
         })
-        // it runs, and no agent works in it
-        expect(calls[3]!.data.fields).toEqual({
-            vmId: 'sbx-new',
-            vmStatus: 'STOPPED',
-            sandboxStatus: 'RUNNING',
-        })
+        // it runs, and the agent status stays: a prompt during the start keeps its own
+        expect(calls[3]!.data.fields).toEqual({ vmId: 'sbx-new', sandboxStatus: 'RUNNING' })
         expect(calls[4]!.data).toEqual({ type: 'SandboxStatus', sandboxStatus: 'RUNNING' })
         // the start is over: Cancel no longer applies
         expect(redis.values[machineStartingKey(SESSION)]).toBeUndefined()
@@ -228,7 +224,7 @@ describe('runMachineStart', () => {
         const result = await runMachineStart(job(), deps)
         expect(result).toEqual({ status: 'FAILED' })
         const saved = calls.filter((call) => call.name === 'saveSession').at(-1)
-        expect(saved!.data.fields).toEqual({ vmStatus: 'STOPPED', sandboxStatus: 'STOPPED' })
+        expect(saved!.data.fields).toEqual({ sandboxStatus: 'STOPPED' })
         expect(calls.at(-1)).toEqual({
             name: 'emit',
             data: { type: 'SandboxStatus', sandboxStatus: 'STOPPED', error: START_FAILED_WORDS },

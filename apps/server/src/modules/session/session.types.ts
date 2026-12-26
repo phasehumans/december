@@ -352,6 +352,8 @@ export type SessionStatusChange = {
 export type SessionStatusEvent = {
     sessionId: string
     vmStatus: string
+    /** the computer of the session: the lists show "Computer on" */
+    sandboxStatus: string | null
     needsAnswer: boolean
     /** the checks of the session's pull request, so open lists follow them (#672) */
     prChecks: PullRequestChecksState | null
@@ -469,10 +471,11 @@ export type GetSessionCounts = {
 }
 
 export type SessionCounts = {
+    /** the agent works, or only the computer is on: what the Running filter lists */
     running: number
     /** the agent asked a question and waits */
     needsAnswer: number
-    /** running or waiting for an answer, each session once (Home Recent count) */
+    /** the agent works or waits for an answer, each session once (Home Recent count) */
     needsYou: number
     openPullRequests: number
     merged: number

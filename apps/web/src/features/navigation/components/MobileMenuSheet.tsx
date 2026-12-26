@@ -173,7 +173,9 @@ const RecentSheetRow: React.FC<{
                 <span className="text-[11.5px] text-[#E5B567] shrink-0">Needs answer</span>
             ) : (
                 <span className="text-[11.5px] text-[#7B7A79] shrink-0">
-                    {formatRelativeTime(session.updatedAt)}
+                    {runState === 'computer'
+                        ? 'Computer on'
+                        : formatRelativeTime(session.updatedAt)}
                 </span>
             )}
         </button>

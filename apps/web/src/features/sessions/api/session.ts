@@ -111,7 +111,7 @@ export type SessionFilters = {
     type?: 'WEB' | 'SEARCH'
     isArchived?: boolean
     tags?: string[]
-    /** 'running' matches running and starting sessions */
+    /** 'running': the agent works or starts, or only the computer is on */
     vmStatus?: 'running'
     /** only sessions that opened a pull request */
     hasPr?: boolean
@@ -137,10 +137,11 @@ export type RemovedPin = {
 
 /** counts for the list switches and menus, archived sessions left out */
 export type SessionCounts = {
+    /** the agent works, or only the computer is on: what the Running filter lists */
     running: number
     /** the agent asked a question and waits */
     needsAnswer: number
-    /** running or waiting for an answer, each session once (Home Recent count) */
+    /** the agent works or waits for an answer, each session once (Home Recent count) */
     needsYou: number
     openPullRequests: number
     /** merged and not running: what "Archive merged" archives */

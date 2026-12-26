@@ -226,6 +226,9 @@ const emitSessionEvent = async (data: EmitSessionEventInput): Promise<void> => {
     } catch {
         // Intentionally swallowed: Redis pub connection fallback in test environment
     }
+    // the lists show "Computer on" and the Running filter counts it: they hear it here, at
+    // every start, wake, pause and stop of a computer
+    if (event.type === 'SandboxStatus') await announceSessionStatus({ sessionId })
 }
 
 /**
@@ -374,6 +377,9 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
         )
     // the replacement the chat is told about: a move brings the old files back, no row
     const replacedSandboxId = keepsWork ? null : previousSandboxId
+    // a start of the Computer tab has no agent, so it leaves the agent status as it is: a
+    // prompt that comes while it starts writes its own. a move (keepsWork) is part of a run
+    const agentRuns = withoutRun && !keepsWork ? {} : { vmStatus: 'RUNNING' as const }
 
     // Construct unified environment variable map
     const envsMap: Record<string, string> = {}
@@ -428,7 +434,7 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                         where: { id: sessionId },
                         data: {
                             vmId: sId,
-                            vmStatus: 'RUNNING',
+                            ...agentRuns,
                             sandboxStatus: 'RUNNING',
                             // the start of this sandbox: a new one, or a resume
                             sandboxStartedAt: new Date(),
@@ -584,7 +590,7 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                 await prisma.session
                     .update({
                         where: { id: sessionId },
-                        data: { vmId: mockId, vmStatus: 'RUNNING' },
+                        data: { vmId: mockId, ...agentRuns },
                     })
                     .catch(() => {})
 
@@ -971,7 +977,7 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                     where: { id: sessionId },
                     data: {
                         vmId: sandboxId,
-                        vmStatus: 'RUNNING',
+                        ...agentRuns,
                         sandboxStatus: 'RUNNING',
                         // the start of this sandbox: a new one, or a resume
                         sandboxStartedAt: new Date(),
@@ -1098,7 +1104,6 @@ const pauseSandbox = async (data: PauseSandboxInput): Promise<boolean> => {
             .catch(() => {
                 // Intentionally swallowed: the session may be gone
             })
-        await announceSessionStatus({ sessionId })
 
         await emitSessionEvent({
             sessionId,
@@ -1649,7 +1654,7 @@ const wakeSandbox = async (data: WakeSandboxInput): Promise<WakeSandboxResult> =
 
     if (userId) {
         try {
-            const { toPause } = await reserveSandboxSlot({ userId, sessionId })
+            const { toPause } = await reserveSandboxSlot({ userId, sessionId, withoutRun: true })
             for (const victim of toPause) {
                 await pauseSandbox({
                     sessionId: victim.sessionId,
@@ -1694,7 +1699,6 @@ const wakeSandbox = async (data: WakeSandboxInput): Promise<WakeSandboxResult> =
                 where: { id: sessionId },
                 data: {
                     vmId: sandboxId,
-                    vmStatus: 'STOPPED',
                     sandboxStatus: 'RUNNING',
                     sandboxStartedAt: new Date(),
                     vmLastActivityAt: new Date(),

@@ -1,3 +1,4 @@
+import { sessionStatusChannel } from '@december/shared'
 import { enqueueJob, publishEvent } from '@december/shared/queue'
 
 import { env } from '../../env'
@@ -65,6 +66,10 @@ const publishSandboxStatus = async (data: PublishSandboxStatus) => {
     }).catch((error: unknown) => {
         // the tab reads the session again every 3 s while it starts
         console.warn('[machine] could not publish the status:', error)
+    })
+    // the lists show the computer too ("Computer on", the Running filter)
+    await publishEvent(sessionStatusChannel(sessionId), {}).catch((error: unknown) => {
+        console.warn('[machine] could not announce the session status:', error)
     })
 }
 

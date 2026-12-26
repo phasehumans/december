@@ -17,6 +17,7 @@ import type { Socket } from 'socket.io-client'
 type StatusEvent = {
     sessionId: string
     vmStatus: string
+    sandboxStatus: string | null
     needsAnswer: boolean
     prChecks: string | null
 }
@@ -144,6 +145,7 @@ describe('the run state of a session', () => {
             vmStatus: 'PROVISIONING',
             needsAnswer: false,
             // a session with no pull request has no checks (#672)
+            sandboxStatus: null,
             prChecks: null,
         })
         expect(strangerEvents.some((event) => event.sessionId === sessionId)).toBe(false)
@@ -219,6 +221,7 @@ describe('the run state of a session', () => {
             sessionId,
             vmStatus: 'RUNNING',
             needsAnswer: true,
+            sandboxStatus: null,
             prChecks: null,
         })
         expect((await listRow(sessionId))?.needsAnswer).toBe(true)

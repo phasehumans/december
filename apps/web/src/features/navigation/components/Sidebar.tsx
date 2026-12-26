@@ -44,9 +44,9 @@ const Sidebar: React.FC<
     isCollapsed,
     onExpand,
 }) => {
-    // web sessions that run or start and are not archived: the same list as the phone menu
-    // dot and the Recent Running count (R6)
-    const { sessions: runningSessions } = useRunningSessions()
+    // web sessions whose agent works, not archived: the same as the phone menu dot (R6). a
+    // computer that is only on makes no dot
+    const { working: runningSessions } = useRunningSessions()
     const navigate = useNavigate()
     const location = useLocation()
     const path = location.pathname

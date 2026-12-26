@@ -415,11 +415,13 @@ export const toSessionStatusEvent = (
     row: {
         id: string
         vmStatus: string
+        sandboxStatus: string | null
         pendingQuestionAt: Date | null
     } & PullRequestChecksRow
 ): SessionStatusEvent => ({
     sessionId: row.id,
     vmStatus: row.vmStatus,
+    sandboxStatus: row.sandboxStatus,
     needsAnswer: Boolean(row.pendingQuestionAt),
     prChecks: toPullRequestChecks(row),
 })

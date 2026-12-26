@@ -430,6 +430,17 @@ describe('tabs under the Home prompt box', () => {
         ])
     })
 
+    test('a session whose computer is only on keeps its place by time', () => {
+        const on = session('r1', 'On', 9, { sandboxStatus: 'RUNNING' }) as any
+        const works = session('r2', 'Works', 8, { vmStatus: 'RUNNING' }) as any
+        const newest = session('r3', 'Newest', 1) as any
+        expect(homeRecentRows([[], [works], [newest, works, on]]).map((row) => row.id)).toEqual([
+            'r2',
+            'r3',
+            'r1',
+        ])
+    })
+
     test('Super Crew shows the card line, with no waitlist button', () => {
         renderHome()
         fireEvent.click(screen.getByRole('tab', { name: /Super Crew/ }))

@@ -40,7 +40,6 @@ export interface MachineStartDeps {
         sessionId: string
         fields: {
             vmId?: string
-            vmStatus?: 'STOPPED'
             sandboxStatus: SandboxStatusValue | null
         }
         /** only while the session is still STARTING (a cancel that came first) */
@@ -131,10 +130,10 @@ const provisionNew = async (
             }
         }
         const { sandboxId } = await deps.provision({ sessionId, userId, secrets, withoutRun: true })
-        // the sandbox runs and no agent works in it
+        // the agent status is not written: a prompt that came during the start keeps its own
         await deps.saveSession({
             sessionId,
-            fields: { vmId: sandboxId, vmStatus: 'STOPPED', sandboxStatus: 'RUNNING' },
+            fields: { vmId: sandboxId, sandboxStatus: 'RUNNING' },
         })
         await deps.emit({ sessionId, event: { type: 'SandboxStatus', sandboxStatus: 'RUNNING' } })
         return { sandboxId }
@@ -142,7 +141,7 @@ const provisionNew = async (
         console.error(`[MachineStart] could not start the computer of ${sessionId}:`, error)
         await deps.saveSession({
             sessionId,
-            fields: { vmStatus: 'STOPPED', sandboxStatus: 'STOPPED' },
+            fields: { sandboxStatus: 'STOPPED' },
         })
         await deps.emit({
             sessionId,

@@ -22,8 +22,8 @@ const useMobileBadgeData = () => {
         // the socket pushes new items (useNotificationLive); this poll is the fallback
         refetchInterval: unreadRefetchInterval,
     })
-    // the same list as the Sessions nav dot and the Recent Running count (R6)
-    const { sessions: runningSessions } = useRunningSessions()
+    // the same as the Sessions nav dot: only sessions whose agent works (R6)
+    const { working: runningSessions } = useRunningSessions()
     return { unread: (unreadData?.count ?? 0) > 0, running: runningSessions.length > 0 }
 }
 

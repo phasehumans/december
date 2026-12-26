@@ -101,17 +101,25 @@ export const ListSwitch: React.FC<{
     </div>
 )
 
+const RUN_MARKS = {
+    running: { dot: 'bg-[#4ADE80]', label: 'Running' },
+    starting: { dot: 'bg-[#E5B567]', label: 'Starting' },
+    computer: { dot: 'bg-[#6B6A69]', label: 'Computer on' },
+} as const
+
 /**
- * The run state of a session (R1): "Needs answer", or a dot and "Running" / "Starting". Needs
+ * The run state of a session (R1): "Needs answer", or a dot and "Running" / "Starting", or a
+ * grey "Computer on" when the agent does not work and the computer is still on. Needs
  * answer wins over running. Nothing for an idle session. Every list, sheet and modal shows it
  * the same way.
  */
 export const RunStatus: React.FC<{
     vmStatus?: string | null
     needsAnswer?: boolean | null
+    sandboxStatus?: string | null
     className?: string
-}> = ({ vmStatus, needsAnswer, className }) => {
-    const state = sessionRunState({ vmStatus, needsAnswer })
+}> = ({ vmStatus, needsAnswer, sandboxStatus, className }) => {
+    const state = sessionRunState({ vmStatus, needsAnswer, sandboxStatus })
     if (!state) return null
     if (state === 'needs-answer') {
         return (
@@ -127,7 +135,7 @@ export const RunStatus: React.FC<{
             </span>
         )
     }
-    const isRunning = state === 'running'
+    const mark = RUN_MARKS[state]
     return (
         <span
             className={cn(
@@ -135,13 +143,8 @@ export const RunStatus: React.FC<{
                 className
             )}
         >
-            <span
-                className={cn(
-                    'w-1.5 h-1.5 rounded-full',
-                    isRunning ? 'bg-[#4ADE80]' : 'bg-[#E5B567]'
-                )}
-            />
-            {isRunning ? 'Running' : 'Starting'}
+            <span className={cn('w-1.5 h-1.5 rounded-full', mark.dot)} />
+            {mark.label}
         </span>
     )
 }

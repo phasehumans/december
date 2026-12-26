@@ -23,6 +23,7 @@ export interface SearchItem {
     meta?: string
     /** session rows: the run state, shown as in every list (R7) */
     vmStatus?: string | null
+    sandboxStatus?: string | null
     needsAnswer?: boolean
     /** Cmd+Enter opens this in a new tab */
     href?: string

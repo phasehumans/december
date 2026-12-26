@@ -122,6 +122,7 @@ export const useSearchModel = (options: SearchModelOptions) => {
                 repo: isMobile ? null : sessionRepoLabel(session),
                 time: compactTime(session.updatedAt),
                 vmStatus: session.vmStatus ?? null,
+                sandboxStatus: session.sandboxStatus ?? null,
                 needsAnswer: session.needsAnswer === true,
                 href: `${window.location.origin}/sessions/${session.id}`,
                 run: () => onOpenSession?.(session.id),

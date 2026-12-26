@@ -248,7 +248,11 @@ export const SessionListRow: React.FC<SessionListRowProps> = ({
                         </span>
                         {pinMark}
                         {/* one mark: Needs answer wins over Running (R1) */}
-                        <RunStatus vmStatus={session.vmStatus} needsAnswer={session.needsAnswer} />
+                        <RunStatus
+                            vmStatus={session.vmStatus}
+                            needsAnswer={session.needsAnswer}
+                            sandboxStatus={session.sandboxStatus}
+                        />
                         {archivedIcon}
                     </div>
                     <div onClick={(e) => e.stopPropagation()}>{menuButton('')}</div>
@@ -323,7 +327,11 @@ export const SessionListRow: React.FC<SessionListRowProps> = ({
                         </a>
                         {pinMark}
                         {/* one mark: Needs answer wins over Running (R1) */}
-                        <RunStatus vmStatus={session.vmStatus} needsAnswer={session.needsAnswer} />
+                        <RunStatus
+                            vmStatus={session.vmStatus}
+                            needsAnswer={session.needsAnswer}
+                            sandboxStatus={session.sandboxStatus}
+                        />
                         {archivedIcon}
                     </div>
                     <ListMeta session={session} timeField={timeField} />

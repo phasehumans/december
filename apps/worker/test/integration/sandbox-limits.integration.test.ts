@@ -1,5 +1,5 @@
 import { createPrismaClient, prisma } from '@december/database'
-import { DEFAULT_MAX_RUNNING_COMPUTERS } from '@december/shared'
+import { DEFAULT_MAX_RUNNING_COMPUTERS, sessionStatusChannel } from '@december/shared'
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 import Redis from 'ioredis'
 
@@ -202,6 +202,45 @@ describe('sandbox limits (#624 part 4)', () => {
         expect((await prisma.session.findUnique({ where: { id: fresh.id } }))?.vmStatus).toBe(
             'PROVISIONING'
         )
+    })
+
+    // a wake wrote "starting" and then "stopped" over the status of the agent: a failed wake
+    // stayed on Starting, and a prompt sent during a wake read as stopped
+    it('a computer that starts or wakes with no prompt leaves the agent status', async () => {
+        await clearSessions()
+        const agentOf = async (id: string) =>
+            (await prisma.session.findUnique({ where: { id } }))?.vmStatus
+        const started = await prisma.session.create({ data: { userId, title: 'tab start' } })
+        await reserveSandboxSlot({ userId, sessionId: started.id, withoutRun: true })
+        expect(await sandboxOf(started.id)).toBe('STARTING')
+        expect(await agentOf(started.id)).toBe('STOPPED')
+
+        const paused = await prisma.session.create({
+            data: { userId, title: 'wake', vmId: `vm-wake-${stamp}`, sandboxStatus: 'PAUSED' },
+        })
+        const announced: string[] = []
+        const sub = new Redis(process.env.REDIS_URL!)
+        await sub.subscribe(sessionStatusChannel(paused.id))
+        sub.on('message', (channel) => announced.push(channel))
+        E2BSandboxService.setMockClient({
+            resume: async ({ snapshotId }: any) => {
+                // the server takes a prompt while the computer wakes
+                await prisma.session.update({
+                    where: { id: paused.id },
+                    data: { vmStatus: 'PROVISIONING' },
+                })
+                return { sandboxId: snapshotId }
+            },
+        })
+        const woken = await E2BSandboxService.wakeSandbox({ sessionId: paused.id, userId })
+        expect(woken.status).toBe('RUNNING')
+        expect(await sandboxOf(paused.id)).toBe('RUNNING')
+        expect(await agentOf(paused.id)).toBe('PROVISIONING')
+        // the lists hear that the computer is on
+        await new Promise((resolve) => setTimeout(resolve, 100))
+        expect(announced.length).toBeGreaterThan(0)
+        await sub.quit()
+        E2BSandboxService.resetMockClient()
     })
 
     it('pauses a sandbox with an idle agent before one whose agent is working', async () => {

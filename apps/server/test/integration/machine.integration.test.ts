@@ -4,6 +4,7 @@ import {
     machineCancelKey,
     machineStartingKey,
     seenPortsKey,
+    sessionStatusChannel,
 } from '@december/shared'
 import { getRedisClient, setAgentQueue } from '@december/shared/queue'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
@@ -136,10 +137,15 @@ describe('machine start, pause and refusals', () => {
                 sandboxId: null,
                 previousStatus: null,
             })
-            expect(Array.isArray(queued[0]!.data.secrets)).toBe(true)
+            // no secret values in redis (K1-A): the worker reads them for the start
+            expect(queued[0]!.data).not.toHaveProperty('secrets')
             expect(statusEvents(session.id)).toEqual([
                 { type: 'SandboxStatus', sandboxStatus: 'STARTING' },
             ])
+            // the lists hear it too: "Computer on" and the Running filter
+            expect(published.map((event) => event.channel)).toContain(
+                sessionStatusChannel(session.id)
+            )
             expect(await redis().get(machineStartingKey(session.id))).toBe('1')
 
             // a second click queues nothing more
