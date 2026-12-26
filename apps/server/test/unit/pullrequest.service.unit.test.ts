@@ -252,7 +252,6 @@ describe('getPullRequestDetail', () => {
                 canMerge: true,
                 // the app opened it: GitHub refuses an approval by the author
                 canApprove: false,
-                canMarkViewed: false,
                 canDeleteBranch: false,
             },
         })
@@ -574,23 +573,6 @@ describe('writes', () => {
         ])
     })
 
-    it('marking a file viewed is 409: GitHub keeps it per user, not for the app', async () => {
-        givenSession()
-        env.GITHUB_APP_PRIVATE_KEY = appKey
-        stubGithub(() => json({}))
-        const error = await pullRequestService
-            .setPullRequestFileViewed({
-                userId: USER,
-                sessionId: SESSION,
-                path: 'a.ts',
-                viewed: true,
-            })
-            .catch((e) => e)
-        expect(error.statusCode).toBe(409)
-        expect(error.message).toBe('Connect GitHub to mark files viewed.')
-        expect(calls).toHaveLength(0)
-    })
-
     it('a thread of another pull request is 404 and is not resolved', async () => {
         givenSession()
         givenRole('write')
@@ -729,7 +711,6 @@ describe('files, commits and checks', () => {
                     additions: 0,
                     deletions: 0,
                     patch: '+x',
-                    viewed: null,
                 },
             ],
             truncated: false,
@@ -738,7 +719,7 @@ describe('files, commits and checks', () => {
         expect(session.githubRepoName).toBeTruthy()
     })
 
-    it('files of the pull request, with no viewed state', async () => {
+    it('files of the pull request', async () => {
         givenSession()
         givenRole('write')
         stubGithub((call) => {
@@ -758,9 +739,9 @@ describe('files, commits and checks', () => {
         expect(files.truncated).toBe(false)
         expect(files.sha).toBeNull()
         expect(files.headSha).toBe('f'.repeat(40))
-        expect(files.files.map((file) => [file.path, file.viewed, file.patch])).toEqual([
-            ['a.ts', null, ''],
-            ['b.png', null, null],
+        expect(files.files.map((file) => [file.path, file.patch])).toEqual([
+            ['a.ts', ''],
+            ['b.png', null],
         ])
     })
 

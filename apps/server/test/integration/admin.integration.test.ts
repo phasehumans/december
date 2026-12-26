@@ -563,7 +563,7 @@ describe('admin api', () => {
             extraUserIds.push(target.userId)
             await prisma.user.update({
                 where: { id: target.userId },
-                data: { githubConnected: true, githubUsername: 'octo', githubToken: 'gho_secret' },
+                data: { githubConnected: true, githubUsername: 'octo' },
             })
             await prisma.session.create({
                 data: {
@@ -624,7 +624,6 @@ describe('admin api', () => {
             for (const secret of [
                 'secret-repo',
                 'private session title',
-                'gho_secret',
                 'githubToken',
                 'otpHash',
                 'refreshTokenHash',

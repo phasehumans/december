@@ -8,7 +8,6 @@ import { sessionService } from '../session/session.service'
 import { pullRequestRepository } from './pullrequest.repository'
 import {
     CONNECT_GITHUB_MESSAGE,
-    CONNECT_GITHUB_VIEWED_MESSAGE,
     DETAIL_QUERY,
     GithubRequestError,
     MAX_ANNOTATED_RUNS,
@@ -84,7 +83,6 @@ import type {
     PullRequestTimeline,
     RepoRole,
     ResolvePullRequestThread,
-    SetPullRequestFileViewed,
     SetPullRequestState,
     SubmitPullRequestReview,
     UserRepoRole,
@@ -351,8 +349,6 @@ const loadDetail = async (data: LoadPullRequestDetail): Promise<PullRequestDetai
             canWrite,
             canMerge: canWrite,
             canApprove: canWrite && !isOwnPullRequest,
-            // GitHub keeps viewed files per user: the app cannot mark them
-            canMarkViewed: false,
             canDeleteBranch,
         },
     }
@@ -777,13 +773,6 @@ const resolvePullRequestThread = async (data: ResolvePullRequestThread) => {
     return { ok: true as const }
 }
 
-// GitHub keeps viewed files per user, and December holds no token of the user: always refused
-const setPullRequestFileViewed = async (data: SetPullRequestFileViewed) => {
-    const { userId, sessionId, number } = data
-    await loadContext({ userId, sessionId, number })
-    throw new AppError(CONNECT_GITHUB_VIEWED_MESSAGE, 409)
-}
-
 const deletePullRequestBranch = async (data: DeletePullRequestBranch) => {
     const { userId, sessionId, number } = data
     const ctx = await loadContext({ userId, sessionId, number })
@@ -857,7 +846,6 @@ export const pullRequestService = {
     markPullRequestReady,
     setPullRequestState,
     resolvePullRequestThread,
-    setPullRequestFileViewed,
     deletePullRequestBranch,
     notifyPullRequestWebhook,
     syncPullRequestChecks,

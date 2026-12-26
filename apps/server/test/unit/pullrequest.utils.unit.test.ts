@@ -337,7 +337,7 @@ describe('checks', () => {
 })
 
 describe('files and commits', () => {
-    it('a file, with no viewed state', () => {
+    it('a file', () => {
         const file = toPrFile({
             filename: 'a.ts',
             status: 'modified',
@@ -352,7 +352,6 @@ describe('files and commits', () => {
             additions: 2,
             deletions: 1,
             patch: '@@ -1 +1 @@',
-            viewed: null,
         })
     })
 

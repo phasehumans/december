@@ -122,7 +122,6 @@ describe('account page api', () => {
             await prisma.user.update({
                 where: { id: user.userId },
                 data: {
-                    githubToken: 'gho_secret',
                     otpHash: 'hash',
                     otpExpiresAt: new Date(),
                     otpAttempts: 2,
@@ -462,11 +461,11 @@ describe('account page api', () => {
             expect(start.status).toBe(403)
         })
 
-        it('removes keys, git connections and github tokens for real', async () => {
+        it('removes keys, git connections and the github link for real', async () => {
             const user = await newUser('delete-keys')
             await prisma.user.update({
                 where: { id: user.userId },
-                data: { githubToken: 'gho_secret', githubConnected: true, githubUsername: 'ada' },
+                data: { githubConnected: true, githubUsername: 'ada' },
             })
             await prisma.providerCredential.create({
                 data: {
@@ -496,7 +495,6 @@ describe('account page api', () => {
             )
             expect(await prisma.gitConnection.count({ where: { userId: user.userId } })).toBe(0)
             const saved = await prisma.user.findUnique({ where: { id: user.userId } })
-            expect(saved?.githubToken).toBeNull()
             expect(saved?.githubConnected).toBe(false)
             expect(saved?.githubUsername).toBeNull()
         })

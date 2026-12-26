@@ -1,8 +1,7 @@
-import { useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ChevronRight, Plus, X } from 'lucide-react'
 import React from 'react'
 
-import { CodeTokens, ViewedBox } from '../ChangesWorkspace'
+import { CodeTokens } from '../ChangesWorkspace'
 
 import {
     WriteError,
@@ -25,7 +24,6 @@ import type {
 } from '@/features/pullrequests/types'
 
 import {
-    pullRequestKey,
     usePullRequestTarget,
     usePullRequestWrite,
     writeErrorOf,
@@ -244,7 +242,7 @@ export interface FilesViewProps {
     detail: PullRequestDetail
     files: PullRequestFiles
     threads: PrThread[]
-    /** one commit's diff (C8-A): no Viewed boxes, threads or line comments */
+    /** one commit's diff (C8-A): no threads or line comments */
     commitSha: string | null
     onClearCommit: () => void
     pending: PendingComments
@@ -254,8 +252,7 @@ export interface FilesViewProps {
 
 /**
  * Files changed (M4): the Changes tab rows and colours, no file tree. Old and new line
- * numbers, a Viewed box per file synced to GitHub, line threads under their line, and line
- * comments that collect into one review.
+ * numbers, line threads under their line, and line comments that collect into one review.
  */
 export const FilesView: React.FC<FilesViewProps> = ({
     sessionId,
@@ -269,7 +266,6 @@ export const FilesView: React.FC<FilesViewProps> = ({
     isPhone,
 }) => {
     const { viewer } = detail
-    const queryClient = useQueryClient()
     const isCommitMode = Boolean(commitSha)
     const canComment = !isCommitMode && viewer.canWrite
     const [expanded, setExpanded] = React.useState<Record<string, boolean>>({})
@@ -295,10 +291,6 @@ export const FilesView: React.FC<FilesViewProps> = ({
     }, [isReviewOpen])
 
     const target = usePullRequestTarget(sessionId)
-    const filesKey = pullRequestKey(target, 'files')
-    const viewedWrite = usePullRequestWrite(sessionId, (input: { path: string; viewed: boolean }) =>
-        pullRequestReviewAPI.setViewed(target, input.path, input.viewed)
-    )
     const commentNowWrite = usePullRequestWrite(sessionId, (input: Draft) =>
         pullRequestReviewAPI.review(target, {
             event: 'COMMENT',
@@ -316,24 +308,6 @@ export const FilesView: React.FC<FilesViewProps> = ({
             ],
         })
     )
-
-    const toggleViewed = (file: PrFile) => {
-        const viewed = !file.viewed
-        // shown at once; the read after the write puts GitHub's answer back
-        queryClient.setQueryData<PullRequestFiles>(filesKey, (old) =>
-            old
-                ? {
-                      ...old,
-                      files: old.files.map((item) =>
-                          item.path === file.path ? { ...item, viewed } : item
-                      ),
-                  }
-                : old
-        )
-        // a viewed file folds, like GitHub
-        setExpanded((prev) => ({ ...prev, [file.path]: !viewed }))
-        viewedWrite.mutate({ path: file.path, viewed })
-    }
 
     const threadsByFile = React.useMemo(() => {
         const map = new Map<string, Map<string, PrThread[]>>()
@@ -396,11 +370,10 @@ export const FilesView: React.FC<FilesViewProps> = ({
         }),
         { additions: 0, deletions: 0 }
     )
-    const viewedCount = files.files.filter((file) => file.viewed).length
     const filesUrl = webLinkOrNull(detail.htmlUrl)
 
     const renderFile = (file: PrFile, index: number) => {
-        const isOpen = expanded[file.path] ?? file.viewed !== true
+        const isOpen = expanded[file.path] ?? true
         const { directory, fileName } = splitFilePath(file.path)
         const tag = TAGS[file.status]
         const isLast = index === files.files.length - 1
@@ -450,14 +423,6 @@ export const FilesView: React.FC<FilesViewProps> = ({
                         <span className="text-[#4ADE80]">+{file.additions}</span>
                         <span className="text-[#F87171]">-{file.deletions}</span>
                     </span>
-                    {!isCommitMode && (
-                        <ViewedBox
-                            checked={file.viewed === true}
-                            disabled={!viewer.canMarkViewed}
-                            onToggle={() => toggleViewed(file)}
-                            showLabel={!isPhone}
-                        />
-                    )}
                 </div>
                 {isOpen && (
                     <div className={cn('bg-[#1F1F1F]', !isLast && 'border-b border-[#262626]')}>
@@ -542,14 +507,6 @@ export const FilesView: React.FC<FilesViewProps> = ({
                 </span>
                 <span className="font-mono text-[#4ADE80]">+{totals.additions}</span>
                 <span className="font-mono text-[#F87171]">-{totals.deletions}</span>
-                {!isCommitMode && viewer.canMarkViewed && files.files.length > 0 && (
-                    <span>
-                        · {viewedCount} of {files.files.length} viewed
-                    </span>
-                )}
-                {!isCommitMode && !viewer.canMarkViewed && files.files.length > 0 && (
-                    <span>· Connect GitHub to mark files viewed</span>
-                )}
                 {commitSha && (
                     <span className="inline-flex items-center gap-1 rounded-[6px] border border-[#333] py-[1px] pl-2 pr-1 text-[#D6D5D4]">
                         Commit <span className="font-mono">{commitSha.slice(0, 7)}</span>
@@ -566,7 +523,6 @@ export const FilesView: React.FC<FilesViewProps> = ({
                         </button>
                     </span>
                 )}
-                <WriteError message={writeErrorOf(viewedWrite.error)} />
                 <span className="flex-1" />
                 {!isPhone && (
                     <span ref={reviewRef} className="relative">

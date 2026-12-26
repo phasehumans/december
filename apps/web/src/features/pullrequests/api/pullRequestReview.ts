@@ -78,9 +78,6 @@ export const pullRequestReviewAPI = {
             resolved,
         }),
 
-    setViewed: (target: PullRequestTarget, path: string, viewed: boolean) =>
-        post<{ ok: true }>(url(target, '/viewed'), { path, viewed }, 'PUT'),
-
     deleteBranch: (target: PullRequestTarget) =>
         apiRequest<{ ok: true }>(url(target, '/branch'), { method: 'DELETE' }),
 }

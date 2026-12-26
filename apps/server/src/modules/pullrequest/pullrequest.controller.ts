@@ -10,7 +10,6 @@ import {
     pullRequestQuerySchema,
     resolveThreadBodySchema,
     setStateBodySchema,
-    setViewedBodySchema,
     submitReviewBodySchema,
     threadParamsSchema,
 } from './pullrequest.schema'
@@ -159,21 +158,6 @@ const resolveThread = asyncHandler(async (req: Request, res: Response) => {
     return sendSuccess(res, resolved ? 'thread resolved' : 'thread unresolved', result)
 })
 
-const setViewed = asyncHandler(async (req: Request, res: Response) => {
-    const userId = userIdOf(req)
-    const { id } = pullRequestParamsSchema.parse(req.params)
-    const { number } = pullRequestQuerySchema.parse(req.query)
-    const { path, viewed } = setViewedBodySchema.parse(req.body)
-    const result = await pullRequestService.setPullRequestFileViewed({
-        userId,
-        sessionId: id,
-        number,
-        path,
-        viewed,
-    })
-    return sendSuccess(res, 'file viewed state saved', result)
-})
-
 const deleteBranch = asyncHandler(async (req: Request, res: Response) => {
     const userId = userIdOf(req)
     const { id } = pullRequestParamsSchema.parse(req.params)
@@ -198,6 +182,5 @@ export const pullRequestController = {
     markReady,
     setState,
     resolveThread,
-    setViewed,
     deleteBranch,
 }

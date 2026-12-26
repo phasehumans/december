@@ -43,7 +43,6 @@ export const MAX_ANNOTATED_RUNS = 5
 export const MAX_ANNOTATIONS = 20
 
 export const CONNECT_GITHUB_MESSAGE = 'Connect GitHub to see this pull request.'
-export const CONNECT_GITHUB_VIEWED_MESSAGE = 'Connect GitHub to mark files viewed.'
 export const NO_PULL_REQUEST_MESSAGE = 'This session has no GitHub pull request.'
 export const NOT_FOUND_MESSAGE = 'Pull request not found on GitHub.'
 // ?number= of a pull request this session did not open
@@ -479,8 +478,6 @@ export const toPrFile = (file: {
         deletions: numberOr(file.deletions),
         // GitHub leaves it out for binary and too large files
         patch: typeof file.patch === 'string' ? file.patch : null,
-        // GitHub keeps it per user; the app has none
-        viewed: null,
     }
 }
 

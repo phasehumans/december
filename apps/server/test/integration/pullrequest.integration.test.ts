@@ -57,8 +57,7 @@ describe('/session/:id/pull-request (review tab)', () => {
         other = await createSignedInUser({ email: `pr-review-other-${stamp}@example.com` })
         await prisma.user.update({
             where: { id: owner.userId },
-            // the old plain token (#656) is never sent to GitHub
-            data: { githubUsername: 'chetan', githubToken: 'ghp_old_token' },
+            data: { githubUsername: 'chetan' },
         })
         // no December app until a test puts its key in
         env.GITHUB_APP_PRIVATE_KEY = undefined

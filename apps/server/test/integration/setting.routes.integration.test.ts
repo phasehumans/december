@@ -228,7 +228,6 @@ describe('setting routes', () => {
             await prisma.user.update({
                 where: { id: user.userId },
                 data: {
-                    githubToken: 'gho_route_secret',
                     googleId: 'google-sub-123',
                     githubId: 'gh-id-123',
                     otpHash: 'otp-hash-value',
@@ -241,7 +240,6 @@ describe('setting routes', () => {
                 const raw = JSON.stringify(res.body.data)
                 for (const word of [
                     ...SECRET_WORDS,
-                    'gho_route_secret',
                     'google-sub-123',
                     'gh-id-123',
                     'otp-hash-value',

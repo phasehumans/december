@@ -15,7 +15,6 @@ export interface PullRequestViewer {
     canMerge: boolean
     /** false when the viewer opened the pull request (GitHub refuses) */
     canApprove: boolean
-    canMarkViewed: boolean
     canDeleteBranch: boolean
 }
 
@@ -121,8 +120,6 @@ export interface PrFile {
     deletions: number
     /** null for a binary or too large file */
     patch: string | null
-    /** null for one commit, or when not known */
-    viewed: boolean | null
 }
 
 export interface PullRequestFiles {

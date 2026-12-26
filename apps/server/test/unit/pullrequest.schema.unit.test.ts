@@ -7,7 +7,6 @@ import {
     pullRequestParamsSchema,
     resolveThreadBodySchema,
     setStateBodySchema,
-    setViewedBodySchema,
     submitReviewBodySchema,
     threadParamsSchema,
 } from '../../src/modules/pullrequest/pullrequest.schema'
@@ -123,12 +122,10 @@ describe('pull request tab schemas', () => {
         expect(mergeBodySchema.safeParse({ method: 'merge' }).success).toBe(false)
     })
 
-    it('state, resolve and viewed', () => {
+    it('state and resolve', () => {
         expect(setStateBodySchema.safeParse({ state: 'closed' }).success).toBe(true)
         expect(setStateBodySchema.safeParse({ state: 'merged' }).success).toBe(false)
         expect(resolveThreadBodySchema.safeParse({ resolved: true }).success).toBe(true)
         expect(resolveThreadBodySchema.safeParse({ resolved: 'yes' }).success).toBe(false)
-        expect(setViewedBodySchema.safeParse({ path: 'a.ts', viewed: false }).success).toBe(true)
-        expect(setViewedBodySchema.safeParse({ path: '', viewed: true }).success).toBe(false)
     })
 })

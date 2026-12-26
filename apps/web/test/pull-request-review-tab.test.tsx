@@ -65,7 +65,6 @@ const detailOf = (over: Partial<PullRequestDetail> = {}): PullRequestDetail => (
         canWrite: true,
         canMerge: true,
         canApprove: true,
-        canMarkViewed: true,
         canDeleteBranch: false,
         ...over.viewer,
     },
@@ -156,7 +155,6 @@ const filesOf = (over: Partial<PullRequestFiles> = {}): PullRequestFiles => ({
             additions: 2,
             deletions: 0,
             patch: '@@ -1,2 +1,3 @@\n const a = 1\n+const b = 2\n+const c = 3',
-            viewed: false,
         },
         {
             path: 'src/big.json',
@@ -165,7 +163,6 @@ const filesOf = (over: Partial<PullRequestFiles> = {}): PullRequestFiles => ({
             additions: 9000,
             deletions: 0,
             patch: null,
-            viewed: true,
         },
     ],
     truncated: false,
@@ -239,7 +236,6 @@ beforeEach(() => {
         'markReady',
         'setState',
         'resolveThread',
-        'setViewed',
         'deleteBranch',
     ]) {
         api[name] = mock(async () => ({ ok: true }))
@@ -457,8 +453,7 @@ describe('PR tab: Commits, Checks, Files changed', () => {
             )
         )
         expect(await screen.findByText('c5e88a4')).not.toBeNull()
-        // one commit: no Viewed boxes and no line comments
-        expect(screen.queryByRole('checkbox', { name: 'Viewed' })).toBeNull()
+        // one commit: no line comments
         expect(screen.queryByRole('button', { name: /Comment on line/ })).toBeNull()
         fireEvent.click(screen.getByRole('button', { name: 'Show all commits' }))
         await waitFor(() => expect(api.getFiles).toHaveBeenCalledWith(SESSION, null))
@@ -497,27 +492,16 @@ describe('PR tab: Commits, Checks, Files changed', () => {
         expect(screen.getByTestId('check-passed')).not.toBeNull()
     })
 
-    test('M4: Viewed syncs to GitHub; a viewed file starts closed; a big file says so', async () => {
+    test('M4: files start open with no Viewed box (#656); a big file says so', async () => {
         renderTab()
         await openTab(/^Files changed/)
         const big = await screen.findByTestId('pr-file-src/big.json')
-        expect(within(big).queryByText('Too large to show here')).toBeNull()
-        fireEvent.click(within(big).getByRole('button', { expanded: false }))
         expect(within(big).getByText('Too large to show here')).not.toBeNull()
+        fireEvent.click(within(big).getByRole('button', { expanded: true }))
+        expect(within(big).queryByText('Too large to show here')).toBeNull()
 
-        const file = screen.getByTestId('pr-file-src/a.ts')
-        expect(screen.getByText('· 1 of 2 viewed')).not.toBeNull()
-        fireEvent.click(within(file).getByRole('checkbox', { name: 'Viewed' }))
-        await waitFor(() => expect(api.setViewed).toHaveBeenCalledWith(SESSION, 'src/a.ts', true))
-    })
-
-    test('Viewed is off without the user token', async () => {
-        detail = detailOf({ viewer: { actingAs: 'app', canMarkViewed: false } as any })
-        renderTab()
-        await openTab(/^Files changed/)
-        const file = await screen.findByTestId('pr-file-src/a.ts')
-        const box = within(file).getByRole('checkbox', { name: 'Viewed' }) as HTMLButtonElement
-        expect(box.disabled).toBe(true)
+        expect(screen.queryByRole('checkbox', { name: 'Viewed' })).toBeNull()
+        expect(screen.queryByText(/viewed/i)).toBeNull()
     })
 
     test('an existing thread shows under its line', async () => {

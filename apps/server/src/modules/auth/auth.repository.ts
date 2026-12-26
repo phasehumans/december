@@ -181,7 +181,6 @@ async function deleteAccount(userId: string) {
             data: {
                 isDeleted: true,
                 deletedAt: new Date(),
-                githubToken: null,
                 githubConnected: false,
                 githubAppInstall: false,
                 githubUsername: null,

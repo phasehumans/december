@@ -34,7 +34,6 @@ pullRequestRouter.post(
     reviewWriteLimiter,
     pullRequestController.resolveThread
 )
-pullRequestRouter.put('/viewed', reviewWriteLimiter, pullRequestController.setViewed)
 pullRequestRouter.delete('/branch', reviewWriteLimiter, pullRequestController.deleteBranch)
 
 export default pullRequestRouter

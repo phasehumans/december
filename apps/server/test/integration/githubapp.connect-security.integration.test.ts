@@ -182,7 +182,6 @@ describe('GitHub connection: security and bug fixes (audit 2026-12-22)', () => {
             where: { id: { in: [victim.userId, attacker.userId] } },
             data: {
                 githubId: null,
-                githubToken: null,
                 githubConnected: false,
                 githubAppInstall: false,
             },
@@ -571,27 +570,6 @@ describe('GitHub connection: security and bug fixes (audit 2026-12-22)', () => {
                 .set('x-forwarded-for', getRandomIP())
                 .set('Authorization', `Bearer ${victim.token}`)
             expect(me.body.data.isGithubConnected).toBe(false)
-        })
-
-        it('#656: a token of the old GitHub sign-in does not keep the user connected', async () => {
-            const install = personal(12, VICTIM_GITHUB_ID, 'victim')
-            await prisma.user.update({
-                where: { id: victim.userId },
-                data: { githubToken: 'gho_old', githubConnected: true, githubAppInstall: true },
-            })
-            await prisma.githubAppInstallation.create({
-                data: { installationId: String(install.id), userId: victim.userId },
-            })
-
-            await webhook('installation', {
-                action: 'deleted',
-                installation: installation(install),
-            })
-
-            expect(await userOf(victim.userId)).toMatchObject({
-                githubConnected: false,
-                githubAppInstall: false,
-            })
         })
 
         it('B3: an install an owner approved does not link to the member who asked', async () => {

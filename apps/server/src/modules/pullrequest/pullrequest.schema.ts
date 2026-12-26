@@ -75,8 +75,3 @@ export const setStateBodySchema = z.object({
 export const resolveThreadBodySchema = z.object({
     resolved: z.boolean(),
 })
-
-export const setViewedBodySchema = z.object({
-    path: z.string().min(1).max(1024),
-    viewed: z.boolean(),
-})

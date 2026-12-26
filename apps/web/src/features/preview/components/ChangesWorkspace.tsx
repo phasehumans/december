@@ -122,21 +122,18 @@ const barWordClass =
     'rounded px-1.5 py-0.5 text-[12px] text-[#8E8D8C] hover:text-[#EDEDEF] cursor-pointer outline-none focus-visible:text-[#EDEDEF]'
 
 /** the Viewed box of a file header (VW1) */
-/** the Viewed box of a file: the Changes tab and the PR files (K6) */
-export const ViewedBox: React.FC<{
+const ViewedBox: React.FC<{
     checked: boolean
     onToggle: () => void
     showLabel: boolean
-    disabled?: boolean
-}> = ({ checked, onToggle, showLabel, disabled = false }) => (
+}> = ({ checked, onToggle, showLabel }) => (
     <button
         type="button"
         role="checkbox"
         aria-checked={checked}
         aria-label="Viewed"
-        disabled={disabled}
         onClick={onToggle}
-        className="flex shrink-0 items-center gap-1.5 font-sans text-[12px] text-[#8E8D8C] hover:text-[#EDEDEF] cursor-pointer outline-none focus-visible:text-[#EDEDEF] disabled:cursor-default disabled:opacity-45 disabled:hover:text-[#8E8D8C]"
+        className="flex shrink-0 items-center gap-1.5 font-sans text-[12px] text-[#8E8D8C] hover:text-[#EDEDEF] cursor-pointer outline-none focus-visible:text-[#EDEDEF]"
     >
         <span
             className={cn(

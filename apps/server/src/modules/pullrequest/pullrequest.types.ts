@@ -23,7 +23,6 @@ export type PrViewer = {
     canWrite: boolean
     canMerge: boolean
     canApprove: boolean
-    canMarkViewed: boolean
     canDeleteBranch: boolean
 }
 
@@ -113,7 +112,6 @@ export type PrFile = {
     additions: number
     deletions: number
     patch: string | null
-    viewed: boolean | null
 }
 
 // headSha: the head the files were read at (PR mode); null in single-commit mode
@@ -283,7 +281,6 @@ export type ResolvePullRequestThread = PullRequestSessionInput & {
     threadId: string
     resolved: boolean
 }
-export type SetPullRequestFileViewed = PullRequestSessionInput & { path: string; viewed: boolean }
 export type DeletePullRequestBranch = PullRequestSessionInput
 
 export type NotifyPullRequestWebhook = { event: string; payload: unknown }
