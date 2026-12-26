@@ -35,14 +35,15 @@ const WAIT_WINDOW =
 
 /**
  * Closes what a task before left open, so each task starts from the same screen. Only the
- * apps of the tasks: the desktop and its bar stay.
+ * apps of the tasks: the desktop and its bar stay. The [x] in a pattern keeps `pkill -f`
+ * from matching the bash that runs this command: its own command line has the pattern.
  */
 export const CLEANUP_COMMAND = [
     DESKTOP_ENV,
     'pkill -x mousepad',
-    'pkill -f soffice.bin',
-    `pkill -f ${BENCH_DIR}/chrome`,
-    `pkill -f ${BENCH_DIR}/server.py`,
+    "pkill -f '[s]office.bin'",
+    `pkill -f '${BENCH_DIR}/[c]hrome'`,
+    `pkill -f '${BENCH_DIR}/[s]erver.py'`,
     'sleep 0.5',
     `rm -rf ${BENCH_DIR}`,
     `mkdir -p ${BENCH_DIR}`,
@@ -207,7 +208,13 @@ export const SCREEN_TASKS: ScreenTask[] = [
             `_window 'budget.ods'`,
         ].join('\n'),
         check: `${SHEET_HAS('4200')} && ${SHEET_HAS('1800')}`,
-        solve: `sed -i 's/Travel,350/Travel,4200/' ${BENCH_DIR}/budget.csv && ${CSV_TO_ODS}`,
+        // an open sheet is locked and cannot be written over, so LibreOffice closes first
+        solve: [
+            `pkill -f '[s]office.bin'`,
+            `for _ in $(seq 1 50); do pgrep -f '[s]office.bin' >/dev/null || break; sleep 0.2; done`,
+            `rm -f ${BENCH_DIR}/.~lock.budget.ods#`,
+            `sed -i 's/Travel,350/Travel,4200/' ${BENCH_DIR}/budget.csv && ${CSV_TO_ODS}`,
+        ].join('\n'),
     },
     {
         id: 'canvas-buttons',

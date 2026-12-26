@@ -695,6 +695,17 @@ describe('the task set', () => {
         ])
     })
 
+    it('the cleanup does not kill the bash that runs it', () => {
+        const patterns = [...CLEANUP_COMMAND.matchAll(/pkill -f '([^']+)'/g)].map((m) => m[1]!)
+        expect(patterns).toHaveLength(3)
+        expect(CLEANUP_COMMAND.match(/pkill -f/g)).toHaveLength(3)
+        for (const pattern of patterns) {
+            expect(CLEANUP_COMMAND).not.toMatch(new RegExp(pattern))
+        }
+        expect(`${BENCH_DIR}/chrome`).toMatch(new RegExp(patterns[1]!))
+        expect(`python3 ${BENCH_DIR}/server.py`).toMatch(new RegExp(patterns[2]!))
+    })
+
     it('every setup, check and solve is bash that parses', () => {
         for (const item of [...SCREEN_TASKS, task('cleanup', { setup: CLEANUP_COMMAND })]) {
             for (const script of [item.setup, item.check, item.solve]) {

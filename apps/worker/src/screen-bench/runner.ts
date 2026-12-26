@@ -82,7 +82,10 @@ const lastLines = (output: string) => output.trim().split('\n').slice(-3).join('
 
 /** closes the apps of the task before, installs what the task needs and runs its setup */
 const prepare = async (task: ScreenTask, sandbox: BenchSandbox): Promise<string | null> => {
-    await sandbox.exec(CLEANUP_COMMAND, { timeoutMs: CHECK_TIMEOUT_MS })
+    const cleaned = await sandbox.exec(CLEANUP_COMMAND, { timeoutMs: CHECK_TIMEOUT_MS })
+    if (cleaned.exitCode !== 0) {
+        return `the cleanup failed: ${lastLines(cleaned.output) || `exit code ${cleaned.exitCode}`}`
+    }
     if (task.packages?.length) {
         const installed = await sandbox.exec(installCommand(task.packages), {
             timeoutMs: SETUP_TIMEOUT_MS,
