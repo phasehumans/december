@@ -1,3 +1,5 @@
+import { formatSize } from '@/shared/lib/format'
+
 /** the Editor tab's file helpers: the ⌘P search and the Files list */
 
 /** a path as the server keeps it: relative to /workspace, no leading slash */
@@ -371,12 +373,8 @@ export const isSvgFile = (path: string) => extensionOfPath(path) === 'svg'
 /** markdown gets a Preview (FL2) */
 export const isMarkdownFile = (path: string) => ['md', 'mdx'].includes(extensionOfPath(path))
 
-/** "24 KB", "1.2 MB" */
-export const formatBytes = (bytes: number) => {
-    if (bytes < 1024) return `${bytes} B`
-    if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
+/** the one size format of the app: "24 KB", "1.2 MB" */
+export const formatBytes = formatSize
 
 /** a path that is a folder or inside it */
 export const isUnderFolder = (path: string, folder: string) =>

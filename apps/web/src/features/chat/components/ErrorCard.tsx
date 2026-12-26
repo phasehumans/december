@@ -28,7 +28,7 @@ import { cn } from '@/shared/lib/utils'
 // the border keeps it as tall as SECONDARY beside it
 const PRIMARY = cn(primaryButtonClass, 'btn-press shrink-0 border border-[#EDEDED]')
 const SECONDARY =
-    'btn-press shrink-0 rounded-[8px] border border-[#333333] bg-[#1E1E1E] px-2.5 py-1 text-[12px] font-medium text-[#EDEDEF] hover:bg-[#252525] cursor-pointer disabled:cursor-default disabled:opacity-70'
+    'btn-press shrink-0 rounded-[8px] border border-[#333333] bg-[#1E1E1E] px-2.5 py-1 text-[12px] font-medium text-[#EDEDEF] hover:bg-[#252525] cursor-pointer disabled:cursor-default disabled:opacity-50'
 
 const LABELS: Record<RunErrorAction, string> = {
     retry: 'Try again',
@@ -39,7 +39,7 @@ const LABELS: Record<RunErrorAction, string> = {
     replace_key: 'Replace key',
     new_session: 'New session',
     reload: 'Reload',
-    start_without_repo: 'Start without repo',
+    start_without_repo: 'Start without repository',
     reconnect_github: 'Reconnect GitHub',
     retry_push: 'Push again',
     own_key: 'Use your own key',
@@ -213,7 +213,7 @@ const ErrorCardView: React.FC<ErrorCardProps & { freePlan?: FreePlanEnd }> = ({
     }
 
     const reasonOf = (cause: unknown) =>
-        cause instanceof Error && cause.message ? cause.message : 'Something went wrong.'
+        cause instanceof Error && cause.message ? cause.message : 'Something went wrong. Try again.'
 
     // S3: the session goes on with no repo, then the run starts again as Retry does
     const startWithoutRepo = async () => {
@@ -238,7 +238,7 @@ const ErrorCardView: React.FC<ErrorCardProps & { freePlan?: FreePlanEnd }> = ({
         try {
             await sessionAPI.retryPush(sessionId)
             setPushed(true)
-            setNote('Pushing again')
+            setNote('Pushing again…')
         } catch (cause) {
             setNote(reasonOf(cause))
         } finally {

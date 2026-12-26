@@ -381,6 +381,8 @@ describe('session insights helpers', () => {
         expect(formatWorked(40_000)).toBe('40s')
         expect(formatWorked(18 * MIN + 40_000)).toBe('18m 40s')
         expect(formatWorked(75 * MIN)).toBe('1h 15m')
+        // T18: two digits for the minutes, as "3m 05s" has for the seconds
+        expect(formatWorked(65 * MIN)).toBe('1h 05m')
     })
 
     it('adds up the turns that have a time; a turn with no prompt has none', () => {

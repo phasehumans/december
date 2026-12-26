@@ -56,7 +56,7 @@ export const ListSearch: React.FC<{
         onChange={(event) => onChange(event.target.value)}
         placeholder={label}
         aria-label={label}
-        className="mx-1 mt-1 mb-1 px-2.5 py-1.5 rounded-lg bg-[#141414] border border-[#2A2928] text-[12px] text-[#EDEDEF] placeholder:text-[#6F6E6D] outline-none focus:border-[#3A3938]"
+        className="mx-1 mt-1 mb-1 px-2.5 py-1.5 rounded-lg bg-[#141414] border border-[#2A2928] text-[12px] text-[#EDEDEF] placeholder:text-[#6F6E6D] outline-none focus:border-[#5A5A5A]"
     />
 )
 
@@ -132,7 +132,7 @@ export const SessionSideList: React.FC<{
     return (
         <>
             {sessions.length === 0 ? (
-                <div className={emptyClass}>No sessions</div>
+                <div className={emptyClass}>No sessions yet</div>
             ) : (
                 sessions.map((session) => (
                     <button
@@ -161,7 +161,7 @@ export const SecretSideList: React.FC<{ onPick: (secret: { name: string }) => vo
 
     if (isLoading) return <div className={emptyClass}>Loading…</div>
     const secrets = uniqueSecretNames(data?.secrets || [])
-    if (secrets.length === 0) return <div className={emptyClass}>No secrets</div>
+    if (secrets.length === 0) return <div className={emptyClass}>No secrets yet</div>
 
     return (
         <>

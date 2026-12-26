@@ -10,6 +10,8 @@ if (!globalThis.document) {
 // parses the PNG that the Computer imports as code ("Unexpected ..."): the picture is a plain
 // link here, as it is in the built page
 mock.module('../assets/computer-wallpaper.png', () => ({ default: '/computer-wallpaper.png' }))
+mock.module('../assets/credits-out.webp', () => ({ default: '/credits-out.webp' }))
+mock.module('../assets/credits-added.webp', () => ({ default: '/credits-added.webp' }))
 mock.module('../assets/computer-wordmark.png', () => ({ default: '/computer-wordmark.png' }))
 
 // the stage reports a size, so the screen is watched
@@ -519,13 +521,13 @@ describe('Computer tab: the real screen (CU1-B, CU9)', () => {
         ;(screenAPI.ticket as any).mockRejectedValue(new ApiError('The screen is not live', 409))
         act(() => latest().close(4401))
         await waitFor(() => expect(card('computer-off').title).toBe('Computer is off'))
-        expect(card('computer-off').hasButton('Start')).toBe(true)
+        expect(card('computer-off').hasButton('Resume')).toBe(true)
         expect(screen.queryByTestId('computer-lost')).toBeNull()
         expect(lib.getComputerScreen('s1').status).toBe('off')
         // nothing starts by itself (AS1-B); the button does
         await wait(30)
         expect(start).toHaveBeenCalledTimes(0)
-        fireEvent.click(card('computer-off').button('Start'))
+        fireEvent.click(card('computer-off').button('Resume'))
         await waitFor(() => expect(start).toHaveBeenCalledTimes(1))
     })
 
@@ -586,7 +588,7 @@ describe('Computer tab: the real screen (CU1-B, CU9)', () => {
         await waitFor(() => expect(card('computer-off').title).toBe('Computer is off'))
         await wait(30)
         expect(start.mock.calls.length).toBe(0)
-        expect(card('computer-off').hasButton('Start')).toBe(true)
+        expect(card('computer-off').hasButton('Resume')).toBe(true)
         expect(card('computer-off').hasDrawing).toBe(false)
         expect(screen.queryByText('Connection lost')).toBeNull()
         // DL-A: the card sits on the screen's own box; neither Live nor Not live is said
@@ -603,7 +605,7 @@ describe('Computer tab: the real screen (CU1-B, CU9)', () => {
         spies.push(start)
         ;(screenAPI.state as any).mockResolvedValue({ status: 'off' })
         render(<DesktopWorkspace sessionId="s1" machineStatus="ready" />)
-        fireEvent.click(await screen.findByRole('button', { name: 'Start' }))
+        fireEvent.click(await screen.findByRole('button', { name: 'Resume' }))
         // the start call failed: the wallpaper says so, once, with Try again
         await waitFor(() => expect(screen.getByText('The screen did not start.')).toBeDefined())
         await new Promise((resolve) => setTimeout(resolve, 30))
@@ -616,7 +618,7 @@ describe('Computer tab: the real screen (CU1-B, CU9)', () => {
         const start = spyOn(screenAPI, 'start').mockResolvedValue({ status: 'starting' })
         spies.push(start)
         render(<DesktopWorkspace sessionId="s1" machineStatus="ready" />)
-        fireEvent.click(await screen.findByRole('button', { name: 'Start' }))
+        fireEvent.click(await screen.findByRole('button', { name: 'Resume' }))
         await waitFor(() => expect(start.mock.calls.length).toBe(1))
         act(() =>
             emit({
@@ -653,7 +655,7 @@ describe('Computer tab: the real screen (CU1-B, CU9)', () => {
         await new Promise((resolve) => setTimeout(resolve, 30))
         expect(start.mock.calls.length).toBe(0)
         expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
-        expect(screen.queryByRole('button', { name: 'Start' })).toBeNull()
+        expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull()
     })
 
     it('AS1-B: neither a machine that starts running nor the tab that shows starts the screen', async () => {
@@ -702,7 +704,7 @@ describe('Computer tab: the real screen (CU1-B, CU9)', () => {
         await wait(30)
         expect(start).toHaveBeenCalledTimes(0)
 
-        fireEvent.click(card('desktop-sleeping').button('Wake'))
+        fireEvent.click(card('desktop-sleeping').button('Resume'))
         expect(start).toHaveBeenCalledTimes(1)
         await act(async () => answer({ status: 'live' }))
         await waitFor(() => expect(FakeRfb.all.length).toBe(2))
@@ -714,14 +716,14 @@ describe('Computer tab: the real screen (CU1-B, CU9)', () => {
         spies.push(start, spyOn(workspaceAPI, 'getBrowserStepScreenshot').mockResolvedValue(null))
         await live()
         act(() => emit({ type: 'ScreenStatus', status: 'sleeping', stepId: 'sleep-2' }))
-        fireEvent.click(card('desktop-sleeping').button('Wake'))
+        fireEvent.click(card('desktop-sleeping').button('Resume'))
         await waitFor(() => expect(card('desktop-sleeping').text).toContain('The worker is busy'))
         expect(backdropTone()).toBe('dim')
         await wait(40)
         expect(start).toHaveBeenCalledTimes(1)
 
         start.mockResolvedValue({ status: 'live' })
-        fireEvent.click(card('desktop-sleeping').button('Wake'))
+        fireEvent.click(card('desktop-sleeping').button('Resume'))
         await waitFor(() => expect(start).toHaveBeenCalledTimes(2))
         await waitFor(() => expect(FakeRfb.all.length).toBe(2))
     })
@@ -739,7 +741,7 @@ describe('Computer tab: the real screen (CU1-B, CU9)', () => {
         expect(ticketCalls()).toBe(0)
         // no kept picture: the grey December wallpaper behind the card
         expect(screen.getByTestId('computer-wallpaper')).toBeDefined()
-        expect(card('desktop-sleeping').hasButton('Wake')).toBe(true)
+        expect(card('desktop-sleeping').hasButton('Resume')).toBe(true)
         await wait(30)
         expect(start).toHaveBeenCalledTimes(0)
     })
@@ -2018,7 +2020,8 @@ describe('Computer tab round 2: size, bar, steps', () => {
         expect(card('computer-none').hasDrawing).toBe(false)
         // no picture of a computer that never was: the December wallpaper, dim
         expect(screen.getByTestId('computer-wallpaper').getAttribute('data-tone')).toBe('dim')
-        expect(lineWords()).toBe('No computer yet')
+        // A12: the card says it, the line under the screen is empty
+        expect(lineWords()).toBe('')
         fireEvent.click(card('computer-none').button('Start computer'))
         await waitFor(() => expect(start.mock.calls[0]).toEqual(['s1']))
         // DW-A: no picture yet, so the start screen with the rising sea
@@ -2116,12 +2119,12 @@ describe('Computer tab round 2: size, bar, steps', () => {
         const start = spyOn(screenAPI, 'start').mockRejectedValue(new Error('down'))
         spies.push(start)
         const view = render(<DesktopWorkspace sessionId="s1" machineStatus="ready" />)
-        fireEvent.click(await screen.findByRole('button', { name: 'Start' }))
+        fireEvent.click(await screen.findByRole('button', { name: 'Resume' }))
         await waitFor(() => expect(screen.getByText('The screen did not start.')).toBeDefined())
         start.mockResolvedValue({ status: 'starting' })
         view.rerender(<DesktopWorkspace sessionId="s2" machineStatus="ready" />)
         await waitFor(() => expect(screen.queryByText('The screen did not start.')).toBeNull())
-        fireEvent.click(await screen.findByRole('button', { name: 'Start' }))
+        fireEvent.click(await screen.findByRole('button', { name: 'Resume' }))
         await waitFor(() => expect(start.mock.calls.map((call) => call[0])).toEqual(['s1', 's2']))
     })
 
@@ -2395,9 +2398,9 @@ describe('LB1-E: the words of the machine', () => {
         expect(lib.memoryText(512)).toBe('512 MB')
         expect(lib.memoryText(481)).toBe('512 MB')
         expect(lib.memoryText(null)).toBe('')
-        expect(lib.onForText(machine.startedAt, NOW)).toBe('on for 12 min')
-        expect(lib.onForText(machine.startedAt, NOW + 113 * 60_000)).toBe('on for 2 h 5 min')
-        expect(lib.onForText(machine.startedAt, NOW + 48 * 60_000)).toBe('on for 1 h')
+        expect(lib.onForText(machine.startedAt, NOW)).toBe('on for 12m')
+        expect(lib.onForText(machine.startedAt, NOW + 113 * 60_000)).toBe('on for 2h 05m')
+        expect(lib.onForText(machine.startedAt, NOW + 48 * 60_000)).toBe('on for 1h 00m')
         expect(lib.onForText(machine.startedAt, Date.parse(machine.startedAt) + 20_000)).toBe(
             'on for less than 1 min'
         )
@@ -2406,8 +2409,8 @@ describe('LB1-E: the words of the machine', () => {
     })
 
     it('every part may be missing: it is left out; nothing known is no words', () => {
-        expect(words(machine)).toBe('Ubuntu 24.04 · 2 CPU · 1 GB · on for 12 min')
-        expect(words({ ...machine, memoryMb: null })).toBe('Ubuntu 24.04 · 2 CPU · on for 12 min')
+        expect(words(machine)).toBe('Ubuntu 24.04 · 2 CPU · 1 GB · on for 12m')
+        expect(words({ ...machine, memoryMb: null })).toBe('Ubuntu 24.04 · 2 CPU · on for 12m')
         expect(words({ cpuCount: 2 })).toBe('2 CPU')
         expect(words({ os: 'Debian GNU/Linux 12 (bookworm)', osId: 'debian' })).toBe('Debian 12')
         expect(words({ ...machine, cpuCount: 'two', startedAt: 'soon' })).toBe(
@@ -2427,12 +2430,12 @@ describe('LB1-E: the words of the machine', () => {
         })
         await live()
         const bar = await screen.findByTestId('computer-machine')
-        expect(bar.getAttribute('title')).toBe('Ubuntu 24.04 · 2 CPU · 1 GB · on for 12 min')
+        expect(bar.getAttribute('title')).toBe('Ubuntu 24.04 · 2 CPU · 1 GB · on for 12m')
         expect(
             ['os', 'cpu', 'memory', 'on'].map(
                 (id) => screen.getByTestId(`computer-machine-${id}`).textContent
             )
-        ).toEqual(['Ubuntu 24.04', '·2 CPU', '·1 GB', '·on for 12 min'])
+        ).toEqual(['Ubuntu 24.04', '·2 CPU', '·1 GB', '·on for 12m'])
         const mark = screen.getByTestId('computer-system-mark')
         expect(mark.getAttribute('data-system')).toBe('ubuntu')
         expect(mark.getAttribute('class')).toContain('text-[#EDEDEF]')
@@ -2646,7 +2649,7 @@ describe('pause and wake (E #1-#4)', () => {
         await waitFor(() => expect(card('desktop-paused').title).toBe('Paused'))
         // it still pauses: a resume now would find it running
         expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull()
-        expect(screen.queryByRole('button', { name: 'Start' })).toBeNull()
+        expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull()
         await wait(30)
         expect(start).toHaveBeenCalledTimes(0)
         expect(latest().afterDisconnect).toEqual([])
@@ -2682,7 +2685,7 @@ describe('pause and wake (E #1-#4)', () => {
         )
         spies.push(start)
         render(<DesktopWorkspace sessionId="s1" machineStatus="ready" />)
-        fireEvent.click(await screen.findByRole('button', { name: 'Start' }))
+        fireEvent.click(await screen.findByRole('button', { name: 'Resume' }))
         await waitFor(() => expect(start).toHaveBeenCalledTimes(1))
         await waitFor(() => expect(card('desktop-paused').title).toBe('Paused'))
         expect(screen.queryByText('The screen did not start.')).toBeNull()
@@ -2712,7 +2715,7 @@ describe('pause and wake (E #1-#4)', () => {
         view.rerender(<DesktopWorkspace sessionId="s1" machineStatus="ready" />)
         await waitFor(() => expect(card('computer-off').title).toBe('Computer is off'))
         expect(screen.queryByText('The screen did not start.')).toBeNull()
-        fireEvent.click(card('computer-off').button('Start'))
+        fireEvent.click(card('computer-off').button('Resume'))
         await waitFor(() => expect(start).toHaveBeenCalledTimes(2))
         await waitFor(() => expect(screen.getByTestId('computer-start-screen')).toBeDefined())
     })

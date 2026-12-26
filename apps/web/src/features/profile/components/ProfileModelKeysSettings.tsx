@@ -6,13 +6,12 @@ import {
     MODEL_KEYS_GRID,
     PAGE_SUBTITLES,
     blueButtonClass,
-    listEmptyClass,
     listHeaderClass,
     listRowClass,
     listRowNoteClass,
     listRowTitleClass,
 } from './settingsStyles'
-import { SettingsEmptyArt, SettingsPage } from './SettingsUi'
+import { SettingsEmptyArt, SettingsLoadError, SettingsPage } from './SettingsUi'
 
 import type { ByokCredential } from '../api/byok'
 
@@ -24,6 +23,7 @@ import {
     ModalActions,
     MoreMenu,
     SearchInput,
+    ToolbarSkeleton,
     matchesQuery,
 } from '@/features/connections/components/ConnectionsUi'
 import { useByokList, useByokMutations } from '@/features/profile/hooks/useByokData'
@@ -32,11 +32,9 @@ import { ErrorAlert } from '@/shared/components/ui/ErrorAlert'
 import { Modal } from '@/shared/components/ui/Modal'
 import { ProviderLogo } from '@/shared/components/ui/ProviderLogo'
 import { Spinner } from '@/shared/components/ui/Spinner'
+import { errorText } from '@/shared/lib/apiErrorMessage'
 import { formatListDate } from '@/shared/lib/format'
 import { cn } from '@/shared/lib/utils'
-
-const errorText = (error: unknown, fallback: string) =>
-    error instanceof Error && error.message ? error.message : fallback
 
 const modelCount = (credential: ByokCredential) =>
     `${credential.models.length} ${credential.models.length === 1 ? 'model' : 'models'}`
@@ -54,10 +52,10 @@ const credentialNote = (credential: ByokCredential) => {
 
 // icon buttons of a row: a larger tap area on phones, the usual size on desktop
 const rowIconButtonClass =
-    'p-2 md:p-1.5 rounded-lg text-[#7B7A79] hover:bg-white/5 disabled:opacity-40 disabled:cursor-default cursor-pointer transition-colors'
+    'p-2 md:p-1.5 rounded-lg text-[#7B7A79] hover:bg-white/5 active:bg-white/5 disabled:opacity-50 disabled:cursor-default cursor-pointer transition-colors'
 
 export const ProfileModelKeysSettings: React.FC = () => {
-    const { data, isLoading, error: listError } = useByokList(true)
+    const { data, isLoading, error: listError, refetch: refetchList } = useByokList(true)
     const { refreshKey, removeKey } = useByokMutations()
 
     const [isAddOpen, setIsAddOpen] = useState(false)
@@ -109,7 +107,7 @@ export const ProfileModelKeysSettings: React.FC = () => {
             await removeKey.mutateAsync(removing.provider)
             setRemoving(null)
         } catch (err) {
-            setRemoveError(errorText(err, 'December could not remove this key. Try again.'))
+            setRemoveError(errorText(err, 'Could not remove the key'))
         } finally {
             removeSending.current = false
         }
@@ -123,7 +121,8 @@ export const ProfileModelKeysSettings: React.FC = () => {
                 <div className="flex flex-col gap-4">
                     {/* the same toolbar as Secrets: search on the left, Add key beside it. an
                         empty list has its own Add button and nothing to search, like Skills (R4) */}
-                    {credentials.length > 0 && (
+                    {isLoading && <ToolbarSkeleton />}
+                    {!isLoading && credentials.length > 0 && (
                         <div className="flex items-center justify-between gap-3">
                             <SearchInput
                                 value={searchQuery}
@@ -158,9 +157,10 @@ export const ProfileModelKeysSettings: React.FC = () => {
                                 <ListSkeleton />
                             </div>
                         ) : listError && !data ? (
-                            <div role="alert" className={listEmptyClass}>
-                                {errorText(listError, 'December could not load your keys.')}
-                            </div>
+                            <SettingsLoadError
+                                title="Could not load the keys"
+                                onRetry={() => void refetchList()}
+                            />
                         ) : credentials.length === 0 ? (
                             <SettingsEmptyArt art="keys" title="No keys yet" page>
                                 <button

@@ -237,6 +237,40 @@ describe('Recent list: pin, needs answer, archive merged', () => {
         expect(await screen.findByText('Merged A')).toBeTruthy()
     })
 
+    test('M2: a failed Archive merged and a failed Undo say so in the notice line', async () => {
+        const rows = [session({ id: 'm1', title: 'Merged A', prNumber: 1, prState: 'merged' })]
+        spyOn(sessionAPI, 'getSessions').mockImplementation(async () => ({
+            sessions: rows as any,
+        }))
+        spyOn(sessionAPI, 'getSessionCounts').mockImplementation(async () => ({
+            running: 0,
+            needsAnswer: 0,
+            needsYou: 0,
+            openPullRequests: 0,
+            merged: 1,
+        }))
+        let refuse = true
+        spyOn(sessionAPI, 'archiveMergedSessions').mockImplementation(async () => {
+            if (refuse) throw new ApiError('nope', 400)
+            return { sessionIds: ['m1'], pins: [] }
+        })
+        spyOn(sessionAPI, 'unarchiveSessions').mockImplementation(async () => {
+            throw new ApiError('nope', 400)
+        })
+        renderRecent()
+        await screen.findByText('Merged A')
+
+        fireEvent.click(screen.getByLabelText('More options'))
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Archive merged, 1' }))
+        expect(await screen.findByText('Could not archive the merged sessions')).toBeTruthy()
+
+        refuse = false
+        fireEvent.click(screen.getByLabelText('More options'))
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Archive merged, 1' }))
+        fireEvent.click(await screen.findByText('Undo'))
+        expect(await screen.findByText('Could not undo the archive')).toBeTruthy()
+    })
+
     test('no Archive merged row when nothing is merged', async () => {
         spyOn(sessionAPI, 'getSessions').mockImplementation(async () => ({
             sessions: [session({ id: 'o', title: 'Open one' })] as any,

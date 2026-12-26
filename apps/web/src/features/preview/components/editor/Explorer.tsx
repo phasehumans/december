@@ -472,13 +472,17 @@ export const Explorer: React.FC<ExplorerProps> = ({
                         : marker
                           ? cn(
                                 MARKER_CLASS[marker],
-                                isDesktop ? 'hover:bg-white/[0.03]' : 'hover:bg-white/[0.04]'
+                                isDesktop
+                                    ? 'hover:bg-white/[0.03] active:bg-white/[0.03]'
+                                    : 'hover:bg-white/[0.04] active:bg-white/[0.04]'
                             )
                           : cn(
                                 ignored?.has(node.path)
                                     ? 'text-[#5E5D5C] hover:text-[#8E8D8C]'
                                     : 'text-[#8E8D8C] hover:text-[#D6D5D4]',
-                                isDesktop ? 'hover:bg-white/[0.03]' : 'hover:bg-white/[0.04]'
+                                isDesktop
+                                    ? 'hover:bg-white/[0.03] active:bg-white/[0.03]'
+                                    : 'hover:bg-white/[0.04] active:bg-white/[0.04]'
                             ),
                     isFocused && !isActive && (isDesktop ? 'bg-white/[0.03]' : 'bg-white/[0.04]'),
                     isFocused && 'group-focus-within/tree:ring-1 ring-inset ring-white/[0.12]'
@@ -618,7 +622,7 @@ export const Explorer: React.FC<ExplorerProps> = ({
             <Modal
                 isOpen={deleting !== null}
                 onClose={() => setDeleting(null)}
-                title={`Delete ${deleting ? nameOf(deleting.path) : ''}?`}
+                title={`Delete ${deleting ? nameOf(deleting.path) : ''}`}
                 description={
                     deleting?.isFolder
                         ? 'This deletes the folder and everything in it. You cannot undo this.'

@@ -28,7 +28,7 @@ export const SessionArchiveModal: React.FC<SessionArchiveModalProps> = ({
         <Modal
             isOpen={isOpen}
             onClose={onClose}
-            title="Archive session"
+            title="Archive this session"
             description={description}
             variant="premium"
             showLogo={false}

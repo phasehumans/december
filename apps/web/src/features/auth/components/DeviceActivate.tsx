@@ -57,7 +57,7 @@ type Status = 'idle' | 'verifying' | 'success' | 'used' | 'error'
 const BAD_CODE_MESSAGE = 'This code is not valid or has expired.'
 
 const codeInputClass =
-    'w-full h-11 bg-[#141414] border border-[#2A2A2A] rounded-md text-white text-center tracking-[0.25em] font-mono text-base outline-none focus:border-[#525252] transition-colors placeholder-[#7B7A79]'
+    'w-full h-11 bg-[#141414] border border-[#2A2A2A] rounded-md text-white text-center tracking-[0.25em] font-mono text-base outline-none focus:border-[#5A5A5A] transition-colors placeholder-[#7B7A79]'
 
 export const DeviceActivate: React.FC = () => {
     const queryClient = useQueryClient()

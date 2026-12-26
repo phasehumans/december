@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import React from 'react'
 
+import { WorkspaceEmptyState, WorkspaceLoadingLines } from '../WorkspaceEmptyState'
+
 import type { SessionArtifactView } from '@/features/preview/api/artifacts'
 
 import { ReplyMarkdown } from '@/features/chat/components/ReplyMarkdown'
@@ -290,14 +292,24 @@ const TextContent: React.FC<{ artifact: SessionArtifactView; blob: Blob }> = ({
 export const DownloadOnlyView: React.FC<{
     artifact: SessionArtifactView
     onDownload: () => void
-}> = ({ artifact, onDownload }) => (
+    /** review R5: the file is on its way */
+    isDownloading?: boolean
+}> = ({ artifact, onDownload, isDownloading = false }) => (
     <div className={centerClass}>
         <div className="max-w-full truncate text-[14px] font-medium text-[#D6D5C9]">
             {artifact.name}
         </div>
         <div className="mt-1">{formatArtifactSize(artifact.sizeBytes)}</div>
-        <button type="button" onClick={onDownload} className={cn(listActionButtonClass, 'mt-4')}>
-            Download
+        <button
+            type="button"
+            onClick={onDownload}
+            disabled={isDownloading}
+            className={cn(
+                listActionButtonClass,
+                'mt-4 disabled:opacity-50 disabled:cursor-default'
+            )}
+        >
+            {isDownloading ? 'Downloading…' : 'Download'}
         </button>
     </div>
 )
@@ -307,29 +319,38 @@ export const ArtifactViewer: React.FC<{
     sessionId?: string
     artifact: SessionArtifactView
     onDownload: () => void
-}> = ({ sessionId, artifact, onDownload }) => {
+    isDownloading?: boolean
+}> = ({ sessionId, artifact, onDownload, isDownloading }) => {
     const viewer = artifactViewer(artifact)
     const content = useArtifactContent(viewer === 'download' ? undefined : sessionId, artifact.id)
 
-    if (viewer === 'download')
-        return <DownloadOnlyView artifact={artifact} onDownload={onDownload} />
-    if (content.isError) {
+    if (viewer === 'download') {
         return (
-            <div className={centerClass}>
-                <div className="text-[14px] font-medium text-[#D6D5C9]">
-                    Could not load the file
-                </div>
+            <DownloadOnlyView
+                artifact={artifact}
+                onDownload={onDownload}
+                isDownloading={isDownloading}
+            />
+        )
+    }
+    if (content.isError) {
+        // review R10: the drawing, the title and the button of the other tabs
+        return (
+            <WorkspaceEmptyState art="loadError" title="Could not load the file">
                 <button
                     type="button"
                     onClick={() => void content.refetch()}
-                    className={cn(listActionButtonClass, 'mt-4')}
+                    className={listActionButtonClass}
                 >
                     Try again
                 </button>
-            </div>
+            </WorkspaceEmptyState>
         )
     }
-    if (!content.data) return <div className={centerClass} data-testid="artifact-loading" />
+    // review R7: grey lines while the file loads
+    if (!content.data) {
+        return <WorkspaceLoadingLines label="Loading the file" testId="artifact-loading" />
+    }
 
     switch (viewer) {
         case 'image':

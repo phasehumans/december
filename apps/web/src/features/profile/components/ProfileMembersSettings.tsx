@@ -10,6 +10,7 @@ import {
     listRowTitleClass,
 } from './settingsStyles'
 import {
+    SettingsLoadErrorRow,
     SettingsPage,
     SettingsRow,
     SettingsSection,
@@ -42,6 +43,7 @@ import {
 } from '@/features/profile/api/team'
 import { Modal } from '@/shared/components/ui/Modal'
 import { apiErrorMessage } from '@/shared/lib/apiErrorMessage'
+import { formatDateTime } from '@/shared/lib/format'
 
 const AUDIT_QUERY_KEY = ['team', 'audit'] as const
 
@@ -55,7 +57,7 @@ const roleName = (role: string) => ROLE_NAMES[role] ?? role
 
 const AUDIT_LABELS: Record<string, string> = {
     'member.invited': 'Invited',
-    'member.invite_revoked': 'Invite revoked',
+    'member.invite_revoked': 'Invite removed',
     'member.joined': 'Joined',
     'member.role_changed': 'Role changed',
     'member.removed': 'Removed',
@@ -80,23 +82,12 @@ const auditDetail = (event: AuditEvent) => {
     return [event.target, change].filter(Boolean).join(' · ')
 }
 
-const formatDateTime = (iso: string) => {
-    const date = new Date(iso)
-    if (Number.isNaN(date.getTime())) return ''
-    return date.toLocaleString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        hour: 'numeric',
-        minute: '2-digit',
-    })
-}
-
 const AuditLogModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOpen, onClose }) => {
     // the pager of every settings list (ListPager, L6): "Show 10" and the arrows
     const [limit, setLimit] = React.useState(10)
     const [offset, setOffset] = React.useState(0)
     const page = Math.floor(offset / limit) + 1
-    const { data, isLoading, isError } = useQuery({
+    const { data, isLoading, isError, refetch } = useQuery({
         queryKey: [...AUDIT_QUERY_KEY, page, limit],
         queryFn: () => teamAPI.getAudit(page, limit),
         enabled: isOpen,
@@ -116,9 +107,12 @@ const AuditLogModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isO
             <div className="flex flex-col gap-3">
                 <ListBox className="max-h-[52vh] overflow-y-auto">
                     {isLoading ? (
-                        <div className={listEmptyClass}>Loading</div>
+                        <div className={listEmptyClass}>Loading…</div>
                     ) : isError ? (
-                        <div className={listEmptyClass}>The audit log did not load</div>
+                        <SettingsLoadErrorRow
+                            text="Could not load the audit log"
+                            onRetry={() => void refetch()}
+                        />
                     ) : events.length === 0 ? (
                         <div className={listEmptyClass}>Nothing here yet</div>
                     ) : (
@@ -174,6 +168,7 @@ export const ProfileMembersSettings: React.FC<{ ownerName: string; ownerEmail: s
         data: team,
         isLoading,
         isError,
+        refetch: refetchTeam,
     } = useQuery({ queryKey: TEAM_QUERY_KEY, queryFn: teamAPI.getTeam })
 
     const [query, setQuery] = React.useState('')
@@ -228,7 +223,7 @@ export const ProfileMembersSettings: React.FC<{ ownerName: string; ownerEmail: s
             setInviteOpen(false)
             await queryClient.invalidateQueries({ queryKey: TEAM_QUERY_KEY })
         } catch (error) {
-            setFormError(apiErrorMessage(error, 'The invite was not sent. Try again.'))
+            setFormError(apiErrorMessage(error, 'Could not send the invite'))
         } finally {
             setIsInviting(false)
         }
@@ -259,9 +254,12 @@ export const ProfileMembersSettings: React.FC<{ ownerName: string; ownerEmail: s
                 </div>
                 <ListBox>
                     {isLoading ? (
-                        <div className={listEmptyClass}>Loading</div>
+                        <div className={listEmptyClass}>Loading…</div>
                     ) : isError || !team ? (
-                        <div className={listEmptyClass}>The team did not load</div>
+                        <SettingsLoadErrorRow
+                            text="Could not load the team"
+                            onRetry={() => void refetchTeam()}
+                        />
                     ) : visibleMembers.length + visibleInvites.length === 0 ? (
                         <div className={listEmptyClass}>No members match</div>
                     ) : (
@@ -326,13 +324,13 @@ export const ProfileMembersSettings: React.FC<{ ownerName: string; ownerEmail: s
                                         onClick={() =>
                                             void change(
                                                 () => teamAPI.revokeInvite(item.id),
-                                                'The invite was not revoked. Try again.'
+                                                'Could not remove the invite'
                                             )
                                         }
-                                        aria-label={`Revoke the invite of ${item.email}`}
+                                        aria-label={`Remove the invite of ${item.email}`}
                                         className={outlineButtonClass}
                                     >
-                                        Revoke
+                                        Remove
                                     </button>
                                 </div>
                             ))}
@@ -442,7 +440,7 @@ export const ProfileMembersSettings: React.FC<{ ownerName: string; ownerEmail: s
 
             <ConfirmModal
                 isOpen={removing !== null}
-                title={`Remove ${removing?.name || removing?.email || ''}?`}
+                title={`Remove ${removing?.name || removing?.email || ''}`}
                 confirmLabel="Remove"
                 onClose={() => setRemoving(null)}
                 onConfirm={() => {
@@ -451,14 +449,14 @@ export const ProfileMembersSettings: React.FC<{ ownerName: string; ownerEmail: s
                     if (!member) return
                     void change(
                         () => teamAPI.removeMember(member.userId),
-                        'The member was not removed. Try again.'
+                        'Could not remove the member'
                     )
                 }}
             />
 
             <ConfirmModal
                 isOpen={leaving !== null}
-                title={`Leave ${leaving?.name ?? ''}?`}
+                title={`Leave ${leaving?.name ?? ''}`}
                 confirmLabel="Leave"
                 onClose={() => setLeaving(null)}
                 onConfirm={() => {

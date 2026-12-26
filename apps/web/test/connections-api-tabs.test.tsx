@@ -282,11 +282,12 @@ describe('skills tab on the api', () => {
         renderAt('/settings/connections/skills')
         const row = await rowOf('api-write-tests')
         expect(within(row).getByText(writeTests.description)).toBeDefined()
-        expect(within(row).queryByText(/Only you|You and agent/)).toBeNull()
+        expect(within(row).queryByText(/Only you|You and the agent/)).toBeNull()
 
         fireEvent.click(within(row).getByRole('button', { name: 'api-write-tests options' }))
-        const current = writeTests.runs === 'agent' ? 'You and agent' : 'Only you'
-        const other = writeTests.runs === 'agent' ? 'Only you' : 'You and agent'
+        // E10: the same words as the editor
+        const current = writeTests.runs === 'agent' ? 'You and the agent' : 'Only you'
+        const other = writeTests.runs === 'agent' ? 'Only you' : 'You and the agent'
         expect(
             screen.getByRole('menuitemcheckbox', { name: current }).getAttribute('aria-checked')
         ).toBe('true')
@@ -355,7 +356,7 @@ describe('skill delete on the api', () => {
             within(await rowOf('api-review-pr')).getByLabelText('api-review-pr options')
         )
         fireEvent.click(screen.getByRole('menuitem', { name: 'Delete skill' }))
-        expect(screen.getByText('Delete api-review-pr?')).toBeDefined()
+        expect(screen.getByText('Delete api-review-pr')).toBeDefined()
         expect(writes()).toEqual([])
 
         fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
@@ -378,6 +379,41 @@ describe('skill delete on the api', () => {
 
         expect((await screen.findByRole('alert')).textContent).toBe('Skill not found')
         expect(screen.getByText('api-review-pr')).toBeDefined()
+        // E8: the dialog stays open with the reason inside, and Delete can be pressed again
+        const form = screen.getByText('Delete api-review-pr').closest('div')?.parentElement
+        expect(form?.querySelector('[role="alert"]')?.textContent).toBe('Skill not found')
+        fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+        await waitFor(() => expect(shows('Delete api-review-pr')).toBe(false))
+        expect(shows('api-review-pr')).toBe(false)
+    })
+
+    test('E8: the dialog waits for the server with a spinner, then closes', async () => {
+        let answer = () => {}
+        hold = new Promise<void>((resolve) => {
+            answer = resolve
+        })
+        renderAt('/settings/connections/skills')
+        fireEvent.click(
+            within(await rowOf('api-review-pr')).getByLabelText('api-review-pr options')
+        )
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Delete skill' }))
+        const confirm = screen.getByRole('button', { name: 'Delete' }) as HTMLButtonElement
+        fireEvent.click(confirm)
+        await waitFor(() => expect(writes().length).toBe(1))
+
+        // the server has not answered: the dialog is open, its button holds the spinner
+        expect(shows('Delete api-review-pr')).toBe(true)
+        expect(confirm.disabled).toBe(true)
+        expect(confirm.textContent).toBe('')
+        expect(confirm.querySelector('.animate-spin')).not.toBeNull()
+        // Cancel does not close a dialog that waits, and a second press sends nothing
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+        expect(shows('Delete api-review-pr')).toBe(true)
+        expect(writes().length).toBe(1)
+
+        answer()
+        await waitFor(() => expect(shows('Delete api-review-pr')).toBe(false))
+        expect(shows('api-review-pr')).toBe(false)
     })
 })
 
@@ -388,12 +424,19 @@ describe('skill editor on the api', () => {
             name: 'Save skill',
         })) as HTMLButtonElement
 
+        // E2: Save is off only while nothing changed
+        expect(save.disabled).toBe(true)
         typeInto(screen.getByLabelText('Name'), 'lint-fix')
         typeInto(screen.getByLabelText('Description'), 'Fix lint errors')
-        // the server refuses a skill with no instructions
-        expect(save.disabled).toBe(true)
-        typeInto(screen.getByLabelText('Instructions'), 'Run the linter.')
+        // the server refuses a skill with no instructions: a press sends nothing and the
+        // empty field says what it needs
         expect(save.disabled).toBe(false)
+        expect(shows('Write the steps')).toBe(false)
+        fireEvent.click(save)
+        expect(shows('Write the steps')).toBe(true)
+        expect(writes()).toEqual([])
+        typeInto(screen.getByLabelText('Instructions'), 'Run the linter.')
+        expect(shows('Write the steps')).toBe(false)
         fireEvent.click(save)
 
         await waitFor(() => expect(location()).toBe('/settings/connections/skills/lint-fix'))
@@ -486,6 +529,40 @@ describe('skill editor: a saved skill', () => {
     })
 })
 
+describe('skill editor: Save (E2)', () => {
+    test('Save holds a spinner while the server saves', async () => {
+        let answer = () => {}
+        hold = new Promise<void>((resolve) => {
+            answer = resolve
+        })
+        renderAt('/settings/connections/skills/new')
+        typeInto(await screen.findByLabelText('Name'), 'lint-fix')
+        typeInto(screen.getByLabelText('Description'), 'Fix lint errors')
+        typeInto(screen.getByLabelText('Instructions'), 'Run the linter.')
+        const save = screen.getByRole('button', { name: 'Save skill' }) as HTMLButtonElement
+        expect(save.getAttribute('aria-busy')).toBeNull()
+        fireEvent.click(save)
+
+        await waitFor(() => expect(save.getAttribute('aria-busy')).toBe('true'))
+        expect(save.disabled).toBe(true)
+        expect(save.querySelector('.animate-spin')).not.toBeNull()
+
+        answer()
+        await waitFor(() => expect(location()).toBe('/settings/connections/skills/lint-fix'))
+    })
+
+    test('a press with empty fields marks each one in red and sends nothing', async () => {
+        renderAt('/settings/connections/skills/new')
+        typeInto(await screen.findByLabelText('Description'), 'Fix lint errors')
+        expect(shows('Add a name')).toBe(false)
+        fireEvent.click(screen.getByRole('button', { name: 'Save skill' }))
+        expect(shows('Add a name')).toBe(true)
+        expect(shows('Write the steps')).toBe(true)
+        expect(shows('Add a description')).toBe(false)
+        expect(writes()).toEqual([])
+    })
+})
+
 describe('skill editor: the server refuses', () => {
     const fillNew = async () => {
         renderAt('/settings/connections/skills/new')
@@ -565,12 +642,14 @@ describe('mcps tab on the api', () => {
             within(await rowOf('api-broken')).getByTitle('The server did not answer in 20 seconds')
                 .textContent
         ).toBe('Not connected')
-        // Retry is a text link that shows on the row of a server that did not connect
+        // E10: "Try again" is the small outline button, on the row of a server that did not connect
+        const again = within(await rowOf('api-broken')).getByRole('button', { name: 'Try again' })
+        expect(again.className).toContain('border-[#383736]')
         expect(
-            within(await rowOf('api-broken')).getByRole('button', { name: 'Retry' })
-        ).toBeDefined()
+            within(await rowOf('api-broken')).queryByRole('button', { name: 'Retry' })
+        ).toBeNull()
         expect(
-            within(await rowOf('api-linear')).queryByRole('button', { name: 'Retry' })
+            within(await rowOf('api-linear')).queryByRole('button', { name: 'Try again' })
         ).toBeNull()
         expect(await lineOf('api-fresh', 'Not used yet')).toBeDefined()
         // a server that is off says Off, with no status of a session
@@ -685,7 +764,7 @@ describe('mcps tab: logos, plugin servers and the add button', () => {
         expect(add.className.split(' ')).not.toContain('hidden')
         cleanup()
         renderAt('/settings/connections/skills')
-        const newSkill = await screen.findByRole('button', { name: 'New skill' })
+        const newSkill = await screen.findByRole('button', { name: 'Add skill' })
         expect(newSkill.className.split(' ')).not.toContain('hidden')
     })
 })
@@ -761,7 +840,7 @@ describe('mcp switch and page on the api', () => {
         renderAt('/settings/connections/mcps/api-fresh')
         fireEvent.click(await screen.findByRole('button', { name: 'MCP options' }))
         fireEvent.click(screen.getByText('Delete MCP'))
-        expect(screen.getByText('Delete api-fresh?')).toBeDefined()
+        expect(screen.getByText('Delete api-fresh')).toBeDefined()
         expect(writes()).toEqual([])
 
         fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
@@ -782,6 +861,8 @@ describe('mcp switch and page on the api', () => {
 
         expect((await screen.findByRole('alert')).textContent).toBe('MCP server not found')
         expect(location()).toBe('/settings/connections/mcps/api-fresh')
+        // E8: the dialog stays open with the reason inside
+        expect(shows('Delete api-fresh')).toBe(true)
     })
 })
 
@@ -1124,7 +1205,12 @@ describe('the audit of 2026-11-28', () => {
         typeInto(screen.getByLabelText('Description'), 'x'.repeat(301))
         typeInto(screen.getByLabelText('Instructions'), 'steps')
         expect(shows('At most 300 characters')).toBe(true)
+        // E2: Save is on, and a press sends nothing while the red line is there
         const save = screen.getByRole('button', { name: 'Save skill' }) as HTMLButtonElement
-        expect(save.disabled).toBe(true)
+        expect(save.disabled).toBe(false)
+        fireEvent.click(save)
+        await Promise.resolve()
+        expect(writes()).toEqual([])
+        expect(location()).toBe('/settings/connections/skills/new')
     })
 })

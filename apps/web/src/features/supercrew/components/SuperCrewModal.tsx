@@ -54,7 +54,7 @@ export const SuperCrewModal: React.FC = () => {
 
     return createPortal(
         <div className="fixed inset-0 z-[9999] flex items-center justify-center p-6 font-sans">
-            <div className="absolute inset-0 bg-black/55" onClick={close} />
+            <div className="absolute inset-0 bg-black/50" onClick={close} />
             <div
                 ref={dialogRef}
                 role="dialog"

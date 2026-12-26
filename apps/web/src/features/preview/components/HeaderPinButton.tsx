@@ -27,7 +27,7 @@ export const HeaderPinButton: React.FC<HeaderPinButtonProps> = ({ onUnpin, isPho
                 'flex shrink-0 items-center justify-center rounded-md text-[#8F8E8D] transition-colors cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[#4A4A4A]',
                 isPhone
                     ? 'h-7 w-7 active:bg-[#252525]'
-                    : 'h-6 w-6 hover:bg-[#242323] hover:text-white'
+                    : 'h-6 w-6 hover:bg-[#242323] active:bg-[#242323] hover:text-white'
             )}
         >
             <Icons.Pin className="h-3 w-3" />

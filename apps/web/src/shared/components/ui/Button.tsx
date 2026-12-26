@@ -23,13 +23,15 @@ export const Button: React.FC<ButtonProps> = ({
     disabled,
     ...props
 }) => {
-    // the house buttons (D2): hex greys, no shadow, no press-to-shrink
+    // the house buttons (D2): hex greys, no shadow. a filled or outline button gives under a
+    // press (btn-press), the ghost button takes its hover colour
     const variants = {
-        primary: 'bg-[#EDEDED] text-[#141414] hover:bg-white',
-        secondary: 'bg-[#2A2928] text-[#D6D5C9] hover:bg-[#333231]',
-        ghost: 'bg-transparent text-[#8F8E8D] hover:text-white hover:bg-white/[0.06]',
-        danger: 'bg-transparent border border-[#5A2A2A] text-[#F87171] hover:bg-[#F87171]/[0.06]',
-        outline: 'bg-transparent border border-[#383736] text-[#D6D5C9] hover:bg-white/[0.04]',
+        primary: 'btn-press bg-[#EDEDED] text-[#141414] hover:bg-white',
+        secondary: 'btn-press bg-[#2A2928] text-[#D6D5C9] hover:bg-[#333231]',
+        ghost: 'bg-transparent text-[#8F8E8D] hover:text-white hover:bg-white/[0.06] active:bg-white/[0.06]',
+        danger: 'btn-press bg-transparent border border-[#5A2A2A] text-[#F87171] hover:bg-[#F87171]/[0.06]',
+        outline:
+            'btn-press bg-transparent border border-[#383736] text-[#D6D5C9] hover:bg-white/[0.04]',
     }
 
     const sizes = {

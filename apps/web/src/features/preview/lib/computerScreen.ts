@@ -3,6 +3,7 @@ import type { ScreenMachine, ScreenSizeInfo } from '@/features/preview/api/scree
 import { SCREEN_AREA_FILE_NAME } from '@/features/chat/lib/promptRequest'
 import { getSharedSocket } from '@/features/generation/api/generation'
 import { getWebSocketUrl } from '@/shared/config/env'
+import { formatMinutes } from '@/shared/lib/format'
 import { joinSessionRoom } from '@/shared/lib/pageSocket'
 
 /**
@@ -164,17 +165,14 @@ export const memoryText = (memoryMb: number | null): string => {
     return `${gb <= 4 ? up(gb, 0.5) : up(gb, 1)} GB`
 }
 
-/** LB1-E: "on for 12 min", "on for 2 h 5 min"; no words with no start time */
+/** LB1-E: "on for 12m", "on for 2h 05m" (T18); no words with no start time */
 export const onForText = (startedAt: string | null, now: number = Date.now()): string => {
     if (!startedAt) return ''
     const start = Date.parse(startedAt)
     if (!Number.isFinite(start) || now < start) return ''
     const minutes = Math.floor((now - start) / 60_000)
     if (minutes < 1) return 'on for less than 1 min'
-    if (minutes < 60) return `on for ${minutes} min`
-    const rest = minutes % 60
-    const hours = Math.floor(minutes / 60)
-    return rest === 0 ? `on for ${hours} h` : `on for ${hours} h ${rest} min`
+    return `on for ${formatMinutes(minutes)}`
 }
 
 /**

@@ -9,7 +9,7 @@ import { usePreferences, type SendKey } from '@/features/profile/lib/preferences
  */
 export const getShortcuts = (sendKey: SendKey): [string, string][] => [
     ['Commands', '/'],
-    ['Mention a repo, session or secret', '@'],
+    ['Mention a repository, session or secret', '@'],
     ['Send', sendKey === 'mod-enter' ? 'Ctrl Enter' : 'Enter'],
     ['New line', sendKey === 'mod-enter' ? 'Enter' : 'Shift Enter'],
     ['New session', 'Ctrl Shift O'],

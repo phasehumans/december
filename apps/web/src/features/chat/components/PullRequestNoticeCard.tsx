@@ -5,6 +5,7 @@ import type { PullRequestNotice } from '@december/shared/pull-request-notice'
 import { profileAPI } from '@/features/profile/api/profile'
 import { useGithubConnection } from '@/features/profile/hooks/useGithubConnection'
 import { sessionAPI } from '@/features/sessions/api/session'
+import { ButtonSpinner } from '@/shared/components/ui/ButtonSpinner'
 import { primaryButtonClass } from '@/shared/components/ui/buttonStyles'
 import { NEW_SESSION_REQUEST_EVENT } from '@/shared/lib/appEvents'
 import { cn } from '@/shared/lib/utils'
@@ -55,7 +56,9 @@ const ConnectCard: React.FC<{ host: 'GitHub' | 'GitLab'; sessionId?: string | nu
         } catch (cause) {
             setState('idle')
             setNote(
-                cause instanceof Error && cause.message ? cause.message : 'Something went wrong.'
+                cause instanceof Error && cause.message
+                    ? cause.message
+                    : 'Something went wrong. Try again.'
             )
         }
     }
@@ -75,9 +78,18 @@ const ConnectCard: React.FC<{ host: 'GitHub' | 'GitLab'; sessionId?: string | nu
             type="button"
             onClick={() => void openPullRequest()}
             disabled={state !== 'idle'}
+            aria-busy={state !== 'idle'}
             className={PRIMARY}
         >
-            {state === 'sent' ? 'Opening pull request' : 'Open pull request'}
+            {/* review C10: the spinner and "…" from the click, as "Creating…" */}
+            {state === 'idle' ? (
+                'Open pull request'
+            ) : (
+                <>
+                    <ButtonSpinner />
+                    Opening pull request…
+                </>
+            )}
         </button>
     )
 
@@ -103,15 +115,15 @@ const ConnectCard: React.FC<{ host: 'GitHub' | 'GitLab'; sessionId?: string | nu
 /** G2-C: the session has no repo, so there is no pull request to open */
 const NoRepoCard: React.FC = () => (
     <Card
-        title="This session has no repo"
-        detail="A pull request needs a repo. Start a session on one."
+        title="This session has no repository"
+        detail="A pull request needs a repository. Start a session on one."
     >
         <button
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent(NEW_SESSION_REQUEST_EVENT))}
             className={PRIMARY}
         >
-            New session on a repo
+            New session on a repository
         </button>
     </Card>
 )

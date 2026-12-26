@@ -15,33 +15,33 @@ import ProviderMarquee from '../components/ProviderMarquee.astro';
 import ShippedSection from '../components/ShippedSection.astro';
 import CloudAgentPopup from '../components/CloudAgentPopup.astro';
 import { SITE_DESCRIPTION } from '../lib/site';
-import { latestShortHeadline, releaseCount } from '../lib/changelog';
+import { releaseCount } from '../lib/changelog';
 import { formatCount, npmStats, roundDownForText } from '../lib/npm-stats';
 import { landingFaq, faqParagraphHtml, landingFaqJsonLd } from '../lib/landing-faq';
 
 const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localhost:3000' : 'https://app.trydecember.com');
 
-// Benchmarks card: sample numbers, marked on the card, until the first full run (issue #499).
+// Benchmarks card: real numbers only. There is no full run yet (issue #499), so benchmarkRows is
+// empty and the card shows its text and one line, with no table. Do not add sample numbers.
+// After the first full run, add one row for each benchmark: { name, scores }, one score for each
+// agent of benchmarkAgents. The table shows when there is a row.
 // The first agent is December. null shows a dash (no run for that agent on this model).
 // Phones (below sm) compare December and Claude Code only: agents after the first two are hidden there.
 // Where "View evaluation report" on the card goes: the README for now, the full report later
 const benchmarkReportUrl = 'https://github.com/phasehumans/december#readme';
 const benchmarkAgents = ['December', 'Claude Code', 'Terminus 2'];
-const benchmarkRows: { name: string; scores: (number | null)[] }[] = [
-  { name: 'Terminal-Bench 2.1', scores: [81.4, 79.2, 76.5] },
-  { name: 'SWE-bench Pro', scores: [58.6, 59.4, 55.0] },
-  { name: 'SWE-bench Multilingual', scores: [66.3, 64.0, 60.2] },
-  { name: 'SWE-bench Verified', scores: [80.8, 80.2, 76.9] },
-];
+const benchmarkRows: { name: string; scores: (number | null)[] }[] = [];
+const hasBenchmarkScores = benchmarkRows.length > 0;
 
 // Adoption card: downloads come from the npm registry when the site builds (lib/npm-stats.ts),
 // and the number of releases comes from CHANGELOG.md. A phone column is about 71-95px wide, so
 // "Last 30 days" (90px in 12.5px mono) would run into the next column: phones show phoneLabel.
 // Below 360px the numbers are a step smaller (28px): "1.7k+" is 74px at 32px.
+// count is the full number: the page script counts up to it one time when the card comes into view.
 const adoptionStats = [
-  { value: formatCount(npmStats.total), label: 'Downloads' },
-  { value: formatCount(npmStats.lastMonth), label: 'Last 30 days', phoneLabel: '30 days' },
-  { value: String(releaseCount), label: 'Releases' },
+  { value: formatCount(npmStats.total), count: npmStats.total, label: 'Downloads' },
+  { value: formatCount(npmStats.lastMonth), count: npmStats.lastMonth, label: 'Last 30 days', phoneLabel: '30 days' },
+  { value: String(releaseCount), count: releaseCount, label: 'Releases' },
 ];
 
 // Pricing section: the three ways to pay for December. Two of them cost $0. Each line states a
@@ -69,7 +69,7 @@ const pricingPlans = [
     caption: 'With your own API keys',
     lines: [
       'Uses no credits',
-      'Own computer and live preview included',
+      'Own cloud computer included',
       'Keys stored encrypted',
     ],
   },
@@ -88,7 +88,7 @@ const pricingPlans = [
 ---
 
 <BaseLayout
-  title="December | A Coding Agent With Its Own Computer"
+  title="December | A coding agent with its own computer"
   description={SITE_DESCRIPTION}
   canonicalUrl="https://trydecember.com/"
   structuredData={[landingFaqJsonLd]}
@@ -127,7 +127,7 @@ const pricingPlans = [
       <!-- Phones: the hero and the video have fixed gaps and the page flows on, so the "From a task to
            a merged pull request" heading may show on the first screen (decided 22 Dec 2026, R2-B: good
            spacing first, no full-screen hero). 44 px under the navbar, 20 px to the crew row, 28 px to
-           Get Started, 24 px to the logos, 36 px to the video. sm and up are not changed. -->
+           Get started, 24 px to the logos, 36 px to the video. sm and up are not changed. -->
       <!-- Hero Section -->
       <!-- overflow-x-clip keeps the dither inside the side rails -->
       <section class="relative overflow-x-clip px-6 sm:px-8 md:px-10 lg:px-12">
@@ -140,24 +140,6 @@ const pricingPlans = [
         <div class="flex lg:min-h-[min(calc(100svh/var(--zoom)-6rem),820px)] flex-col justify-center pt-11 pb-0 sm:pt-10 sm:pb-8 lg:pb-24">
         <!-- Centered Hero Header & CLI Script -->
         <div data-dither-source class="text-center w-full max-w-3xl mx-auto flex flex-col items-center">
-        <!-- Release pill: "New" and the short form of the newest hand-written headline
-             (data/release-headlines.json), which scripts/release.ts asks for on each release.
-             From sm up only: phones do not show it. -->
-        {latestShortHeadline && (
-          <a
-            href="/docs/changelog/"
-            data-dither-hole="box"
-            class="group mb-6 hidden sm:inline-flex max-w-[300px] items-center gap-2 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] px-2 py-0.5 font-mono text-xs transition-colors whitespace-nowrap"
-            title="View latest release changelog"
-          >
-            <span class="font-semibold text-[#090a0f] shrink-0">New</span>
-            <span class="text-[#52525b] group-hover:text-[#090a0f] transition-colors truncate">{latestShortHeadline}</span>
-            <svg class="w-3 h-3 text-[#64748b] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M5 12h14M12 5l7 7-7 7" />
-            </svg>
-          </a>
-        )}
-
         <!-- Headline -->
         <h1 data-dither-hole="text" class="text-[length:clamp(38px,min(13vw,6.4svh),56px)] sm:text-4xl md:text-5xl lg:text-[64px] font-medium tracking-[-0.035em] text-[#090a0f] leading-[1.08] text-center select-none">
           <span class="block">
@@ -169,7 +151,7 @@ const pricingPlans = [
           </span>
         </h1>
 
-        <!-- Super Crew in one line, above Get Started. From sm up: name, the seven faces close together,
+        <!-- Super Crew in one line, above Get started. From sm up: name, the seven faces close together,
              a short line. Phones: the name, all seven faces (smaller, closer) and "team of agents" -->
         <div data-dither-hole="box" class="mt-5 sm:mt-4 flex items-center justify-center gap-1 sm:gap-2.5 font-mono text-[12px] sm:text-[15px] font-medium text-[#64748b] whitespace-nowrap select-none [--face:20px] sm:[--face:30px]">
           <span>Super Crew</span>
@@ -188,14 +170,14 @@ const pricingPlans = [
         </div>
 
         <!-- Quick Install Command Bar -->
-        <div class="mt-7 w-full max-w-[400px] sm:max-w-[540px] mx-auto">
+        <div class="mt-7 w-full max-w-[400px] sm:max-w-[668px] mx-auto">
           <!-- Mobile-only Cloud Sandbox Primary CTA (above the script bar) -->
           <div class="sm:hidden mb-3">
             <a
               href={`${appUrl}/signup`}
               class="group w-full h-10 flex items-center justify-center gap-1.5 bg-[#090a0f] text-white hover:bg-[#27272a] text-[13.5px] font-sans font-medium px-4 rounded-none border border-[#090a0f] transition-all active:scale-[0.98] shadow-xs"
             >
-              <span>Get Started</span>
+              <span>Get started</span>
               <svg class="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M5 12h14"></path>
                 <path d="m12 5 7 7-7 7"></path>
@@ -210,7 +192,7 @@ const pricingPlans = [
             href={`${appUrl}/signup`}
             class="group hidden sm:inline-flex h-10 shrink-0 items-center justify-center gap-1.5 bg-[#090a0f] text-white hover:bg-[#27272a] text-[13.5px] font-sans font-medium px-4 rounded-none border border-[#090a0f] transition-all active:scale-[0.98] whitespace-nowrap shadow-xs"
           >
-            <span>Get Started</span>
+            <span>Get started</span>
             <svg class="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M5 12h14"></path>
               <path d="m12 5 7 7-7 7"></path>
@@ -350,7 +332,7 @@ const pricingPlans = [
         <h2 class="font-pixel text-[26px] sm:text-[30px] lg:text-[36px] font-normal text-[#090a0f] leading-[1.15] text-balance">
           See December ship a real change.
         </h2>
-        <div class="mt-3 space-y-2 text-[15px] sm:text-base text-[#52525b] leading-relaxed">
+        <div class="mt-2 space-y-2 text-[15px] sm:text-base text-[#52525b] leading-relaxed">
           <p>
             You describe the task in one prompt. December plans the change, edits the files, and runs your tests until they pass.
           </p>
@@ -365,23 +347,25 @@ const pricingPlans = [
         <button
           id="hero-video-facade"
           type="button"
-          data-video-id="n1gXOdLLTz4"
+          data-video-id="2b54j-EMY4k"
           class="group absolute inset-0 w-full h-full cursor-pointer focus:outline-none"
           aria-label="Play December demo video"
         >
           <img
-            src="https://i.ytimg.com/vi/n1gXOdLLTz4/maxresdefault.jpg"
+            src="https://i.ytimg.com/vi/2b54j-EMY4k/maxresdefault.jpg"
             alt=""
-            class="w-full h-full object-cover opacity-90 group-hover:opacity-100 transition-opacity"
+            class="w-full h-full object-cover"
             width="1280"
             height="720"
             loading="eager"
             fetchpriority="high"
             decoding="async"
           />
-          <span class="absolute inset-0 flex items-center justify-center">
-            <!-- Same see-through white as on mobile. Mobile shows the play icon, sm+ shows the text only -->
-            <span class="inline-flex items-center justify-center w-10 h-10 sm:w-auto sm:px-4 bg-white/90 group-hover:bg-white backdrop-blur-sm text-[#090a0f] border border-transparent group-focus-visible:border-[#87b2f4] font-mono text-xs font-medium shadow-xs transition-colors">
+          <!-- Below the title of the cover, which is in the middle and on white. Phones: a step
+               lower (80%), so the 40px button is 16px under the title and not 5px -->
+          <span class="absolute left-1/2 top-[80%] sm:top-[74%] -translate-x-1/2 -translate-y-1/2">
+            <!-- Mobile shows the play icon, sm+ shows the text only -->
+            <span class="inline-flex items-center justify-center w-10 h-10 sm:w-auto sm:px-4 bg-[#090a0f] group-hover:bg-[#27272a] text-white whitespace-nowrap border border-transparent group-focus-visible:border-[#87b2f4] font-mono text-xs font-medium shadow-xs transition-all group-active:scale-[0.98]">
               <svg class="w-3.5 h-3.5 sm:hidden" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
               <span class="hidden sm:inline">Watch the demo</span>
             </span>
@@ -408,99 +392,66 @@ const pricingPlans = [
         </p>
       </div>
 
-      <!-- From lg up: Adoption + Community on the left (5 cols), Benchmarks on the right (7 cols).
-           Below lg the cards stack full width: at 5 of 12 columns the stat numbers and the table were cramped -->
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
-        <div class="lg:col-span-5 flex flex-col gap-4 sm:gap-5">
-            <!-- Card 1: Adoption & Downloads -->
-            <div class="p-4 sm:p-5 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] hover:shadow-xs transition-all">
-              <div class="flex items-center justify-between font-mono text-xs text-[#090a0f] font-medium mb-3">
-                <div class="flex items-center gap-1.5">
-                  <span class="text-[#87b2f4] font-semibold">01</span>
-                  <span class="text-[#cbd5e1]">/</span>
-                  <span>Adoption</span>
-                </div>
-                <span class="font-mono text-xs text-[#87b2f4] font-medium">npm registry</span>
-              </div>
-              <div class="grid grid-cols-3 gap-3 sm:gap-4">
-                {adoptionStats.map((stat) => (
-                  <div>
-                    <div class="font-pixel text-[28px] min-[360px]:text-[32px] sm:text-[38px] font-normal leading-none text-[#87b2f4]">
-                      {stat.value}
-                    </div>
-                    <p class="font-mono text-[12.5px] text-[#64748b] mt-1.5 whitespace-nowrap">
-                      {stat.phoneLabel ? (
-                        <>
-                          <span class="sm:hidden">{stat.phoneLabel}</span>
-                          <span class="hidden sm:inline">{stat.label}</span>
-                        </>
-                      ) : stat.label}
-                    </p>
-                  </div>
-                ))}
-              </div>
+      <!-- Three cards: Adoption, Benchmarks, Community. Below lg they stack full width: at 5 of 12
+           columns the stat numbers and the table were cramped.
+           From lg up, with no benchmark table (today): Adoption (5 cols) and Benchmarks (7 cols) on one
+           row, Community on the full width below. The Benchmarks card is only as high as its text, so it
+           has no empty middle.
+           From lg up, with a benchmark table: Adoption and Community on the left (5 cols), the high
+           Benchmarks card on the right (7 cols, two rows). Adoption keeps its height and Community
+           takes the rest. -->
+      <div class:list={['grid grid-cols-1 lg:grid-cols-12 gap-4', hasBenchmarkScores && 'lg:grid-rows-[auto_1fr]']}>
+        <!-- Card 1: Adoption & Downloads (5 cols) -->
+        <div class="lg:col-span-5 p-4 sm:p-5 border border-[#e2e8f0] bg-white">
+          <div class="flex items-center justify-between font-mono text-xs text-[#090a0f] font-medium mb-3">
+            <div class="flex items-center gap-1.5">
+              <span class="text-[#87b2f4] font-semibold">01</span>
+              <span class="text-[#cbd5e1]">/</span>
+              <span>Adoption</span>
             </div>
-
-            <!-- Card 2: Community -->
-            <a
-              href="https://github.com/phasehumans/december"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="group/github flex-1 flex flex-col p-4 sm:p-5 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] hover:shadow-xs transition-all"
-            >
-              <div class="flex items-center justify-between font-mono text-xs text-[#090a0f] font-medium mb-3">
-                <div class="flex items-center gap-1.5">
-                  <span class="text-[#87b2f4] font-semibold">02</span>
-                  <span class="text-[#cbd5e1]">/</span>
-                  <span>Community</span>
+            <span class="font-mono text-xs text-[#87b2f4] font-medium">npm registry</span>
+          </div>
+          <div class="grid grid-cols-3 gap-3 sm:gap-4">
+            {adoptionStats.map((stat) => (
+              <div>
+                <div data-count-to={stat.count} class="font-pixel text-[28px] min-[360px]:text-[32px] sm:text-[38px] font-normal leading-none text-[#87b2f4]">
+                  {stat.value}
                 </div>
-                <span class="font-mono text-xs text-[#87b2f4] font-medium">GitHub</span>
+                <p class="font-mono text-[12.5px] text-[#64748b] mt-1.5 whitespace-nowrap">
+                  {stat.phoneLabel ? (
+                    <>
+                      <span class="sm:hidden">{stat.phoneLabel}</span>
+                      <span class="hidden sm:inline">{stat.label}</span>
+                    </>
+                  ) : stat.label}
+                </p>
               </div>
-              <p class="text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
-                All the code is on GitHub. Read how December works before you trust it with your repo.
-              </p>
-              <ul class="mt-3 space-y-1.5 text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
-                <li class="flex items-start gap-2"><svg class="w-3 h-3 mt-[7px] shrink-0 text-[#94a3b8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg><span>Read the agent loop and every tool definition.</span></li>
-                <li class="flex items-start gap-2"><svg class="w-3 h-3 mt-[7px] shrink-0 text-[#94a3b8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg><span>Fork it and change it to fit how you work.</span></li>
-                <li class="flex items-start gap-2"><svg class="w-3 h-3 mt-[7px] shrink-0 text-[#94a3b8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg><span>Open an issue or send a pull request.</span></li>
-              </ul>
-
-              <div class="mt-auto pt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 font-mono text-xs">
-                <span class="inline-flex items-center gap-2 whitespace-nowrap text-[#090a0f]">
-                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                    <path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.4-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" />
-                  </svg>
-                  phasehumans/december
-                </span>
-                <span class="inline-flex items-center gap-1.5 whitespace-nowrap font-medium text-[#090a0f] group-hover/github:text-[#0066f5] transition-colors">
-                  <svg class="w-3 h-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.5l-5.87 3.08 1.12-6.54L2.5 9.41l6.56-.95z" /></svg>
-                  Star
-                </span>
-              </div>
-            </a>
+            ))}
+          </div>
         </div>
 
-        <!-- Right Column: Benchmarks Card (7 cols). Sample numbers until the first full run (issue #499) -->
-        <div class="lg:col-span-7 p-4 sm:p-5 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] hover:shadow-xs transition-all flex flex-col">
+        <!-- Card 2: Benchmarks (7 cols). No table until the first full run (issue #499): real numbers only -->
+        <div class:list={['lg:col-span-7 p-4 sm:p-5 border border-[#e2e8f0] bg-white flex flex-col', hasBenchmarkScores && 'lg:row-span-2']}>
           <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-xs text-[#090a0f] font-medium mb-3">
             <div class="flex items-center gap-1.5">
-              <span class="text-[#87b2f4] font-semibold">03</span>
+              <span class="text-[#87b2f4] font-semibold">02</span>
               <span class="text-[#cbd5e1]">/</span>
               <span>Benchmarks</span>
             </div>
-            <a href={benchmarkReportUrl} target="_blank" rel="noopener noreferrer" class="text-[#87b2f4] hover:text-[#0066f5] transition-colors whitespace-nowrap">View evaluation report</a>
+            <a href={benchmarkReportUrl} target="_blank" rel="noopener noreferrer" class="text-[#0066f5] hover:text-[#090a0f] transition-colors whitespace-nowrap">View evaluation report</a>
           </div>
           <p class="text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
-            Each benchmark gives the agent real tasks: terminal work, GitHub issues in large repos, fixes in 9 languages, and Python issues that engineers checked by hand. Every agent uses the same model, so the difference comes from the agent.
+            Real tasks: terminal work, GitHub issues in large repos, and fixes in 9 languages. Every agent uses the same model, so the difference comes from the agent.
           </p>
 
+          {hasBenchmarkScores && (
           <div class="mt-3 overflow-x-auto">
             <table class="w-full border-collapse text-[14px] sm:text-[15px]">
               <thead>
                 <tr class="border-b border-[#f1f5f9]">
                   <th scope="col" class="py-2 pr-2 text-left font-mono text-[12.5px] font-medium text-[#64748b]">Benchmark</th>
                   {benchmarkAgents.map((agent, i) => (
-                    <th scope="col" class:list={['py-2 pl-2 text-right font-mono text-[12.5px] font-medium', i === 0 ? 'text-[#87b2f4]' : 'text-[#64748b]', i >= 2 && 'max-sm:hidden']}>{agent}</th>
+                    <th scope="col" class:list={['py-2 pl-2 text-right font-mono text-[12.5px] font-medium whitespace-nowrap', i === 0 ? 'text-[#87b2f4]' : 'text-[#64748b]', i >= 2 && 'max-sm:hidden']}>{agent}</th>
                   ))}
                 </tr>
               </thead>
@@ -518,11 +469,50 @@ const pricingPlans = [
               </tbody>
             </table>
           </div>
+          )}
 
           <p class="mt-auto pt-4 font-mono text-[12.5px] text-[#64748b]">
-            Sample results. Our first full run is in progress.
+            Our first full run is in progress.
           </p>
         </div>
+
+        <!-- Card 3: Community -->
+        <a
+          href="https://github.com/phasehumans/december"
+          target="_blank"
+          rel="noopener noreferrer"
+          class:list={['group/github flex flex-col p-4 sm:p-5 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] hover:shadow-xs transition-all', hasBenchmarkScores ? 'lg:col-span-5' : 'lg:col-span-12']}
+        >
+          <div class="flex items-center justify-between font-mono text-xs text-[#090a0f] font-medium mb-3">
+            <div class="flex items-center gap-1.5">
+              <span class="text-[#87b2f4] font-semibold">03</span>
+              <span class="text-[#cbd5e1]">/</span>
+              <span>Community</span>
+            </div>
+            <span class="font-mono text-xs text-[#87b2f4] font-medium">GitHub</span>
+          </div>
+          <p class="text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
+            Read how December works before you trust it with your repo.
+          </p>
+          <ul class="mt-3 space-y-1.5 text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
+            <li class="flex items-start gap-2"><svg class="w-3 h-3 mt-[7px] shrink-0 text-[#94a3b8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg><span>Read the agent loop and every tool definition.</span></li>
+            <li class="flex items-start gap-2"><svg class="w-3 h-3 mt-[7px] shrink-0 text-[#94a3b8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg><span>Fork it and change it to fit how you work.</span></li>
+            <li class="flex items-start gap-2"><svg class="w-3 h-3 mt-[7px] shrink-0 text-[#94a3b8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg><span>Open an issue or send a pull request.</span></li>
+          </ul>
+
+          <div class="mt-auto pt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 font-mono text-xs">
+            <span class="inline-flex items-center gap-2 whitespace-nowrap text-[#090a0f]">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.4-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" />
+              </svg>
+              phasehumans/december
+            </span>
+            <span class="inline-flex items-center gap-1.5 whitespace-nowrap font-medium text-[#090a0f] group-hover/github:text-[#0066f5] transition-colors">
+              <svg class="w-3 h-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.5l-5.87 3.08 1.12-6.54L2.5 9.41l6.56-.95z" /></svg>
+              Star
+            </span>
+          </div>
+        </a>
       </div>
     </section>
 
@@ -532,7 +522,7 @@ const pricingPlans = [
     <section class="relative px-6 sm:px-8 md:px-10 lg:px-12 py-8 lg:py-12">
       <div class="w-full mb-6 sm:mb-8">
         <h2 class="font-pixel text-[26px] sm:text-[30px] lg:text-[36px] font-normal text-[#090a0f] leading-[1.15] text-balance">
-          Use December everywhere you work
+          Use December everywhere you work.
         </h2>
         <p class="mt-2 text-[15px] sm:text-base text-[#52525b] leading-relaxed">
           Start a task in your terminal, in your browser, from a GitHub comment, or on your phone.
@@ -541,7 +531,7 @@ const pricingPlans = [
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
         <!-- 01 Terminal -->
-        <div class="flex flex-col p-4 sm:p-5 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] hover:shadow-xs transition-all group">
+        <div class="flex flex-col p-4 sm:p-5 border border-[#e2e8f0] bg-white group">
           <div class="flex flex-col flex-1">
             <div class="flex items-center gap-1.5 font-mono text-xs text-[#090a0f] font-medium mb-3">
               <span class="text-[#87b2f4] font-semibold">01</span>
@@ -561,7 +551,7 @@ const pricingPlans = [
         </div>
 
         <!-- 02 Web -->
-        <div class="flex flex-col p-4 sm:p-5 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] hover:shadow-xs transition-all group">
+        <div class="flex flex-col p-4 sm:p-5 border border-[#e2e8f0] bg-white group">
           <div class="flex flex-col flex-1">
             <div class="flex items-center gap-1.5 font-mono text-xs text-[#090a0f] font-medium mb-3">
               <span class="text-[#87b2f4] font-semibold">02</span>
@@ -569,7 +559,7 @@ const pricingPlans = [
               <span>Web</span>
             </div>
             <p class="mb-4 sm:mb-5 text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
-              Start a session in your browser. December works on its own computer, and you watch it live.
+              Start a session in your browser. December works on its own computer, and you watch it&nbsp;live.
             </p>
 
             <!-- Web Illustration -->
@@ -581,7 +571,7 @@ const pricingPlans = [
         </div>
 
         <!-- 03 GitHub -->
-        <div class="flex flex-col p-4 sm:p-5 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] hover:shadow-xs transition-all group">
+        <div class="flex flex-col p-4 sm:p-5 border border-[#e2e8f0] bg-white group">
           <div class="flex flex-col flex-1">
             <div class="flex items-center gap-1.5 font-mono text-xs text-[#090a0f] font-medium mb-3">
               <span class="text-[#87b2f4] font-semibold">03</span>
@@ -601,7 +591,7 @@ const pricingPlans = [
         </div>
 
         <!-- 04 Phone -->
-        <div class="flex flex-col p-4 sm:p-5 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] hover:shadow-xs transition-all group">
+        <div class="flex flex-col p-4 sm:p-5 border border-[#e2e8f0] bg-white group">
           <div class="flex flex-col flex-1">
             <div class="flex items-center gap-1.5 font-mono text-xs text-[#090a0f] font-medium mb-3">
               <span class="text-[#87b2f4] font-semibold">04</span>
@@ -661,7 +651,7 @@ const pricingPlans = [
             <p class="max-sm:font-sans text-[13px] sm:font-mono sm:text-[12.5px] text-[#64748b] mt-[3px] sm:mt-1.5">
               {plan.caption}
             </p>
-            <span class="sm:hidden mt-1.5 font-mono text-[11px] text-[#87b2f4] font-medium">{plan.tag}</span>
+            <span class="sm:hidden mt-1.5 font-mono text-xs text-[#87b2f4] font-medium">{plan.tag}</span>
             <ul class="hidden sm:block col-span-2 sm:mt-4 sm:space-y-1.5 text-[15.5px] text-[#52525b] leading-relaxed">
               {plan.lines.map((line) => (
                 <li class="flex items-start gap-2"><svg class="w-3 h-3 mt-[7px] shrink-0 text-[#94a3b8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg><span>{line}</span></li>
@@ -699,7 +689,7 @@ const pricingPlans = [
             <h3>
             <button
               type="button"
-              class="faq-toggle w-full p-4 sm:p-5 text-left flex items-start justify-between gap-4 cursor-pointer group"
+              class="faq-toggle w-full p-4 sm:p-5 text-left flex items-center justify-between gap-4 cursor-pointer group"
               aria-expanded="false"
             >
               <span class="block">
@@ -712,43 +702,51 @@ const pricingPlans = [
                   {entry.question}
                 </span>
               </span>
-              <span class="faq-icon-box shrink-0 w-6 h-6 mt-0.5 border border-[#e2e8f0] group-hover:border-[#87b2f4] flex items-center justify-center font-mono text-xs text-[#64748b] group-hover:text-[#87b2f4] transition-all select-none">
-                <span class="faq-icon font-bold leading-none">+</span>
+              <span class="faq-icon-box shrink-0 w-6 h-6 border border-[#e2e8f0] group-hover:border-[#87b2f4] flex items-center justify-center font-mono text-xs text-[#64748b] group-hover:text-[#87b2f4] transition-all select-none">
+                <!-- The + turns 45 degrees into a x when the answer is open -->
+                <span class="faq-icon inline-block font-bold leading-none transition-transform duration-200 ease-out motion-reduce:transition-none">+</span>
               </span>
             </button>
             </h3>
-            <div class="faq-content hidden px-4 pb-4 sm:px-5 sm:pb-5 pt-0 text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
-              {entry.answer.map((paragraph, j) => (
-                <p class={j > 0 ? 'mt-2' : undefined} set:html={faqParagraphHtml(paragraph)} />
-              ))}
+            <!-- The answer opens in 200 ms: the grid row goes from 0fr to 1fr, so the page below
+                 moves with it and does not jump. Closed, it is invisible: no Tab stop, not read aloud -->
+            <div class="faq-content grid grid-rows-[0fr] invisible transition-[grid-template-rows,visibility] duration-200 ease-out motion-reduce:transition-none">
+              <div class="overflow-hidden">
+                <div class="px-4 pb-4 sm:px-5 sm:pb-5 pt-0 text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
+                  {entry.answer.map((paragraph, j) => (
+                    <p class:list={['max-w-[720px]', j > 0 && 'mt-2']} set:html={faqParagraphHtml(paragraph)} />
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
         ))}
       </div>
     </section>
 
-    <!-- Minimal Action Bar Above Footer (No divider, seamless on bg-white) -->
-    <section class="px-6 sm:px-8 md:px-10 lg:px-12 pt-8 sm:pt-10 pb-10 sm:pb-20 text-center">
+    <!-- Minimal Action Bar Above Footer (No divider, seamless on bg-white).
+         data-cloud-agent-end: the corner card (CloudAgentPopup) closes when this section comes into view -->
+    <section data-cloud-agent-end class="px-6 sm:px-8 md:px-10 lg:px-12 pt-8 sm:pt-10 pb-10 sm:pb-20 text-center">
       <div class="max-w-2xl mx-auto flex flex-col items-center">
         <h2 class="font-pixel text-[26px] sm:text-[30px] lg:text-[36px] font-normal text-[#090a0f] leading-[1.15] text-balance">
-          Start building with December
+          Start building with December.
         </h2>
 
-        <!-- Action Buttons: Try in Web & Install CLI -->
+        <!-- Action Buttons: Get started & Install CLI -->
         <div class="mt-5 flex flex-col sm:flex-row items-center justify-center gap-2.5 sm:gap-3 w-full sm:w-auto">
-          <!-- Button 1: Try in Web -->
+          <!-- Button 1: Get started (the sign-up page, the same name as the hero button) -->
           <a
             href={`${appUrl}/signup`}
-            class="w-full sm:w-auto inline-flex items-center justify-center bg-[#090a0f] text-white hover:bg-[#27272a] text-[13.5px] font-sans font-medium px-4 h-9 rounded-none border border-[#090a0f] transition-all active:scale-[0.98] whitespace-nowrap shadow-xs"
+            class="w-full sm:w-auto inline-flex items-center justify-center bg-[#090a0f] text-white hover:bg-[#27272a] text-[13.5px] font-sans font-medium px-4 h-10 sm:h-9 rounded-none border border-[#090a0f] transition-all active:scale-[0.98] whitespace-nowrap shadow-xs"
           >
-            <span>Try in Web</span>
+            <span>Get started</span>
           </a>
 
           <!-- Button 2: Install CLI (copies install script) -->
           <button
             id="bottom-install-cli-btn"
             type="button"
-            class="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-white hover:bg-[#f8fafc] text-[#090a0f] border border-[#e2e8f0] hover:border-[#87b2f4] text-[13.5px] font-sans font-medium px-4 h-9 rounded-none transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap"
+            class="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-white hover:bg-[#f8fafc] text-[#090a0f] border border-[#e2e8f0] hover:border-[#87b2f4] text-[13.5px] font-sans font-medium px-4 h-10 sm:h-9 sm:min-w-[124px] rounded-none transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap"
           >
             <svg id="bottom-install-cli-icon" class="w-3.5 h-3.5 text-[#64748b] pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
@@ -765,7 +763,13 @@ const pricingPlans = [
 </BaseLayout>
 
 <script>
+  import { countUpText } from '../lib/count-format';
   import { shownInstallCommand } from '../lib/install-commands';
+
+  // The numbers of the Adoption card count up one time in a visit, not again after a client navigation
+  const COUNT_UP_MS = 700;
+  let countedThisVisit = false;
+  let countObserver: IntersectionObserver | undefined;
 
   // Page Client Scripts
   function initPageScripts() {
@@ -802,18 +806,20 @@ const pricingPlans = [
         const iconBox = item.querySelector('.faq-icon-box');
         if (!content || !icon) return;
 
-        const isHidden = content.classList.contains('hidden');
-        if (isHidden) {
-          content.classList.remove('hidden');
-          icon.textContent = '-';
+        const isClosed = toggleBtn.getAttribute('aria-expanded') !== 'true';
+        if (isClosed) {
+          content.classList.remove('grid-rows-[0fr]', 'invisible');
+          content.classList.add('grid-rows-[1fr]');
+          icon.classList.add('rotate-45');
           item.classList.add('border-[#87b2f4]', 'shadow-xs');
           if (iconBox) {
             iconBox.classList.add('border-[#87b2f4]', 'text-[#87b2f4]', 'bg-[#87b2f4]/10');
           }
           toggleBtn.setAttribute('aria-expanded', 'true');
         } else {
-          content.classList.add('hidden');
-          icon.textContent = '+';
+          content.classList.remove('grid-rows-[1fr]');
+          content.classList.add('grid-rows-[0fr]', 'invisible');
+          icon.classList.remove('rotate-45');
           item.classList.remove('border-[#87b2f4]', 'shadow-xs');
           if (iconBox) {
             iconBox.classList.remove('border-[#87b2f4]', 'text-[#87b2f4]', 'bg-[#87b2f4]/10');
@@ -838,15 +844,18 @@ const pricingPlans = [
 
         if (bottomInstallCliIcon) {
           bottomInstallCliIcon.innerHTML = '<polyline points="20 6 9 17 4 12"></polyline>';
+          // A green check, as all the copy buttons of the site
+          bottomInstallCliIcon.style.color = '#16a34a';
         }
         if (bottomInstallCliLabel) {
-          bottomInstallCliLabel.textContent = 'Copied!';
+          bottomInstallCliLabel.textContent = 'Copied';
         }
 
         if (bottomCopyTimer) clearTimeout(bottomCopyTimer);
         bottomCopyTimer = setTimeout(() => {
           if (bottomInstallCliIcon) {
             bottomInstallCliIcon.innerHTML = '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>';
+            bottomInstallCliIcon.style.color = '';
           }
           if (bottomInstallCliLabel) {
             bottomInstallCliLabel.textContent = 'Install CLI';
@@ -858,6 +867,49 @@ const pricingPlans = [
     };
 
     if (bottomInstallCliBtn) (bottomInstallCliBtn as HTMLElement).onclick = triggerInstallCliCopy;
+
+    // 4. Adoption card: the three numbers count up in 0.7 s when the card comes into view.
+    // They stay still for a visitor who set "reduce motion", in a browser with no
+    // IntersectionObserver, and when the card is in view (or above it) as the page loads.
+    countObserver?.disconnect();
+    countObserver = undefined;
+    const countNumbers = Array.from(document.querySelectorAll<HTMLElement>('[data-count-to]'));
+    const countBox = countNumbers[0]?.parentElement?.parentElement;
+    if (
+      countBox &&
+      !countedThisVisit &&
+      'IntersectionObserver' in window &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      if (countBox.getBoundingClientRect().top < window.innerHeight) {
+        countedThisVisit = true;
+      } else {
+        const ends = countNumbers.map((el) => (el.textContent ?? '').trim());
+        const draw = (progress: number) => {
+          countNumbers.forEach((el, i) => {
+            el.textContent = progress >= 1 ? ends[i] : countUpText(Number(el.dataset.countTo), progress);
+          });
+        };
+        draw(0);
+        countObserver = new IntersectionObserver(
+          (entries) => {
+            if (!entries.some((entry) => entry.isIntersecting)) return;
+            countObserver?.disconnect();
+            countObserver = undefined;
+            countedThisVisit = true;
+            const start = performance.now();
+            const step = (now: number) => {
+              const progress = Math.min(1, (now - start) / COUNT_UP_MS);
+              draw(progress);
+              if (progress < 1) requestAnimationFrame(step);
+            };
+            requestAnimationFrame(step);
+          },
+          { threshold: 1 },
+        );
+        countObserver.observe(countBox);
+      }
+    }
   }
 
   // Page lifecycle: initialize cleanly on astro:page-load (fires once on initial load, and once on client navigation)

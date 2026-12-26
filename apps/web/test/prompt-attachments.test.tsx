@@ -12,8 +12,10 @@ const { act, render, screen, fireEvent, cleanup, waitFor } = await import('@test
 const { MemoryRouter } = await import('react-router-dom')
 const { ChatMessage } = await import('../src/features/chat/components/ChatMessage')
 const { ChatPromptInput } = await import('../src/features/chat/components/ChatPromptInput')
+const { QueuedMessages } = await import('../src/features/chat/components/QueuedMessages')
 const { requestAddToPrompt, SCREEN_AREA_TEXT } =
     await import('../src/features/chat/lib/promptRequest')
+const { useMessageQueue } = await import('../src/features/chat/messageQueue')
 const { mapBackendMessageToUIMessage } = await import('../src/features/chat/utils')
 const { generationAPI, getSharedSocket } = await import('../src/features/generation/api/generation')
 const { PromptInput } = await import('../src/features/home/components/PromptInput')
@@ -540,5 +542,228 @@ describe('attachments on a chat message', () => {
             attachments: [{ id: 'a1', name: 'notes.txt', contentType: 'text/plain', sizeBytes: 5 }],
         })
         expect(message.attachments).toEqual([{ id: 'a1', name: 'notes.txt' }])
+    })
+})
+
+// UI polish review, round 2: the states of the session prompt box
+describe('the session prompt box says what it does', () => {
+    const sendButton = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
+    const zone = () => document.querySelector('[data-prompt-box]') as HTMLElement
+    const frame = () => zone().querySelector('.rounded-\\[17px\\]') as HTMLElement
+
+    test('C1: Send waits with its spinner while the files of a send are stored', async () => {
+        const prompts: any[] = []
+        const socket = getSharedSocket()
+        Object.defineProperty(socket, 'connected', { get: () => true, configurable: true })
+        socket.emit = mock((event: string, data: any) => {
+            if (event === 'send_prompt') prompts.push(data)
+        }) as any
+        let finishUpload: () => void = () => {}
+        let uploads = 0
+        spyOn(globalThis, 'fetch').mockImplementation(((input: any) => {
+            const url = String(input)
+            if (!url.includes('/attachments')) throw new Error(`unexpected request: ${url}`)
+            uploads += 1
+            const name = new URL(url, 'http://localhost').searchParams.get('name')
+            return new Promise((resolve) => {
+                finishUpload = () =>
+                    resolve(
+                        new Response(
+                            JSON.stringify({
+                                success: true,
+                                data: {
+                                    attachment: {
+                                        id: 'att-1',
+                                        name,
+                                        contentType: 'text/plain',
+                                        sizeBytes: 5,
+                                    },
+                                },
+                            }),
+                            { status: 201, headers: { 'Content-Type': 'application/json' } }
+                        )
+                    )
+            })
+        }) as any)
+        wrap(<SessionSender sessionId="s1" />)
+        pick(textFile('notes.txt'))
+        type('read this')
+        expect(sendButton().disabled).toBe(false)
+        expect(sendButton().querySelector('.animate-spin')).toBeNull()
+
+        fireEvent.click(sendButton())
+        await waitFor(() => expect(uploads).toBe(1))
+        // the upload runs: the text and the chip stay, and Send shows that it waits
+        expect(sendButton().disabled).toBe(true)
+        expect(sendButton().querySelector('.animate-spin')).not.toBeNull()
+        expect(box().value).toBe('read this')
+        expect(screen.getByRole('button', { name: 'Remove notes.txt' })).toBeTruthy()
+        // a second Enter sends nothing more
+        fireEvent.keyDown(box(), { key: 'Enter' })
+        expect(uploads).toBe(1)
+        expect(prompts).toHaveLength(0)
+
+        await act(async () => {
+            finishUpload()
+        })
+        await waitFor(() => expect(prompts).toHaveLength(1))
+        expect(sendButton().querySelector('.animate-spin')).toBeNull()
+    })
+
+    test('C4: a file over the box makes its border lighter, until the file leaves or drops', () => {
+        wrap(<SessionSender sessionId="s1" />)
+        const files = { types: ['Files'], files: [textFile('notes.txt')] }
+        expect(frame().className).toContain('border-[#313131]')
+
+        fireEvent.dragEnter(zone(), { dataTransfer: files })
+        // a child of the box also gets an enter, then the box a leave: the file is still over it
+        fireEvent.dragEnter(box(), { dataTransfer: files })
+        fireEvent.dragLeave(zone(), { dataTransfer: files })
+        expect(zone().getAttribute('data-file-over')).toBe('true')
+        expect(frame().className).toContain('border-[#5A5A5E]')
+        expect(frame().className).not.toContain('border-[#313131]')
+
+        fireEvent.dragLeave(box(), { dataTransfer: files })
+        expect(zone().getAttribute('data-file-over')).toBeNull()
+        expect(frame().className).toContain('border-[#313131]')
+
+        fireEvent.dragEnter(zone(), { dataTransfer: files })
+        fireEvent.drop(zone(), { dataTransfer: files })
+        expect(zone().getAttribute('data-file-over')).toBeNull()
+        expect(screen.getByRole('button', { name: 'Remove notes.txt' })).toBeTruthy()
+
+        // text dragged over the box is not a file
+        fireEvent.dragEnter(zone(), { dataTransfer: { types: ['text/plain'], files: [] } })
+        expect(zone().getAttribute('data-file-over')).toBeNull()
+    })
+
+    test('C4: a file dropped beside the box does nothing: the browser does not open it', () => {
+        wrap(
+            <div>
+                <p data-testid="beside">chat</p>
+                <SessionSender sessionId="s1" />
+            </div>
+        )
+        const beside = screen.getByTestId('beside')
+        const fileEvent = (type: string) => {
+            const event = new Event(type, { bubbles: true, cancelable: true })
+            Object.defineProperty(event, 'dataTransfer', {
+                value: { types: ['Files'], files: [textFile('notes.txt')], dropEffect: 'copy' },
+            })
+            return event
+        }
+        const over = fileEvent('dragover')
+        beside.dispatchEvent(over)
+        expect(over.defaultPrevented).toBe(true)
+        expect((over as any).dataTransfer.dropEffect).toBe('none')
+        const drop = fileEvent('drop')
+        beside.dispatchEvent(drop)
+        expect(drop.defaultPrevented).toBe(true)
+        expect(document.querySelectorAll('[aria-label^="Remove "]')).toHaveLength(0)
+
+        // a drag with no file (text from the page) is left to the browser
+        const text = new Event('dragover', { bubbles: true, cancelable: true })
+        Object.defineProperty(text, 'dataTransfer', { value: { types: ['text/plain'] } })
+        beside.dispatchEvent(text)
+        expect(text.defaultPrevented).toBe(false)
+    })
+
+    test('C5: a microphone the browser blocks says so in the grey line over the box', async () => {
+        const made: any[] = []
+        class FakeRecognition {
+            continuous = false
+            interimResults = false
+            lang = ''
+            onresult = null
+            onerror: ((event: { error: string; message: string }) => void) | null = null
+            onend = null
+            onstart = null
+            constructor() {
+                made.push(this)
+            }
+            start() {}
+            stop() {}
+            abort() {}
+        }
+        ;(window as any).SpeechRecognition = FakeRecognition
+        try {
+            wrap(<SessionSender sessionId="s1" />)
+            const mic = screen.getByRole('button', { name: 'Record voice prompt' })
+            fireEvent.click(mic)
+            expect(screen.getByRole('button', { name: 'Stop listening' })).toBeTruthy()
+            expect(screen.queryByRole('status')).toBeNull()
+            // Chrome answers a blocked microphone with this error
+            act(() => made[0].onerror({ error: 'not-allowed', message: '' }))
+            expect(screen.getByRole('status').textContent).toBe(
+                'Microphone is blocked in the browser'
+            )
+            expect(screen.getByRole('button', { name: 'Record voice prompt' })).toBeTruthy()
+        } finally {
+            delete (window as any).SpeechRecognition
+        }
+    })
+
+    test('C6: Stop, Send and the microphone have the hand cursor, and Stop has the tooltip of the app', () => {
+        ;(window as any).SpeechRecognition = class {
+            start() {}
+            stop() {}
+            abort() {}
+        }
+        try {
+            const Working: React.FC = () => {
+                const [value, setValue] = React.useState('')
+                return (
+                    <ChatPromptInput
+                        value={value}
+                        onChange={setValue}
+                        isAuthenticated
+                        sessionId="s1"
+                        isGenerating
+                        onStop={() => {}}
+                        onSubmit={() => {}}
+                    />
+                )
+            }
+            wrap(<Working />)
+            const stop = screen.getByRole('button', { name: 'Stop' })
+            expect(stop.getAttribute('title')).toBeNull()
+            expect(stop.className).toContain('cursor-pointer')
+            // the words of the tooltip sit beside the button, as on the microphone
+            expect(stop.parentElement?.textContent).toBe('Stop')
+            expect(screen.getByRole('button', { name: 'Record voice prompt' }).className).toContain(
+                'cursor-pointer'
+            )
+            // Send with no text is off: the plain arrow
+            expect(sendButton().className).toContain('cursor-default')
+            type('go on')
+            expect(sendButton().className).toContain('cursor-pointer')
+        } finally {
+            delete (window as any).SpeechRecognition
+        }
+    })
+
+    test('C7: a queued message shows its files, as a sent message does', () => {
+        useMessageQueue.setState({
+            queued: [
+                {
+                    id: 'q1',
+                    sessionId: 's1',
+                    text: 'Also update the docs from these notes',
+                    options: { attachments: [{ id: 'f1', name: 'notes.md' }] },
+                },
+                { id: 'q2', sessionId: 's1', text: 'Then run the tests' },
+            ],
+        })
+        try {
+            render(<QueuedMessages sessionId="s1" isWorking />)
+            const rows = screen.getAllByRole('listitem')
+            expect(rows[0].querySelector('[data-testid="queued-files"]')?.textContent).toBe(
+                'notes.md'
+            )
+            // a message with no file has no chip row
+            expect(rows[1].querySelector('[data-testid="queued-files"]')).toBeNull()
+        } finally {
+            useMessageQueue.setState({ queued: [] })
+        }
     })
 })

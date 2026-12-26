@@ -191,7 +191,7 @@ describe('Functional Pull Requests Workspace (Ticket #587)', () => {
         expect(screen.getByText('4 files changed')).not.toBeNull()
 
         // GitHub external link
-        const githubLink = screen.getByRole('link', { name: /view on github/i })
+        const githubLink = screen.getByRole('link', { name: /open on github/i })
         expect(githubLink).not.toBeNull()
         expect(githubLink.getAttribute('href')).toBe(
             'https://github.com/phasehumans/december/pull/88'
@@ -401,7 +401,7 @@ describe('Functional Pull Requests Workspace (Ticket #587)', () => {
         })
         render(<PullRequestsWorkspace sessionId="sess-gitlab" />)
 
-        expect(screen.getByRole('link', { name: /view on gitlab/i })).not.toBeNull()
+        expect(screen.getByRole('link', { name: /open on gitlab/i })).not.toBeNull()
         expect(screen.queryByText('+0')).toBeNull()
         expect(screen.queryByText('-0')).toBeNull()
         // nothing is known about the diff: no empty Diff Summary box

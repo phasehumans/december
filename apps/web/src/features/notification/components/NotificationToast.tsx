@@ -11,6 +11,7 @@ import { useNotificationLive } from '../hooks/useNotificationLive'
 import { openAppLink } from '../lib/openSession'
 
 import { useAppStore } from '@/app/store'
+import { useExitGhost } from '@/shared/lib/exitGhost'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 
 const SHOW_MS = 6000
@@ -34,7 +35,11 @@ export const NotificationToast: React.FC<{ isAuthenticated: boolean }> = ({ isAu
         return () => window.clearTimeout(timer)
     }, [toast, dismiss])
 
-    if (!toast || typeof document === 'undefined') return null
+    const isShown = Boolean(toast) && typeof document !== 'undefined'
+    // A4: the toast fades out in 120 ms
+    const exitRef = useExitGhost(isShown)
+
+    if (!toast || !isShown) return null
 
     const open = () => {
         if (!toast.isRead) markAsRead.mutate(toast.id)
@@ -47,12 +52,14 @@ export const NotificationToast: React.FC<{ isAuthenticated: boolean }> = ({ isAu
 
     return createPortal(
         <div
+            ref={exitRef}
             role="status"
             aria-live="polite"
+            data-exit="animate-toast-out"
             className={
                 isPhone
-                    ? 'fixed z-[120] left-2 right-2 top-[calc(env(safe-area-inset-top,0px)+8px)] animate-popover-in'
-                    : 'fixed z-[210] right-4 bottom-4 w-[300px] animate-popover-in'
+                    ? 'fixed z-[120] left-2 right-2 top-[calc(env(safe-area-inset-top,0px)+8px)] animate-toast-in'
+                    : 'fixed z-[210] right-4 bottom-4 w-[300px] animate-toast-in'
             }
             style={
                 !isPhone && cornerCardHeight > 0 ? { bottom: 16 + cornerCardHeight + 8 } : undefined
@@ -76,7 +83,7 @@ export const NotificationToast: React.FC<{ isAuthenticated: boolean }> = ({ isAu
                     type="button"
                     aria-label="Dismiss"
                     onClick={dismiss}
-                    className="p-1 rounded-md text-[#8E8D8C] hover:text-[#EDEDEF] hover:bg-[#2A2A2A] outline-none cursor-pointer"
+                    className="p-1 rounded-md text-[#8E8D8C] hover:text-[#EDEDEF] hover:bg-[#2A2A2A] active:bg-[#2A2A2A] outline-none cursor-pointer"
                 >
                     <X className="w-3 h-3" strokeWidth={2} />
                 </button>

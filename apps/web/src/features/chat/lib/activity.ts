@@ -242,7 +242,11 @@ export const latestThoughtSentence = (raw: string): string => {
 
 export const formatElapsed = (ms: number): string => {
     const s = Math.max(0, Math.floor(ms / 1000))
-    return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`
+    if (s < 60) return `${s}s`
+    const two = (value: number) => String(value).padStart(2, '0')
+    // review C9: from one hour it is hours and minutes ("2h 05m"), not "125m 03s"
+    if (s >= 3600) return `${Math.floor(s / 3600)}h ${two(Math.floor((s % 3600) / 60))}m`
+    return `${Math.floor(s / 60)}m ${two(s % 60)}s`
 }
 
 /** long targets keep their end, where the file name is */

@@ -4,7 +4,11 @@ import React, { useEffect, useState } from 'react'
 
 import { StateWord, toPrState } from './pullrequest/PullRequestParts'
 import { PullRequestReview, toStoredSummary } from './pullrequest/PullRequestReview'
-import { WorkspaceCoverState, WorkspaceEmptyState } from './WorkspaceEmptyState'
+import {
+    WorkspaceCoverState,
+    WorkspaceEmptyState,
+    WorkspaceLoadingLines,
+} from './WorkspaceEmptyState'
 import { WorkspaceSubBar } from './WorkspaceSubBar'
 
 import { useAppStore } from '@/app/store'
@@ -96,9 +100,8 @@ export const PullRequestsWorkspace: React.FC<PullRequestsWorkspaceProps> = ({
         // nothing is shown while the first read is on the way, so "No pull request yet"
         // does not flash before the pull request
         if (!data && !query.isError) {
-            return (
-                <div className="flex-1 w-full h-full bg-[var(--ws-bg,#191919)]" aria-busy="true" />
-            )
+            // review R7: grey lines when the read takes more than a moment
+            return <WorkspaceLoadingLines label="Loading the pull request" />
         }
         if (!data) {
             return (
@@ -129,7 +132,8 @@ export const PullRequestsWorkspace: React.FC<PullRequestsWorkspaceProps> = ({
             if (!onSendToChat || !sessionId) return
             setIsAsking(true)
             setAskError(null)
-            const sent = await onSendToChat(ASK_PULL_REQUEST_TEXT)
+            // review R4: a send that fails throws
+            const sent = await onSendToChat(ASK_PULL_REQUEST_TEXT).catch(() => false)
             setIsAsking(false)
             if (!sent) {
                 setAskError('Could not send to the chat. Try again.')
@@ -154,7 +158,7 @@ export const PullRequestsWorkspace: React.FC<PullRequestsWorkspaceProps> = ({
                             aria-busy={isBusy}
                             className={cn(
                                 listActionButtonClass,
-                                'disabled:opacity-60 disabled:cursor-default'
+                                'disabled:opacity-50 disabled:cursor-default'
                             )}
                         >
                             {isBusy ? 'Creating pull request…' : 'Create pull request'}
@@ -196,7 +200,7 @@ export const PullRequestsWorkspace: React.FC<PullRequestsWorkspaceProps> = ({
                     <button
                         type="button"
                         onClick={() => setPicked(null)}
-                        className="-ml-1.5 flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[12px] font-medium text-[#D6D5D4] hover:bg-white/[0.06] hover:text-white outline-none cursor-pointer"
+                        className="-ml-1.5 flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[12px] font-medium text-[#D6D5D4] hover:bg-white/[0.06] active:bg-white/[0.06] hover:text-white outline-none cursor-pointer"
                     >
                         <ChevronLeft className="h-3.5 w-3.5" />
                         Pull requests
@@ -219,7 +223,7 @@ export const PullRequestsWorkspace: React.FC<PullRequestsWorkspaceProps> = ({
 }
 
 const rowClass =
-    'group flex w-full min-w-0 items-center gap-3 rounded-lg px-2.5 py-2 text-left font-sans transition-colors duration-200 hover:bg-white/[0.04] focus-visible:bg-white/[0.04] cursor-pointer outline-none'
+    'group flex w-full min-w-0 items-center gap-3 rounded-lg px-2.5 py-2 text-left font-sans transition-colors hover:bg-white/[0.04] active:bg-white/[0.04] focus-visible:bg-white/[0.04] cursor-pointer outline-none'
 
 /** M2-A: the title; the state word, number and branch under it; lines and time on the right */
 const PullRequestRow: React.FC<{ pullRequest: any; onOpen: () => void }> = ({
@@ -486,7 +490,7 @@ const PullRequestSummary: React.FC<{
                         rel="noopener noreferrer"
                         className={cn(listActionButtonClass, 'self-start')}
                     >
-                        View on {hostLabel}
+                        Open on {hostLabel}
                     </a>
                 )}
                 {children}

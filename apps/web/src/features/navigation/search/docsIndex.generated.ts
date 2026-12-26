@@ -31,6 +31,14 @@ export const DOCS_INDEX: DocsIndexEntry[] = [
         ],
     },
     {
+        slug: 'all-skills',
+        title: 'All skills',
+        keywords: [
+            'find a skill for your task. see what each december skill does and how to install it.',
+            'built-in skills',
+        ],
+    },
+    {
         slug: 'cli',
         title: 'CLI reference',
         keywords: [

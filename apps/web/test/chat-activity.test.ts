@@ -62,6 +62,10 @@ describe('the live line words, as the CLI says them', () => {
     test('elapsed time reads like the CLI', () => {
         expect(formatElapsed(48_000)).toBe('48s')
         expect(formatElapsed(66_000)).toBe('1m 06s')
+        // review C9: from one hour, hours and minutes
+        expect(formatElapsed(3_599_000)).toBe('59m 59s')
+        expect(formatElapsed(3_600_000)).toBe('1h 00m')
+        expect(formatElapsed(7_503_000)).toBe('2h 05m')
     })
 })
 

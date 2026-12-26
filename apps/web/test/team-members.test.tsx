@@ -229,7 +229,7 @@ describe('members page on the team api', () => {
         fireEvent.click(await screen.findByRole('button', { name: 'Remove Arjun Mehta' }))
         expect(writes()).toEqual([])
 
-        expect(screen.getByText('Remove Arjun Mehta?')).toBeDefined()
+        expect(screen.getByText('Remove Arjun Mehta')).toBeDefined()
         // the row button is named "Remove Arjun Mehta", the button of the dialog "Remove"
         fireEvent.submit(screen.getByRole('button', { name: 'Remove' }).closest('form')!)
 
@@ -239,7 +239,7 @@ describe('members page on the team api', () => {
     test('revoke sends the DELETE for that invite', async () => {
         renderPage()
         fireEvent.click(
-            await screen.findByRole('button', { name: 'Revoke the invite of meera@example.com' })
+            await screen.findByRole('button', { name: 'Remove the invite of meera@example.com' })
         )
 
         await waitFor(() => expect(writes()).toEqual(['DELETE /team/invites/inv-1']))
@@ -248,7 +248,7 @@ describe('members page on the team api', () => {
     test('leave sends the DELETE for the own user in the other team', async () => {
         renderPage()
         fireEvent.click(await screen.findByRole('button', { name: 'Leave Kiln Labs' }))
-        expect(screen.getByText('Leave Kiln Labs?')).toBeDefined()
+        expect(screen.getByText('Leave Kiln Labs')).toBeDefined()
         fireEvent.submit(screen.getByRole('button', { name: 'Leave' }).closest('form')!)
 
         await waitFor(() => expect(writes()).toEqual(['DELETE /team/members/u-asha?teamId=team-9']))

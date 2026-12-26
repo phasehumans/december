@@ -29,14 +29,15 @@ export const PlanStrip: React.FC<{
                 <PlanChecklist
                     progress={shown}
                     live={!ready}
-                    className="max-h-[40vh] overflow-y-auto chat-scrollbar px-5 pt-2.5 pb-1"
+                    // review C8: the fade of an opened step row (0 to 1 in 200 ms). No fold
+                    className="max-h-[40vh] overflow-y-auto chat-scrollbar px-5 pt-2.5 pb-1 animate-[chatRowIn_200ms_ease-out_both] motion-reduce:animate-none"
                 />
             )}
             <button
                 type="button"
                 onClick={() => setOpen((value) => !value)}
                 aria-expanded={open}
-                className="flex w-full min-w-0 items-center gap-2 rounded-t-[17px] px-5 pt-[5px] pb-[23px] text-left text-[12px] leading-4 font-medium text-[#7B7A79] cursor-pointer hover:bg-[#1A1A1A] transition-colors"
+                className="flex w-full min-w-0 items-center gap-2 rounded-t-[17px] px-5 pt-[5px] pb-[23px] text-left text-[12px] leading-4 font-medium text-[#7B7A79] cursor-pointer hover:bg-[#1A1A1A] active:bg-[#1A1A1A] transition-colors"
             >
                 <span aria-hidden="true" className="flex max-w-[40%] shrink-0 gap-[3px]">
                     {progress.items.map((item, index) => (

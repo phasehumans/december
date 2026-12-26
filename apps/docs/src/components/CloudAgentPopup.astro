@@ -3,16 +3,21 @@
 // colours and square corners. The clip is on top. Below it is one row: the title and one short
 // line on the left, the "Sign up" button on the right. A small close button is on the corner of
 // the clip.
-// It shows on each visit. From lg (1024px) up it is 320px wide and opens 3 seconds after the page
-// loads. On smaller screens it is the same card at the bottom, as wide as the page content (25px from
-// each side: the 24px page padding and the 1px side rail, so its edges are on the edges of the cards
-// of the page), and it opens when the visitor
-// scrolls past the hero (its button and its video are off the screen). The close button, Escape or the "Sign up" button close it for that visit.
+// It shows on each visit. From sm (640px) up it is the small corner card: 320px wide, 20px from the
+// right and from the bottom. On phones it is the same card at the bottom, as wide as the page content
+// (25px from each side: the 24px page padding and the 1px side rail, so its edges are on the edges of
+// the cards of the page).
+// From lg (1024px) up it opens 3 seconds after the page loads. On smaller screens it opens when the
+// visitor scrolls past the hero (its button and its video are off the screen).
+// The close button, Escape or the "Sign up" button close it for that visit. It also closes when the
+// last section of the page comes into view (the element with data-cloud-agent-end): that section
+// has the same sign-up button, and the card must not cover it or the footer.
 // It has no backdrop and takes no focus.
 
 // The clip of the cloud agent at work. false: the media area is an empty box and the page asks
 // for no file. true: the video below is used. Before you set it to true, add these files to
-// public/illustrations/: cloud-agent.webm, cloud-agent.mp4 and cloud-agent-poster.jpg (1040 x 650).
+// public/illustrations/: cloud-agent.webm and cloud-agent.mp4 (640 x 400: two times the width of
+// the 320px card, about 0.9 MB each) and cloud-agent-poster.jpg (1040 x 650).
 const CLIP_READY = true;
 
 const CLIP_WEBM = '/illustrations/cloud-agent.webm';
@@ -20,7 +25,7 @@ const CLIP_MP4 = '/illustrations/cloud-agent.mp4';
 const CLIP_POSTER = '/illustrations/cloud-agent-poster.jpg';
 
 interface Props {
-  /** The sign-up page of the web app: the same URL as the hero "Get Started" button. */
+  /** The sign-up page of the web app: the same URL as the hero "Get started" button. */
   signupUrl: string;
 }
 
@@ -31,9 +36,9 @@ const { signupUrl } = Astro.props;
   id="cloud-agent-popup"
   aria-label="Try December Cloud"
   hidden
-  class="cloud-agent-popup group fixed right-[25px] bottom-3 left-[25px] z-40 mx-auto max-w-[440px] border border-[#cbd5e1] bg-white font-sans shadow-[0_1px_2px_rgba(9,10,15,0.04),0_12px_32px_-8px_rgba(9,10,15,0.14)] lg:right-5 lg:bottom-5 lg:left-auto lg:mx-0 lg:w-[320px] lg:max-w-none"
+  class="cloud-agent-popup group fixed right-[25px] bottom-3 left-[25px] z-40 mx-auto max-w-[440px] border border-[#cbd5e1] bg-white font-sans shadow-[0_1px_2px_rgba(9,10,15,0.04),0_12px_32px_-8px_rgba(9,10,15,0.14)] sm:right-5 sm:bottom-5 sm:left-auto sm:mx-0 sm:w-[320px] sm:max-w-none"
 >
-  <!-- Media area, 1040 x 650. The clip is dark UI, so with the clip on the box is dark before the
+  <!-- Media area, 16:10 (the clip is 640 x 400, the poster 1040 x 650). The clip is dark UI, so with the clip on the box is dark before the
        poster loads. The video has no src and no poster here: the script sets them when the card
        opens, so the first load of the page does not pay for the clip. -->
   <!-- -mx-px -mt-px: the clip covers the card's light border on the top and the sides, or the
@@ -45,8 +50,8 @@ const { signupUrl } = Astro.props;
         data-poster={CLIP_POSTER}
         aria-label="December Cloud at work: the agent writes code and tests the app on its own computer"
         class="block h-full w-full object-cover"
-        width="1040"
-        height="650"
+        width="640"
+        height="400"
         muted
         playsinline
         preload="none"
@@ -60,16 +65,20 @@ const { signupUrl } = Astro.props;
   )}
 
   <!-- With a mouse the close button shows only while the pointer is on the card, or when the
-       button has keyboard focus. Touch screens have no hover, so there it always shows. -->
+       button has keyboard focus. Touch screens have no hover, so there it always shows.
+       The button takes a tap on 40px. The dark square you see is the span inside it: 24px,
+       6px from the top and the right of the card, as before. -->
   <button
     type="button"
     data-cloud-agent-close
     aria-label="Close"
-    class="absolute top-1.5 right-1.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-none bg-[#090a0f]/60 text-white transition-[opacity,background-color] group-hover:opacity-100 hover:bg-[#090a0f]/85 focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#87b2f4]"
+    class="group/close absolute -top-0.5 -right-0.5 inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-none text-white transition-opacity group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 focus-visible:outline-none"
   >
-    <svg aria-hidden="true" viewBox="0 0 12 12" class="h-3 w-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square">
-      <path d="M2.5 2.5l7 7M9.5 2.5l-7 7"></path>
-    </svg>
+    <span class="inline-flex h-6 w-6 items-center justify-center bg-[#090a0f]/60 transition-colors group-hover/close:bg-[#090a0f]/85 group-focus-visible/close:outline-2 group-focus-visible/close:outline-offset-2 group-focus-visible/close:outline-[#87b2f4]">
+      <svg aria-hidden="true" viewBox="0 0 12 12" class="h-3 w-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square">
+        <path d="M2.5 2.5l7 7M9.5 2.5l-7 7"></path>
+      </svg>
+    </span>
   </button>
 
   <div class="flex items-center justify-between gap-3 py-[9px] pr-[9px] pl-3">
@@ -112,16 +121,19 @@ const { signupUrl } = Astro.props;
   const OPEN_DELAY_MS = 3000;
   // The lg breakpoint of the landing page (Tailwind default)
   const DESKTOP_QUERY = '(min-width: 1024px)';
-  // Below lg the card covers a large part of the screen: it waits until the last part of the hero
+  // Below lg the card covers a part of the hero: it waits until the last part of the hero
   // (the video in index.astro) is above the screen. Then the card is the only sign-up button and
   // the only video in view.
   const HERO_END_ID = 'hero-media-placeholder';
+  // The last section of the page (index.astro). When it comes into view, the card closes.
+  const PAGE_END_SELECTOR = '[data-cloud-agent-end]';
   // Used only if the page has no hero video: the share of the screen height to scroll
   const PHONE_SCROLL_SHARE = 1;
 
   let openTimer: ReturnType<typeof setTimeout> | undefined;
   let removeKeyListener: (() => void) | undefined;
   let removeScrollListener: (() => void) | undefined;
+  let endObserver: IntersectionObserver | undefined;
 
   // The card shows on each visit to the home page. The close button, Escape or "Sign up" close it for
   // this visit only: nothing is saved, so the next load of the page shows it again. The value
@@ -155,6 +167,8 @@ const { signupUrl } = Astro.props;
     removeKeyListener = undefined;
     removeScrollListener?.();
     removeScrollListener = undefined;
+    endObserver?.disconnect();
+    endObserver = undefined;
 
     const card = document.getElementById('cloud-agent-popup');
     if (!card || wasClosed()) return;
@@ -165,8 +179,15 @@ const { signupUrl } = Astro.props;
 
     const close = () => {
       rememberClosed();
+      // A card that is not open yet does not open later in this visit
+      if (openTimer) clearTimeout(openTimer);
+      removeScrollListener?.();
+      removeScrollListener = undefined;
+      endObserver?.disconnect();
+      endObserver = undefined;
       removeKeyListener?.();
       removeKeyListener = undefined;
+      if (card.hidden) return;
       card.removeAttribute('data-open');
       const video = card.querySelector<HTMLVideoElement>('[data-cloud-agent-clip]');
       video?.pause();
@@ -180,8 +201,13 @@ const { signupUrl } = Astro.props;
       if (wasClosed() || !card.hidden) return;
       card.hidden = false;
       startClip(card);
-      // Two frames: the browser must draw the closed state first, or there is no slide
-      requestAnimationFrame(() => requestAnimationFrame(() => card.setAttribute('data-open', '')));
+      // Two frames: the browser must draw the closed state first, or there is no slide.
+      // Not when the card closed in these two frames (the page was restored at its end).
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (!wasClosed()) card.setAttribute('data-open', '');
+        }),
+      );
 
       const onKeyDown = (event: KeyboardEvent) => {
         if (event.key === 'Escape') close();
@@ -198,6 +224,17 @@ const { signupUrl } = Astro.props;
       ?.addEventListener('ended', close);
     // The link opens the sign-up page itself: only remember that the card is done
     card.querySelector<HTMLElement>('[data-cloud-agent-signup]')?.addEventListener('click', rememberClosed);
+
+    // The last section has the same sign-up button. When its first line comes into view, the card
+    // closes, so it does not cover that button or the footer. A visitor who is at the end of the
+    // page before the card opens does not get the card.
+    const pageEnd = document.querySelector(PAGE_END_SELECTOR);
+    if (pageEnd && 'IntersectionObserver' in window) {
+      endObserver = new IntersectionObserver((entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) close();
+      });
+      endObserver.observe(pageEnd);
+    }
 
     if (window.matchMedia(DESKTOP_QUERY).matches) {
       openTimer = setTimeout(open, OPEN_DELAY_MS);

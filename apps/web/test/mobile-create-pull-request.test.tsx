@@ -93,7 +93,7 @@ describe('session sheet: the same rows as the desktop menu', () => {
             'Copy link',
             'Pin',
             'Rename',
-            'Edit tags',
+            'Edit tag',
             'Session insights',
             'Give feedback',
             'Report session',

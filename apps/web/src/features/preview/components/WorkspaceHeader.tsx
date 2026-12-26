@@ -10,7 +10,10 @@ import type { WorkspaceHeaderProps } from '@/features/preview/types'
 import { useAppStore } from '@/app/store'
 import { sessionAPI } from '@/features/sessions/api/session'
 import { SessionTagsModal } from '@/features/sessions/components/SessionTagsModal'
+import { getErrorMessage } from '@/features/sessions/hooks/useSessionListMutations'
+import { ErrorAlert } from '@/shared/components/ui/ErrorAlert'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
+import { useTimedMessage } from '@/shared/lib/useTimedMessage'
 
 export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
     isSidebarCollapsed,
@@ -31,6 +34,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
     const [titleInput, setTitleInput] = useState('')
     const [isTagModalOpen, setIsTagModalOpen] = useState(false)
     const [isUpdatingTag, setIsUpdatingTag] = useState(false)
+    // review R2: a failed rename or tag save says so, with the line of the Sessions list
+    const [actionError, setActionError] = useTimedMessage()
 
     const currentTitle = projectName || 'New session'
 
@@ -70,6 +75,9 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
             await sessionAPI.renameSession(projectId, trimmed)
         } catch (error) {
             console.error('Failed to rename session', error)
+            // the old title comes back: the store has no fresh value of its own to read
+            useAppStore.getState().setActiveProjectName(projectName ?? null)
+            setActionError(getErrorMessage(error, 'Could not rename the session'))
         } finally {
             queryClient.invalidateQueries({ queryKey: ['session', projectId] })
             queryClient.invalidateQueries({ queryKey: ['sessions'] })
@@ -105,6 +113,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
             await sessionAPI.updateSessionTags(projectId, tags)
         } catch (error) {
             console.error('Failed to update session tags', error)
+            setActionError(getErrorMessage(error, 'Could not update the tags'))
         } finally {
             setIsUpdatingTag(false)
             queryClient.invalidateQueries({ queryKey: ['session', projectId] })
@@ -130,10 +139,17 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                         className="text-[13px] font-normal text-white bg-[#141414] border border-[#383736] rounded-md px-2 py-0.5 outline-none [field-sizing:content] min-w-[120px] max-w-[280px] sm:max-w-[400px] selection:bg-[#383736] selection:text-white"
                     />
                 ) : (
-                    <Tooltip content="Double-click to rename" position="bottom" align="start">
+                    // min-w-0: a long title shrinks and ends with "…"; the tag, the repo
+                    // chip and the ⋯ menu after it keep their width
+                    <Tooltip
+                        content="Double-click to rename"
+                        position="bottom"
+                        align="start"
+                        className="min-w-0"
+                    >
                         <span
                             onDoubleClick={startEditingTitle}
-                            className="text-[13px] font-normal text-[#D6D5D4] hover:text-white hover:bg-[#242323] px-2 py-1 rounded-md transition-colors cursor-pointer truncate max-w-[280px] sm:max-w-[400px] tracking-tight select-none block"
+                            className="text-[13px] font-normal text-[#D6D5D4] hover:text-white hover:bg-[#242323] active:bg-[#242323] px-2 py-1 rounded-md transition-colors cursor-pointer truncate max-w-[280px] sm:max-w-[400px] tracking-tight select-none block"
                         >
                             {currentTitle}
                         </span>
@@ -151,7 +167,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                     <Tooltip content="Double-click to edit tag" position="bottom">
                         <span
                             onDoubleClick={() => setIsTagModalOpen(true)}
-                            className="px-2 py-0.5 rounded-md text-[11px] font-mono font-medium text-[#949494] bg-[#262626] border-none shrink-0 select-none cursor-pointer hover:text-white hover:bg-[#303030] transition-colors"
+                            className="px-2 py-0.5 rounded-md text-[11px] font-mono font-medium text-[#949494] bg-[#262626] border-none shrink-0 select-none cursor-pointer hover:text-white hover:bg-[#303030] active:bg-[#303030] transition-colors"
                         >
                             {sessionTag}
                         </span>
@@ -161,7 +177,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                         <button
                             type="button"
                             onClick={() => setIsTagModalOpen(true)}
-                            className="text-[11px] font-mono font-medium text-[#7B7A79] hover:text-[#949494] hover:bg-[#242323] px-1.5 py-0.5 rounded-md transition-colors cursor-pointer"
+                            className="text-[11px] font-mono font-medium text-[#7B7A79] hover:text-[#949494] hover:bg-[#242323] active:bg-[#242323] px-1.5 py-0.5 rounded-md transition-colors cursor-pointer"
                         >
                             + tag
                         </button>
@@ -199,6 +215,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 onClose={() => setIsTagModalOpen(false)}
                 onSave={handleSaveTag}
             />
+            <ErrorAlert message={actionError} onClear={() => setActionError(null)} />
         </header>
     )
 }

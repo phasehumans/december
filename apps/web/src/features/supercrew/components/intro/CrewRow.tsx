@@ -29,7 +29,7 @@ export const CrewHeads: React.FC<{
                     onClick={() => onPick(ROLE_OF[name])}
                     className={cn(
                         'flex h-8 w-7 shrink-0 items-center justify-center rounded-[8px] transition-colors cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[#87b2f4]',
-                        on ? 'bg-[#2A2A2A]' : 'hover:bg-[#232323]'
+                        on ? 'bg-[#2A2A2A]' : 'hover:bg-[#232323] active:bg-[#232323]'
                     )}
                 >
                     {/* a head fills the lower part of its picture, so it is moved up to the middle */}

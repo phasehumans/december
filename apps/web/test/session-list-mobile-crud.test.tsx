@@ -99,7 +99,7 @@ describe('SessionListRow', () => {
         // the shared session menu uses menu roles, so arrow keys work in it
         fireEvent.click(screen.getByRole('menuitem', { name: /Rename/i }))
         expect(handlers.onOpenRename).toHaveBeenCalled()
-        fireEvent.click(screen.getByRole('menuitem', { name: /Tags/i }))
+        fireEvent.click(screen.getByRole('menuitem', { name: /Edit tag/i }))
         expect(handlers.onOpenTags).toHaveBeenCalled()
         fireEvent.click(screen.getByRole('menuitem', { name: /^\s*Archive$/i }))
         expect(handlers.onToggleArchiveFromMenu).toHaveBeenCalled()
@@ -120,7 +120,7 @@ describe('SessionListRow', () => {
             'New session in this repository',
             'Copy link',
             'Rename',
-            'Edit tags',
+            'Edit tag',
             'Session insights',
             'Give feedback',
             'Report session',
@@ -143,7 +143,7 @@ describe('SessionListRow', () => {
         expect(rows).toEqual([
             'Copy link',
             'Rename',
-            'Edit tags',
+            'Edit tag',
             'Stop session',
             'Archive',
             'Delete',
@@ -213,7 +213,7 @@ describe('SessionListRow', () => {
                 'New session in this repository',
                 'Copy link',
                 'Rename',
-                'Edit tags',
+                'Edit tag',
                 'Stop session',
                 'Archive',
                 'Delete',

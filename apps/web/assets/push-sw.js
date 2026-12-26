@@ -6,43 +6,174 @@
 /** how long an open December page has to answer the worker (a sleeping page does not) */
 const ASK_PAGE_MS = 400
 
+/** how long the offline page waits for an answer to one try, and the time between its own tries */
+const OFFLINE_TRY_MS = 8000
+const OFFLINE_EVERY_MS = 10000
+/** the least time the button shows "Trying", so a tap always shows that it did something */
+const OFFLINE_TRYING_MS = 1400
+
+// One inline page: it must show with no network. The drawing is the December mark, half
+// drawn, in the format of ListArt (ListParts.tsx). The font file comes from the browser's
+// file cache, if it is there.
 const OFFLINE_PAGE = `<!doctype html>
 <html lang="en">
     <head>
         <meta charset="UTF-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
         <meta name="theme-color" content="#141414" />
         <title>December</title>
         <style>
+            @font-face {
+                font-family: 'Geist';
+                src: url('/assets/fonts/Geist-latin.woff2') format('woff2');
+                font-weight: 100 900;
+                font-style: normal;
+                font-display: swap;
+            }
+            html {
+                height: 100%;
+                background: #141414;
+            }
             body {
+                box-sizing: border-box;
                 margin: 0;
-                min-height: 100vh;
+                min-height: 100%;
                 min-height: 100dvh;
+                padding: env(safe-area-inset-top) calc(24px + env(safe-area-inset-right))
+                    env(safe-area-inset-bottom) calc(24px + env(safe-area-inset-left));
                 display: flex;
                 flex-direction: column;
                 align-items: center;
                 justify-content: center;
-                gap: 16px;
+                text-align: center;
                 background: #141414;
-                color: #ededed;
-                font: 500 15px/1.4 system-ui, sans-serif;
+                color: #d6d5c9;
+                font-family: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+                -webkit-font-smoothing: antialiased;
+            }
+            svg {
+                width: 160px;
+                height: 140px;
+                max-width: 100%;
+                margin-bottom: 20px;
+                color: #8a8987;
+            }
+            h1 {
+                margin: 0;
+                font-size: 17px;
+                font-weight: 500;
+                line-height: 1.5;
+            }
+            p {
+                margin: 6px 0 0;
+                font-size: 13.5px;
+                line-height: 1.5;
+                color: #7b7a79;
             }
             button {
-                border: 0;
+                margin-top: 16px;
+                display: inline-flex;
+                align-items: center;
+                gap: 7px;
+                border: 1px solid #383736;
                 border-radius: 8px;
-                padding: 8px 14px;
-                background: #ededed;
-                color: #141414;
-                font: 500 13px/1.4 system-ui, sans-serif;
+                padding: 4px 12px;
+                background: none;
+                color: #d6d5c9;
+                font: inherit;
+                font-size: 12.5px;
+                font-weight: 500;
+                line-height: 1.5;
                 cursor: pointer;
+                -webkit-tap-highlight-color: transparent;
+            }
+            button:hover {
+                background: #242323;
+            }
+            button:disabled {
+                cursor: default;
+                background: none;
+            }
+            button i {
+                width: 11px;
+                height: 11px;
+                box-sizing: border-box;
+                border-radius: 50%;
+                border: 1.5px solid #5a5a5a;
+                border-top-color: #d6d5c9;
+                animation: spin 0.7s linear infinite;
+            }
+            @keyframes spin {
+                to {
+                    transform: rotate(360deg);
+                }
             }
         </style>
     </head>
     <body>
-        <div>You're offline</div>
-        <button type="button" onclick="location.reload()">Try again</button>
+        <svg viewBox="0 0 128 112" fill="none" stroke="currentColor" stroke-width="1.92" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <defs>
+                <filter id="wobble" x="-8%" y="-8%" width="116%" height="116%">
+                    <feTurbulence type="fractalNoise" baseFrequency="0.045" numOctaves="2" seed="7" result="noise" />
+                    <feDisplacementMap in="SourceGraphic" in2="noise" scale="3.4" xChannelSelector="R" yChannelSelector="G" />
+                </filter>
+            </defs>
+            <g filter="url(#wobble)">
+                <path d="M64 56L64 25.2M64 35.3L72.7 30.2M64 35.3L55.3 30.2" />
+                <path d="M64 56L90.7 40.6M81.9 45.7L90.7 50.7M81.9 45.7L81.9 35.6" />
+                <path d="M64 56L37.3 40.6M46.1 45.7L46.1 35.6M46.1 45.7L37.3 50.7" />
+                <path d="M64 56L90.7 71.4M81.9 66.4L81.9 76.4M81.9 66.4L90.7 61.3" stroke-dasharray="5 6" />
+                <path d="M64 56L64 86.8M64 76.7L55.3 81.8M64 76.7L72.7 81.8" stroke-dasharray="5 6" />
+                <path d="M64 56L37.3 71.4M46.1 66.4L37.3 61.3M46.1 66.4L46.1 76.4" stroke-dasharray="5 6" />
+            </g>
+        </svg>
+        <h1>You're offline</h1>
+        <p>Your sessions keep running.</p>
+        <button type="button" id="retry">Try again</button>
         <script>
-            addEventListener('online', () => location.reload())
+            const button = document.getElementById('retry')
+            let running = null
+            // asks the server for this page. any answer means the connection is back
+            const tryNow = () => {
+                if (running) return running
+                const stop = new AbortController()
+                const timer = setTimeout(() => stop.abort(), ${OFFLINE_TRY_MS})
+                running = fetch(location.href, {
+                    method: 'HEAD',
+                    mode: 'no-cors',
+                    cache: 'no-store',
+                    signal: stop.signal,
+                })
+                    .then(
+                        () => true,
+                        () => false
+                    )
+                    .then((isBack) => {
+                        clearTimeout(timer)
+                        running = null
+                        if (isBack) location.reload()
+                        return isBack
+                    })
+                return running
+            }
+            button.addEventListener('click', () => {
+                if (button.disabled) return
+                button.disabled = true
+                button.innerHTML = '<i></i>Trying'
+                const moment = new Promise((resolve) => setTimeout(resolve, ${OFFLINE_TRYING_MS}))
+                Promise.all([tryNow(), moment]).then(([isBack]) => {
+                    // back: the page loads again, so the button stays as it is
+                    if (isBack) return
+                    button.disabled = false
+                    button.textContent = 'Try again'
+                })
+            })
+            const tryIfShown = () => {
+                if (document.visibilityState === 'visible') tryNow()
+            }
+            addEventListener('online', tryNow)
+            document.addEventListener('visibilitychange', tryIfShown)
+            setInterval(tryIfShown, ${OFFLINE_EVERY_MS})
         </script>
     </body>
 </html>`

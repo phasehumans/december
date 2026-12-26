@@ -39,6 +39,7 @@ import { repoKey, useConnectedRepos } from '@/features/profile/hooks/useConnecte
 import { usePreferences } from '@/features/profile/lib/preferences'
 import { sessionAPI } from '@/features/sessions/api/session'
 import { Icons } from '@/shared/components/ui/Icons'
+import { errorText } from '@/shared/lib/apiErrorMessage'
 import { cssRect, viewportSize } from '@/shared/lib/pageZoom'
 
 // the balance a session needs to start on credits (the server's default
@@ -273,8 +274,7 @@ export const usePromptInputController = ({
                 setRepoNote(refusal)
                 return null
             }
-            const reason =
-                error instanceof Error && error.message ? error.message : 'Upload failed.'
+            const reason = errorText(error, 'Could not upload the file')
             if (attachmentNoteTimerRef.current) clearTimeout(attachmentNoteTimerRef.current)
             setRefusedAttachment(current)
             setAttachmentNote(current ? `${current.name}: ${reason}` : reason)
@@ -1090,6 +1090,14 @@ export const usePromptInputController = ({
         }
     }, [])
 
+    /** review C5: a microphone the browser blocks says so in the grey line over the box */
+    const handleVoiceError = useCallback((error: string) => {
+        if (error !== 'not-allowed' && error !== 'service-not-allowed') return
+        if (attachmentNoteTimerRef.current) clearTimeout(attachmentNoteTimerRef.current)
+        setAttachmentNote('Microphone is blocked in the browser')
+        attachmentNoteTimerRef.current = setTimeout(() => setAttachmentNote(null), 5000)
+    }, [])
+
     return {
         input,
         textareaRef,
@@ -1132,6 +1140,7 @@ export const usePromptInputController = ({
         handleKeyDown,
         handleVoiceTranscript,
         handleVoiceStateChange,
+        handleVoiceError,
         handleAuthCheck,
         selectedModel,
         setSelectedModel,

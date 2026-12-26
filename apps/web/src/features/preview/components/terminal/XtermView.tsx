@@ -71,7 +71,7 @@ const FIND_DECORATIONS = {
 }
 
 const findIconButtonClass =
-    'shrink-0 flex items-center justify-center w-5 h-5 rounded-md text-[#B9B8B6] hover:text-white hover:bg-[#2A2A2A] outline-none cursor-pointer disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent'
+    'shrink-0 flex items-center justify-center w-5 h-5 rounded-md text-[#B9B8B6] hover:text-white hover:bg-[#2A2A2A] active:bg-[#2A2A2A] outline-none cursor-pointer disabled:opacity-50 disabled:cursor-default disabled:hover:bg-transparent disabled:active:bg-transparent'
 
 const writeClipboard = (text: string) => {
     if (!text || typeof navigator === 'undefined' || !navigator.clipboard) return
@@ -336,7 +336,7 @@ export const XtermView: React.FC<XtermViewProps> = ({
                     data-testid="terminal-find"
                     className="absolute top-2 right-3 z-20 w-[320px] max-w-[calc(100%-24px)] flex items-center gap-1 p-1.5 rounded-lg bg-[#1F1F1F] border border-[#2C2C2C] shadow-[0_8px_24px_rgba(0,0,0,0.45)] text-[12px] text-[#8F8E8D] font-sans"
                 >
-                    <div className="flex-1 min-w-0 flex items-center rounded-md border border-[#2E2D2C] bg-[#141414] focus-within:border-[#3A5A8C] px-2 h-[26px]">
+                    <div className="flex-1 min-w-0 flex items-center rounded-md border border-[#2E2D2C] bg-[#141414] focus-within:border-[#5A5A5A] px-2 h-[26px]">
                         <input
                             ref={searchInputRef}
                             type="text"
@@ -409,7 +409,7 @@ export const XtermView: React.FC<XtermViewProps> = ({
                     onMouseUp={(event) => event.stopPropagation()}
                     onClick={addToChat}
                     style={{ top: picked.top, left: picked.left }}
-                    className="absolute z-20 px-2.5 py-1 rounded-[7px] bg-[#262626] text-[12px] font-medium text-white font-sans shadow-[0_4px_14px_rgba(0,0,0,0.45)] hover:bg-[#2E2E2E] outline-none cursor-pointer"
+                    className="absolute z-20 px-2.5 py-1 rounded-[7px] bg-[#262626] text-[12px] font-medium text-white font-sans shadow-[0_4px_14px_rgba(0,0,0,0.45)] hover:bg-[#2E2E2E] active:bg-[#2E2E2E] outline-none cursor-pointer"
                 >
                     Add to chat
                 </button>

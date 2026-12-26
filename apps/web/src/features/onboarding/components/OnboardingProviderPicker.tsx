@@ -136,7 +136,7 @@ export const OnboardingProviderPicker: React.FC<OnboardingProviderPickerProps> =
                 aria-haspopup="listbox"
                 aria-expanded={isOpen}
                 aria-controls={listId}
-                className={`w-full h-9 px-3 flex items-center justify-between gap-2 rounded-md border bg-[#141414] font-sans text-[13px] text-left transition-colors cursor-pointer disabled:opacity-50 outline-none focus-visible:border-[#525252] ${
+                className={`w-full h-9 px-3 flex items-center justify-between gap-2 rounded-md border bg-[#141414] font-sans text-[13px] text-left transition-colors cursor-pointer disabled:opacity-50 outline-none focus-visible:border-[#5A5A5A] ${
                     isOpen ? 'border-[#383736]' : 'border-[#2A2A2A] hover:border-[#383736]'
                 }`}
             >

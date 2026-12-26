@@ -131,6 +131,8 @@ export const usePlugins = (options: { withMarketplace?: boolean } = {}) => {
         plugins: query.data ?? [],
         isLoading: query.isPending,
         loadFailed: query.isError && !query.data,
+        retry: query.refetch,
+        retryMarketplace: marketplace.refetch,
         marketplaces: marketplace.data ?? [],
         marketplaceLoading: withMarketplace && marketplace.isPending,
         marketplaceFailed: marketplace.isError && !marketplace.data,

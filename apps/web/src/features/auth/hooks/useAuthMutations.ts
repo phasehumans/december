@@ -1,5 +1,6 @@
 import { useGoogleLogin } from '@react-oauth/google'
 import { useMutation } from '@tanstack/react-query'
+import React from 'react'
 
 import { authAPI } from '@/features/auth/api/auth'
 import { GOOGLE_FAILED, getAuthErrorMessage } from '@/features/auth/authErrors'
@@ -91,12 +92,17 @@ export const useAuthMutations = ({
         },
     })
 
-    const googleLogin = useGoogleLogin({
+    // U6: the Google window is open and has not answered yet ("Opening Google…")
+    const [isGoogleOpening, setIsGoogleOpening] = React.useState(false)
+
+    const openGoogle = useGoogleLogin({
         flow: 'auth-code',
         onSuccess: (codeResponse) => {
+            setIsGoogleOpening(false)
             googleMutation.mutate({ code: codeResponse.code })
         },
         onError: (errorResponse) => {
+            setIsGoogleOpening(false)
             console.error('Google OAuth error:', errorResponse)
             setErrorMessage(
                 errorResponse?.error === 'access_denied'
@@ -105,12 +111,19 @@ export const useAuthMutations = ({
             )
         },
         onNonOAuthError: (nonOAuthError) => {
+            setIsGoogleOpening(false)
             if (nonOAuthError.type === 'popup_closed') {
                 return
             }
             console.error('Google OAuth non-oauth error:', nonOAuthError)
         },
     })
+
+    const googleLogin = () => {
+        // with no Google script on the page nothing opens, so the button keeps its words
+        if ('google' in window) setIsGoogleOpening(true)
+        openGoogle()
+    }
 
     const githubLogin = () => {
         const clientId = getGithubClientId()
@@ -146,6 +159,7 @@ export const useAuthMutations = ({
         resetPasswordMutation,
         googleMutation,
         googleLogin,
+        isGoogleOpening,
         githubMutation,
         githubLogin,
         isAuthPending,

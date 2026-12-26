@@ -3,6 +3,7 @@ import React from 'react'
 
 import type { PromptInputProps } from '@/features/home/types'
 
+import { attachmentKey } from '@/features/chat/lib/promptRequest'
 import { SessionMentionMenu } from '@/features/home/components/SessionMentionMenu'
 import { usePromptInputController } from '@/features/home/hooks/usePromptInputController'
 import { nextTextBelow, textWraps } from '@/features/home/lib/promptRefs'
@@ -139,8 +140,8 @@ export const PromptInput: React.FC<
             <div
                 className={`
         relative group rounded-[17px] bg-[#1F1F1F] border border-[#313131]
-        focus-within:border-white/10 focus-within:bg-[#1F1F1F]
-        transition-colors duration-300 ease-out flex flex-col
+        focus-within:border-[#454443] focus-within:bg-[#1F1F1F]
+        transition-colors duration-150 ease-out flex flex-col
       `}
             >
                 <div
@@ -149,7 +150,7 @@ export const PromptInput: React.FC<
                     {selectedRepos.map((repo, idx) => (
                         <div
                             key={idx}
-                            className="flex items-center gap-1.5 text-[#E8E8E8] font-sans text-xs font-medium mr-1.5 mb-1 bg-[#2A2928] px-2 py-0.5 rounded-[6px]"
+                            className="flex items-center gap-1.5 text-[#E8E8E8] font-sans text-xs font-medium mr-1.5 mb-1 bg-[#2A2928] px-2 py-0.5 rounded-[6px] animate-chat-row-in"
                         >
                             <Icons.Github className="w-3.5 h-3.5 text-white" />
                             <span className="text-[12.5px] leading-relaxed">
@@ -161,7 +162,7 @@ export const PromptInput: React.FC<
                                     e.stopPropagation()
                                     handleRemoveRepo(idx)
                                 }}
-                                className="text-[#8F8E8D] hover:text-white transition-colors ml-0.5"
+                                className="relative tap-area text-[#8F8E8D] hover:text-white transition-colors ml-0.5"
                                 title="Remove repository"
                             >
                                 <Icons.X className="w-3 h-3" />
@@ -170,7 +171,7 @@ export const PromptInput: React.FC<
                     ))}
 
                     {selectedRepos.length > 0 && (
-                        <div className="flex items-center gap-1.5 bg-[#2A2928] text-[#E8E8E8] font-sans text-xs font-medium mr-1.5 mb-1 px-2 py-0.5 rounded-[6px]">
+                        <div className="flex items-center gap-1.5 bg-[#2A2928] text-[#E8E8E8] font-sans text-xs font-medium mr-1.5 mb-1 px-2 py-0.5 rounded-[6px] animate-chat-row-in">
                             <GitBranch className="w-3.5 h-3.5 text-[#8F8E8D]" />
                             <input
                                 type="text"
@@ -188,7 +189,7 @@ export const PromptInput: React.FC<
                     )}
 
                     {issueChip && (
-                        <div className="flex items-center gap-1.5 text-[#E8E8E8] font-sans text-xs font-medium mr-1.5 mb-1 bg-[#2A2928] px-2 py-0.5 rounded-[6px]">
+                        <div className="flex items-center gap-1.5 text-[#E8E8E8] font-sans text-xs font-medium mr-1.5 mb-1 bg-[#2A2928] px-2 py-0.5 rounded-[6px] animate-chat-row-in">
                             <span className="text-[12.5px] leading-relaxed" title={issueChip.url}>
                                 {issueChip.label}
                             </span>
@@ -198,7 +199,7 @@ export const PromptInput: React.FC<
                                     e.stopPropagation()
                                     dismissIssue()
                                 }}
-                                className="text-[#8F8E8D] hover:text-white transition-colors ml-0.5"
+                                className="relative tap-area text-[#8F8E8D] hover:text-white transition-colors ml-0.5"
                                 aria-label={`Remove ${issueChip.label}`}
                             >
                                 <Icons.X className="w-3 h-3" />
@@ -209,7 +210,7 @@ export const PromptInput: React.FC<
                     {slash.chips.map((chip) => (
                         <div
                             key={chip.id}
-                            className="flex items-center gap-1.5 text-[#E8E8E8] font-sans text-xs font-medium mr-1.5 mb-1 bg-[#2A2928] px-2 py-0.5 rounded-[6px]"
+                            className="flex items-center gap-1.5 text-[#E8E8E8] font-sans text-xs font-medium mr-1.5 mb-1 bg-[#2A2928] px-2 py-0.5 rounded-[6px] animate-chat-row-in"
                         >
                             <span className="text-[12.5px] leading-relaxed">{chip.label}</span>
                             <button
@@ -218,7 +219,7 @@ export const PromptInput: React.FC<
                                     e.stopPropagation()
                                     slash.removeChip(chip.id)
                                 }}
-                                className="text-[#8F8E8D] hover:text-white transition-colors ml-0.5"
+                                className="relative tap-area text-[#8F8E8D] hover:text-white transition-colors ml-0.5"
                                 aria-label={`Remove ${chip.label}`}
                             >
                                 <Icons.X className="w-3 h-3" />
@@ -228,10 +229,10 @@ export const PromptInput: React.FC<
 
                     {attachments.map((file, index) => (
                         <div
-                            key={`${file.name}-${index}`}
+                            key={attachmentKey(file)}
                             // the file the server refused shows in the error colour
                             {...(file === refusedAttachment ? { 'data-refused': 'true' } : {})}
-                            className={`flex items-center gap-1.5 font-sans text-xs font-medium mr-1.5 mb-1 bg-[#2A2928] px-2 py-0.5 rounded-[6px] max-w-full ${file === refusedAttachment ? 'text-[#F87171]' : 'text-[#E8E8E8]'}`}
+                            className={`flex items-center gap-1.5 font-sans text-xs font-medium mr-1.5 mb-1 bg-[#2A2928] px-2 py-0.5 rounded-[6px] max-w-full animate-chat-row-in ${file === refusedAttachment ? 'text-[#F87171]' : 'text-[#E8E8E8]'}`}
                         >
                             <span className="text-[12.5px] leading-relaxed truncate max-w-[180px]">
                                 {file.name}
@@ -242,7 +243,7 @@ export const PromptInput: React.FC<
                                     e.stopPropagation()
                                     removeAttachment(index)
                                 }}
-                                className="text-[#8F8E8D] hover:text-white transition-colors ml-0.5"
+                                className="relative tap-area text-[#8F8E8D] hover:text-white transition-colors ml-0.5"
                                 aria-label={`Remove ${file.name}`}
                             >
                                 <Icons.X className="w-3 h-3" />
@@ -283,7 +284,7 @@ export const PromptInput: React.FC<
                             }
                             className={`
                     w-full bg-transparent text-[#D6D5D4] placeholder-[#949494] caret-white
-                    resize-none focus:outline-none z-10 font-sans text-[14px] leading-relaxed p-0 m-0 border-none
+                    resize-none focus:outline-none z-10 font-sans text-[14px] max-md:text-[16px] leading-relaxed p-0 m-0 border-none
                     [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden
                   `}
                             rows={minimized ? 1 : 3}
@@ -323,7 +324,7 @@ export const PromptInput: React.FC<
                                 ))
                             ) : (
                                 <div className="px-2.5 py-[5px] text-[13px] text-[#8E8D8C]">
-                                    No options match
+                                    No results
                                 </div>
                             )}
                         </div>

@@ -285,7 +285,7 @@ describe('plugins tab', () => {
         expect(screen.getByText('Picked by December.')).toBeDefined()
         expect(await screen.findByText('Playwright')).toBeDefined()
         expect(screen.getByText('GitHub')).toBeDefined()
-        expect(screen.getByRole('link', { name: 'View on GitHub ↗' }).getAttribute('href')).toBe(
+        expect(screen.getByRole('link', { name: 'Open on GitHub ↗' }).getAttribute('href')).toBe(
             'https://github.com/trydecember/skills'
         )
         expect(shows('Demo')).toBe(false)
@@ -327,6 +327,8 @@ describe('plugins tab', () => {
         renderAt('/settings/connections/plugins')
         expect(await screen.findByText('Could not load plugins')).toBeDefined()
         expect(await screen.findByText('Could not load the marketplace')).toBeDefined()
+        // E7: each part that did not load is one grey row with its own Try again
+        expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(2)
     })
 
     test('search filters both lists', async () => {
@@ -336,7 +338,14 @@ describe('plugins tab', () => {
         typeInto(await screen.findByLabelText('Search 4 plugins'), 'play')
         await waitFor(() => expect(shows('release')).toBe(false))
         expect(screen.getByText('Playwright')).toBeDefined()
-        expect(screen.getByText('No plugins match')).toBeDefined()
+        // A17: no installed plugin matches, so the Installed list is not shown (no empty box)
+        expect(screen.queryByRole('region', { name: 'Installed' })).toBeNull()
+        expect(screen.queryByText('No plugins match')).toBeNull()
+        // nothing matches in the marketplace: the drawing and the title, as other empty results
+        typeInto(screen.getByLabelText('Search 4 plugins'), 'zzzqq')
+        const empty = await screen.findByText('No plugins match')
+        expect(empty.tagName).toBe('H3')
+        expect(empty.closest('[data-list-empty]')?.querySelector('svg')).not.toBeNull()
     })
 
     test('search is the only filter: it matches the category too, with no chips (P1-B)', async () => {
@@ -397,7 +406,7 @@ describe('plugins tab', () => {
         renderAt('/settings/connections/plugins')
         await screen.findByText('Playwright')
         fireEvent.click(within(cardOf('Playwright')).getByRole('button', { name: 'Install' }))
-        const confirm = dialog('Install Playwright?')
+        const confirm = dialog('Install Playwright')
         expect(screen.getByText('Plugins can run commands in your sessions.')).toBeDefined()
         // it says where the server runs, and asks for no key
         expect(within(confirm).getByText('Runs npx')).toBeDefined()
@@ -450,7 +459,11 @@ describe('plugins tab', () => {
         const modal = within(dialog('Upload plugin'))
         const install = modal.getByRole('button', { name: 'Install' }) as HTMLButtonElement
         expect(install.disabled).toBe(true)
+        // A16: the app's own button, and the file name beside it after a pick
+        expect(modal.getByRole('button', { name: 'Choose file' })).toBeDefined()
+        expect(modal.queryByTestId('plugin-zip-name')).toBeNull()
         pickZip()
+        expect(modal.getByTestId('plugin-zip-name').textContent).toBe('tools.zip')
         expect(await modal.findByText('ship')).toBeDefined()
         expect(modal.getByText('Runs node')).toBeDefined()
         expect(modal.getByText('DB_URL')).toBeDefined()
@@ -549,13 +562,25 @@ describe('plugins tab', () => {
         await screen.findByText('GitHub')
         fireEvent.click(cardOf('GitHub'))
         expect(screen.getByRole('heading', { name: 'GitHub' })).toBeDefined()
-        expect(screen.getByText('Someone · 1.0.0')).toBeDefined()
+        // A28: the author and the version show once, in Details, not under the title too
+        expect(screen.queryByText('Someone · 1.0.0')).toBeNull()
+        expect(screen.getAllByText('Someone').length).toBe(1)
+        expect(screen.getAllByText('1.0.0').length).toBe(1)
         expect(screen.getByText('What it adds')).toBeDefined()
         expect(screen.getByText('Hosted · api.githubcopilot.com')).toBeDefined()
         expect(screen.getByText('triage-issues')).toBeDefined()
         expect(screen.getAllByText('GITHUB_PERSONAL_ACCESS_TOKEN').length).toBeGreaterThan(0)
         expect(await screen.findByText('Not set')).toBeDefined()
-        expect(screen.getByRole('link', { name: /docs\.example\.com\/github/ })).toBeDefined()
+        const docs = screen.getByRole('link', { name: /docs\.example\.com\/github/ })
+        // A14: a long link is cut, it does not squeeze the "Docs" label to nothing: the
+        // label keeps its width, and only the side of the link can shrink
+        expect(docs.className).toContain('truncate')
+        expect(docs.parentElement!.className).toContain('min-w-0')
+        expect(docs.parentElement!.className).toContain('flex-1')
+        const docsLabel = docs.parentElement!.previousElementSibling!
+        expect(docsLabel.textContent).toBe('Docs')
+        expect(docsLabel.className).toContain('shrink-0')
+        expect(docsLabel.className).not.toContain('min-w-0')
         // looking installs nothing
         expect(writes()).toEqual([])
     })
@@ -573,7 +598,7 @@ describe('plugins tab', () => {
         await screen.findByText('GitHub')
         await waitFor(() => expect(calls.some((call) => call.path === '/secrets')).toBe(true))
         fireEvent.click(within(cardOf('GitHub')).getByRole('button', { name: 'Install' }))
-        const confirm = dialog('Install GitHub?')
+        const confirm = dialog('Install GitHub')
         const field = within(confirm).getByLabelText('GITHUB_PERSONAL_ACCESS_TOKEN')
         expect(field.getAttribute('type')).toBe('password')
         expect(
@@ -614,7 +639,7 @@ describe('plugins tab', () => {
         await screen.findByText('GitHub')
         await waitFor(() => expect(calls.some((call) => call.path === '/secrets')).toBe(true))
         fireEvent.click(within(cardOf('GitHub')).getByRole('button', { name: 'Install' }))
-        const confirm = dialog('Install GitHub?')
+        const confirm = dialog('Install GitHub')
         typeInto(within(confirm).getByLabelText('GITHUB_PERSONAL_ACCESS_TOKEN'), 'k')
         fireEvent.click(within(confirm).getByRole('button', { name: 'Install' }))
         expect((await within(confirm).findByRole('alert')).textContent).toBe(
@@ -629,12 +654,26 @@ describe('plugins tab', () => {
         expect(await screen.findByText('Nothing left to install')).toBeDefined()
     })
 
+    test('E9: an update from the row menu says what it did on the row, for 2 seconds', async () => {
+        updateChanged = false
+        renderAt('/settings/connections/plugins')
+        fireEvent.click(within(await rowOf('release')).getByLabelText('release options'))
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Update' }))
+        expect(await within(await rowOf('release')).findByText('Up to date')).toBeDefined()
+        expect(writes()).toEqual([
+            { method: 'POST', path: '/connections/plugins/release/update', body: undefined },
+        ])
+        await waitFor(() => expect(shows('Up to date')).toBe(false), { timeout: 3000 })
+        // the row has its menu again
+        expect(within(await rowOf('release')).getByLabelText('release options')).toBeDefined()
+    })
+
     test('uninstall asks first and names what goes with it', async () => {
         renderAt('/settings/connections/plugins')
         // every row has a ⋯ menu (CN1)
         fireEvent.click(within(await rowOf('release')).getByLabelText('release options'))
         fireEvent.click(screen.getByRole('menuitem', { name: 'Uninstall' }))
-        expect(screen.getByText('Uninstall release?')).toBeDefined()
+        expect(screen.getByText('Uninstall release')).toBeDefined()
         expect(screen.getByText('Its 2 skills, 1 MCP are removed too.')).toBeDefined()
         fireEvent.click(screen.getByRole('button', { name: 'Uninstall' }))
         // the open dialog hides the row at once, so wait for the request first
@@ -701,6 +740,13 @@ describe('plugin page', () => {
         expect(await screen.findByText('Up to date')).toBeDefined()
     })
 
+    test('E9: the words of an update go after 2 seconds', async () => {
+        renderAt('/settings/connections/plugins/release')
+        fireEvent.click(await screen.findByRole('button', { name: 'Update' }))
+        expect(await screen.findByText('Updated')).toBeDefined()
+        await waitFor(() => expect(shows('Updated')).toBe(false), { timeout: 3000 })
+    })
+
     test('an update the server refuses says why', async () => {
         failNext = { match: '/update', status: 502, message: 'GitHub could not be reached.' }
         renderAt('/settings/connections/plugins/release')
@@ -708,12 +754,28 @@ describe('plugin page', () => {
         expect((await screen.findByRole('alert')).textContent).toBe('GitHub could not be reached.')
     })
 
+    test('E8: an uninstall the server refuses stays in the dialog and says why', async () => {
+        failNext = {
+            match: '/plugins/release',
+            method: 'DELETE',
+            status: 502,
+            message: 'Try later.',
+        }
+        renderAt('/settings/connections/plugins/release')
+        fireEvent.click(await screen.findByLabelText('Plugin options'))
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Uninstall' }))
+        const confirm = dialog('Uninstall release')
+        fireEvent.click(within(confirm).getByRole('button', { name: 'Uninstall' }))
+        expect((await within(confirm).findByRole('alert')).textContent).toBe('Try later.')
+        expect(location()).toBe('/settings/connections/plugins/release')
+    })
+
     test('uninstall from the page goes back to the list', async () => {
         renderAt('/settings/connections/plugins/release')
         fireEvent.click(await screen.findByLabelText('Plugin options'))
         fireEvent.click(screen.getByRole('menuitem', { name: 'Uninstall' }))
         fireEvent.click(
-            within(dialog('Uninstall release?')).getByRole('button', { name: 'Uninstall' })
+            within(dialog('Uninstall release')).getByRole('button', { name: 'Uninstall' })
         )
         await waitFor(() => expect(location()).toBe('/settings/connections/plugins'))
     })

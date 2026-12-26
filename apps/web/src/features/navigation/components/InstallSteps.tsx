@@ -1,4 +1,4 @@
-import { PlusSquare, Share, type LucideIcon } from 'lucide-react'
+import { MoreVertical, PlusSquare, Share, type LucideIcon } from 'lucide-react'
 import React from 'react'
 
 import { isIos, isShareInMenu } from '@/shared/lib/installApp'
@@ -12,8 +12,9 @@ export const InstallSteps: React.FC = () => {
               { text: 'Open December and sign in' },
           ]
         : [
-              { text: 'Tap ⋮' },
-              { text: 'Tap Add to Home screen', icon: PlusSquare },
+              { text: 'Tap ⋮', icon: MoreVertical },
+              // Chrome names it one or the other (W7-2)
+              { text: 'Tap Install app or Add to Home screen', icon: PlusSquare },
               { text: 'Open December' },
           ]
     return (

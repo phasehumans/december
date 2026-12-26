@@ -1,6 +1,7 @@
 import { Plus, RotateCw, Search } from 'lucide-react'
 import React from 'react'
 
+import { BillingFreeCreditsSkeleton, BillingLimitsSkeleton } from './BillingSections'
 import { SettingsPageHeader, SettingsSectionHeading } from './SettingsPageHeader'
 import {
     PAGE_SUBTITLES,
@@ -9,11 +10,13 @@ import {
     listBoxClass,
     listHeaderClass,
     sectionBoxClass,
+    sectionGapClass,
     sectionSpaceClass,
     segmentClass,
     segmentGroupClass,
     toolbarOutlineButtonClass,
 } from './settingsStyles'
+import { UsageSummarySkeleton } from './UsageSummary'
 
 import { Skeleton } from '@/shared/components/ui/Skeleton'
 import { cn } from '@/shared/lib/utils'
@@ -108,6 +111,9 @@ export const ProfileUsageSkeleton: React.FC = () => (
                         ))}
                     </div>
                 </div>
+
+                {/* the three numbers and the chart hold their place (E5) */}
+                <UsageSummarySkeleton title="Last 30 days" />
 
                 {/* table skeleton */}
                 <div className={listBoxClass}>
@@ -263,9 +269,11 @@ export const ProfileBillingHistorySkeleton: React.FC = () => (
     </div>
 )
 
-export const ProfileBillingSkeleton: React.FC<{ onAddCredits?: () => void }> = ({
-    onAddCredits,
-}) => (
+export const ProfileBillingSkeleton: React.FC<{
+    onAddCredits?: () => void
+    /** the sections between Credits and History. by default their grey rows (E5) */
+    middle?: React.ReactNode
+}> = ({ onAddCredits, middle }) => (
     <div className="flex flex-col w-full max-w-[772px] text-[#D6D5C9]">
         <SettingsPageHeader title="Billing" subtitle={PAGE_SUBTITLES.billing} />
 
@@ -290,6 +298,16 @@ export const ProfileBillingSkeleton: React.FC<{ onAddCredits?: () => void }> = (
                     </button>
                 </div>
             </div>
+        </div>
+
+        {/* free credits and limits hold their place, so History does not move down later */}
+        <div className={cn('flex flex-col', sectionGapClass, sectionSpaceClass)}>
+            {middle ?? (
+                <>
+                    <BillingFreeCreditsSkeleton />
+                    <BillingLimitsSkeleton />
+                </>
+            )}
         </div>
 
         {/* history */}

@@ -11,7 +11,8 @@ body = """
 {% else %}\
     ## [unreleased]
 {% endif %}\
-{% for group, commits in commits | group_by(attribute="group") %}
+{% for group, commits in commits | group_by(attribute="group") %}\
+    {% if group is containing("Release commit") %}{% continue %}{% endif %}
     ### {{ group | striptags | trim | upper_first }}
     {% for commit in commits %}
         - {% if commit.scope %}*({{ commit.scope }})* {% endif %}\
@@ -68,6 +69,11 @@ commit_parsers = [
     { message = "^test", group = "<!-- 6 -->Testing" },
 
     { message = "^chore\\(release\\): prepare for", skip = true },
+    # The release commit ("chore(release): v0.4.28") is not a change. It keeps a group, and the
+    # template above leaves that group out: with "skip", a release that has no other commit
+    # goes out of the file, and the site counts the releases of this file.
+    { message = "^chore\\(release\\)", group = "<!-- 11 -->Release commit" },
+    { message = "^chore: merge ", skip = true },
     { message = "^chore\\(deps.*\\)", skip = true },
     { message = "^chore\\(pr\\)", skip = true },
     { message = "^chore\\(pull\\)", skip = true },

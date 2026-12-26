@@ -21,15 +21,17 @@ const ownPageLink = Astro.url.pathname === '/' ? { target: '_blank', rel: 'noope
     <SectionDivider edge="top" hideOnMobile />
     {showRider && <FooterRider />}
     <div class="pt-6 sm:pt-5 pb-8 sm:pb-5 font-mono text-xs sm:text-[13px]">
-      <!-- Mobile View (1 line): built by / status on the left, GitHub and email icons on the right, visible on < sm -->
+      <!-- Mobile View (1 line): built by / status on the left, GitHub and email icons on the right, visible on < sm.
+           Tap areas: status and the two icons take a tap on 32px. Padding with the same negative
+           margin makes the area larger and keeps each of them in its place -->
       <div class="flex items-center justify-between sm:hidden">
         <div class="flex items-center gap-x-3">
           <span class="text-[#64748b]">
-            built by <a href="/me/" {...ownPageLink} class="text-[#090a0f] hover:text-[#87b2f4] transition-colors font-medium">@chetan</a>
+            built by <a href="/me/" {...ownPageLink} class="text-[#090a0f] hover:text-[#0066f5] transition-colors font-medium">@chetan</a>
           </span>
           <span class="text-[#cbd5e1]">/</span>
-          <a href="/status/" {...ownPageLink} class="footer-status-link inline-flex items-center gap-1.5 hover:text-[#090a0f] transition-colors">
-            <span class="footer-status-dot hidden w-[5px] h-[5px] rounded-full" aria-hidden="true"></span>
+          <a href="/status/" {...ownPageLink} class="footer-status-link inline-flex items-center gap-1.5 py-2 -my-2 hover:text-[#090a0f] transition-colors">
+            <span class="footer-status-dot invisible w-[5px] h-[5px] rounded-full" aria-hidden="true"></span>
             status
           </a>
         </div>
@@ -39,7 +41,7 @@ const ownPageLink = Astro.url.pathname === '/' ? { target: '_blank', rel: 'noope
             href="https://github.com/phasehumans"
             target="_blank"
             rel="noopener noreferrer"
-            class="group text-[#475569] hover:text-[#090a0f] opacity-75 hover:opacity-100 hover:scale-105 transition-all duration-150 p-0.5"
+            class="group text-[#475569] hover:text-[#090a0f] opacity-75 hover:opacity-100 hover:scale-105 transition-all duration-150 inline-flex p-2 -m-1.5"
             aria-label="GitHub"
           >
             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
@@ -53,9 +55,8 @@ const ownPageLink = Astro.url.pathname === '/' ? { target: '_blank', rel: 'noope
             <a
               href="mailto:team@trydecember.com"
               data-email="team@trydecember.com"
-              class="footer-email-btn group text-[#475569] hover:text-[#090a0f] opacity-75 hover:opacity-100 hover:scale-105 transition-all duration-150 p-0.5 cursor-pointer"
+              class="footer-email-btn group text-[#475569] hover:text-[#090a0f] opacity-75 hover:opacity-100 hover:scale-105 transition-all duration-150 inline-flex p-2 -m-1.5 cursor-pointer"
               aria-label="Email"
-              title="Click to copy team@trydecember.com"
             >
               <svg class="w-4 h-4 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <rect width="20" height="16" x="2" y="4" rx="2"></rect>
@@ -85,7 +86,7 @@ const ownPageLink = Astro.url.pathname === '/' ? { target: '_blank', rel: 'noope
         <!-- Left: built by @chetan / changelog, privacy, terms -->
         <div class="flex items-center gap-x-5">
           <span class="text-[#64748b]">
-            built by <a href="/me/" {...ownPageLink} class="text-[#090a0f] hover:text-[#87b2f4] transition-colors font-medium">@chetan</a>
+            built by <a href="/me/" {...ownPageLink} class="text-[#090a0f] hover:text-[#0066f5] transition-colors font-medium">@chetan</a>
           </span>
           <span class="text-[#cbd5e1]">/</span>
           <a href="/docs/" {...ownPageLink} class="hover:text-[#090a0f] transition-colors">docs</a>
@@ -95,9 +96,10 @@ const ownPageLink = Astro.url.pathname === '/' ? { target: '_blank', rel: 'noope
           <a href="/privacy/" {...ownPageLink} class="hover:text-[#090a0f] transition-colors">privacy</a>
           <a href="/terms/" {...ownPageLink} class="hover:text-[#090a0f] transition-colors">terms</a>
           <!-- Status: /status reads the live state from Better Stack, not from our API. The dot
-               shows the live state; it stays hidden until the state is known -->
+               shows the live state. Until the state is known the dot is invisible but keeps its
+               space, so "status" does not move when the dot comes -->
           <a href="/status/" {...ownPageLink} class="footer-status-link inline-flex items-center gap-1.5 hover:text-[#090a0f] transition-colors">
-            <span class="footer-status-dot hidden w-[5px] h-[5px] rounded-full" aria-hidden="true"></span>
+            <span class="footer-status-dot invisible w-[5px] h-[5px] rounded-full" aria-hidden="true"></span>
             status
           </a>
         </div>
@@ -163,6 +165,8 @@ const ownPageLink = Astro.url.pathname === '/' ? { target: '_blank', rel: 'noope
       btn.dataset.copyInitialized = 'true';
 
       btn.addEventListener('click', async (e) => {
+        // On phones, let the link open the mail app; copy to clipboard on desktop only (as /me does)
+        if (!window.matchMedia('(min-width: 640px)').matches) return;
         e.preventDefault();
         const email = btn.dataset.email || 'team@trydecember.com';
         const container = btn.closest('.footer-email-container');
@@ -196,7 +200,7 @@ const ownPageLink = Astro.url.pathname === '/' ? { target: '_blank', rel: 'noope
           copyTimeout = setTimeout(() => {
             tooltip.classList.remove('opacity-100', 'translate-y-0');
             tooltip.classList.add('opacity-0', 'pointer-events-none', 'translate-y-1');
-          }, 2000);
+          }, 1800);
         }
       });
     });
@@ -267,7 +271,7 @@ const ownPageLink = Astro.url.pathname === '/' ? { target: '_blank', rel: 'noope
     document.querySelectorAll<HTMLElement>('.footer-status-dot').forEach((dot) => {
       // a plain dot, no ring or glow: the footer stays minimal
       dot.style.backgroundColor = STATUS_COLORS[state] ?? '';
-      dot.classList.remove('hidden');
+      dot.classList.remove('invisible');
       dot.parentElement?.setAttribute('title', STATUS_TITLES[state] ?? '');
     });
   };

@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { X } from 'lucide-react'
 import React, { useState, useEffect } from 'react'
 
 import {
@@ -8,10 +9,15 @@ import {
     type ReportReason,
     type ReportedError,
 } from '@/features/chat/lib/reportIssue'
-import { ModalActions } from '@/features/connections/components/ConnectionsUi'
+import {
+    FormError,
+    ModalActions,
+    inputClass,
+} from '@/features/connections/components/ConnectionsUi'
 import { profileAPI } from '@/features/profile/api/profile'
 import { useReportDialog } from '@/features/profile/lib/reportDialog'
 import { sessionAPI } from '@/features/sessions/api/session'
+import { CheckBoxMark } from '@/shared/components/ui/CheckBoxMark'
 import { Modal, ModalSheetContext } from '@/shared/components/ui/Modal'
 import { cn } from '@/shared/lib/utils'
 
@@ -82,6 +88,8 @@ export const ProfileFeedbackModal: React.FC<ProfileFeedbackModalProps> = ({
     const [issueOpened, setIssueOpened] = useState(false)
     const [isSubmitting, setIsSubmitting] = useState(false)
     const [showThankYou, setShowThankYou] = useState(false)
+    // E1: the send failed. one red line above the buttons
+    const [sendError, setSendError] = useState<string | null>(null)
 
     // a report reads the session for the issue: its model, and its repository to cut out
     const { data: session } = useQuery({
@@ -120,6 +128,7 @@ export const ProfileFeedbackModal: React.FC<ProfileFeedbackModalProps> = ({
         setOpenIssue(false)
         setIssueOpened(false)
         setShowThankYou(false)
+        setSendError(null)
     }
 
     const handleSubmit = async (e: React.FormEvent) => {
@@ -146,6 +155,7 @@ export const ProfileFeedbackModal: React.FC<ProfileFeedbackModalProps> = ({
         }
 
         setIsSubmitting(true)
+        setSendError(null)
         try {
             await profileAPI.submitFeedback({
                 rating: null,
@@ -157,6 +167,7 @@ export const ProfileFeedbackModal: React.FC<ProfileFeedbackModalProps> = ({
             })
         } catch {
             setIsSubmitting(false)
+            setSendError('Could not send. Try again.')
             return
         }
         setIsSubmitting(false)
@@ -192,7 +203,8 @@ export const ProfileFeedbackModal: React.FC<ProfileFeedbackModalProps> = ({
             // the server takes at most 5000 characters
             maxLength={5000}
             onChange={(e) => setFeedback(e.target.value)}
-            className="w-full bg-white/[0.03] border border-[#2B2A27] hover:border-[#383736] focus:border-[#5A5A5A] rounded-lg p-3.5 text-[13px] text-white outline-none resize-none h-[110px] transition-colors placeholder:text-[#7B7A79]"
+            // E10: the field of the other dialogs
+            className={cn(inputClass, 'resize-none leading-relaxed h-[110px]')}
             placeholder={copy.placeholder}
             disabled={isSubmitting}
         />
@@ -248,7 +260,7 @@ export const ProfileFeedbackModal: React.FC<ProfileFeedbackModalProps> = ({
                             onClick={() => setAttached(null)}
                             className="shrink-0 text-[#8E8D8C] hover:text-[#EDEDEF] cursor-pointer"
                         >
-                            ✕
+                            <X className="w-3 h-3" strokeWidth={2} />
                         </button>
                     </span>
                 )}
@@ -261,20 +273,13 @@ export const ProfileFeedbackModal: React.FC<ProfileFeedbackModalProps> = ({
                 onClick={() => setOpenIssue((value) => !value)}
                 className="mt-3 flex w-fit items-center gap-2 text-[13px] text-[#CBCACA] hover:text-[#EDEDEF] cursor-pointer"
             >
-                <span
-                    aria-hidden="true"
-                    className={cn(
-                        'grid h-3.5 w-3.5 place-items-center rounded-[4px] border text-[10px] font-medium leading-none',
-                        openIssue
-                            ? 'border-[#EDEDED] bg-[#EDEDED] text-[#141414]'
-                            : 'border-[#555555]'
-                    )}
-                >
-                    {openIssue ? '✓' : ''}
-                </span>
+                <CheckBoxMark checked={openIssue} />
                 Also open a GitHub issue
             </button>
-            <div className="mt-4">{actions()}</div>
+            <div className="mt-4 flex flex-col gap-3">
+                <FormError>{sendError}</FormError>
+                {actions()}
+            </div>
         </form>
     )
 
@@ -282,12 +287,15 @@ export const ProfileFeedbackModal: React.FC<ProfileFeedbackModalProps> = ({
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
             {textarea}
 
+            <FormError>{sendError}</FormError>
+
             {actions(
                 <a
                     href="https://github.com/phasehumans/december/issues/new/choose"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-[13px] text-[#8F8E8D] hover:text-[#D6D5C9] underline transition-colors"
+                    // A27: the one look of the small link under a main button, blue
+                    className="text-[12.5px] font-medium text-[#87B2F4] hover:underline cursor-pointer"
                 >
                     Open a GitHub issue
                 </a>

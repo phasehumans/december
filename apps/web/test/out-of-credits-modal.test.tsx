@@ -1,7 +1,7 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { expect, test, describe, afterEach } from 'bun:test'
 import React from 'react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 
 if (!globalThis.document) {
     GlobalRegistrator.register()
@@ -10,7 +10,7 @@ if (!globalThis.document) {
 const { render, screen, cleanup, fireEvent } = await import('@testing-library/react')
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
 
-import outCreditsWebp from '../assets/outcredits.webp'
+import creditsOutWebp from '../assets/credits-out.webp'
 import { OutOfCreditsModal } from '../src/features/billing/components/OutOfCreditsModal'
 import { billingQueryKeys } from '../src/features/billing/hooks/useBillingData'
 import { useModelSelection } from '../src/features/home/model-selection'
@@ -28,12 +28,14 @@ const makeClient = (data: { freeRequest?: unknown; credentials?: unknown[] } = {
     return client
 }
 
+const Where = () => <span data-testid="where">{useLocation().pathname}</span>
+
 describe('OutOfCreditsModal', () => {
     afterEach(() => {
         cleanup()
     })
 
-    test('renders default banner image with outcredits.webp', () => {
+    test('renders default banner image, the coin that falls apart', () => {
         render(
             <QueryClientProvider client={makeClient()}>
                 <MemoryRouter>
@@ -44,7 +46,7 @@ describe('OutOfCreditsModal', () => {
 
         const img = screen.getByAltText('Out of credits') as HTMLImageElement
         expect(img).toBeDefined()
-        expect(img.src).toContain(outCreditsWebp)
+        expect(img.src).toContain(creditsOutWebp)
     })
 
     test('renders default banner with eager loading', () => {
@@ -91,6 +93,25 @@ describe('OutOfCreditsModal', () => {
         expect(screen.getByText('Add credits')).toBeDefined()
         expect(screen.getByText('Use your own key')).toBeDefined()
         expect(screen.getByText('Request $5 free')).toBeDefined()
+    })
+
+    test('F1-A: Add credits opens its dialog over the page, and the page stays', async () => {
+        const Host = () => {
+            const [open, setOpen] = React.useState(true)
+            return <OutOfCreditsModal isOpen={open} onClose={() => setOpen(false)} />
+        }
+        render(
+            <QueryClientProvider client={makeClient()}>
+                <MemoryRouter initialEntries={['/sessions/s1']}>
+                    <Host />
+                    <Where />
+                </MemoryRouter>
+            </QueryClientProvider>
+        )
+        fireEvent.click(screen.getByText('Add credits'))
+        expect(await screen.findByLabelText('Amount in US dollars')).toBeDefined()
+        expect(screen.queryByText('Use your own key')).toBeNull()
+        expect(screen.getByTestId('where').textContent).toBe('/sessions/s1')
     })
 
     test('a request once made hides the $5 link', () => {

@@ -97,7 +97,7 @@ const RepoCard: React.FC<{ repo: GithubRepo; onSetup: (repo: GithubRepo) => void
                     target="_blank"
                     rel="noopener noreferrer"
                     aria-label={`${repo.fullName} on ${hostName(repo)}`}
-                    className={`${cardClass} hover:bg-[#242424] focus-visible:bg-[#242424] focus-visible:border-[#5A5A5A] cursor-pointer`}
+                    className={`${cardClass} hover:bg-[#242424] active:bg-[#242424] focus-visible:bg-[#242424] focus-visible:border-[#5A5A5A] cursor-pointer`}
                 >
                     {body}
                 </a>
@@ -357,7 +357,7 @@ export const ProfileRepositoriesSettings: React.FC<ProfileRepositoriesSettingsPr
                                         type="button"
                                         onClick={() => reposQuery.refetch()}
                                         aria-label="Refresh repositories"
-                                        className="p-2 rounded-lg border border-[#383736] hover:bg-[#242323] text-[#8F8E8D] hover:text-[#D6D5C9] transition-colors cursor-pointer"
+                                        className="btn-press p-2 rounded-lg border border-[#383736] hover:bg-[#242323] text-[#8F8E8D] hover:text-[#D6D5C9] transition-colors cursor-pointer"
                                     >
                                         <RotateCw
                                             className={`w-3.5 h-3.5 ${reposQuery.isRefetching ? 'animate-spin' : ''}`}

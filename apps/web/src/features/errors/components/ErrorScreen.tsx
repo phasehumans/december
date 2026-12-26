@@ -49,4 +49,4 @@ export const ErrorScreen: React.FC<{
 
 /** the quiet text button beside the outline buttons, for Copy error */
 export const errorGhostButtonClass =
-    'rounded-lg px-3 py-1 text-[12.5px] font-medium text-[#8A8987] transition-colors hover:text-[#D6D5C9] hover:bg-[#242323] cursor-pointer'
+    'rounded-lg px-3 py-1 text-[12.5px] font-medium text-[#8A8987] transition-colors hover:text-[#D6D5C9] hover:bg-[#242323] active:bg-[#242323] cursor-pointer'

@@ -136,8 +136,11 @@ describe('OnboardingPage', () => {
         )
 
         expect(getByText('Connect your Git provider')).not.toBeNull()
-        expect(getByText('Continue with GitHub')).not.toBeNull()
-        expect(getByText('Skip for now')).not.toBeNull()
+        // U8: the name of step 2, and one Skip only (the top bar)
+        expect(getByText('Connect GitHub')).not.toBeNull()
+        expect(queryByText('Continue with GitHub')).toBeNull()
+        expect(queryByText('Skip for now')).toBeNull()
+        expect(getByText('Skip')).not.toBeNull()
         expect(getByRole('progressbar').getAttribute('aria-valuenow')).toBe('1')
         expect(queryByText('Continue with GitLab')).toBeNull()
     })
@@ -313,6 +316,29 @@ describe('OnboardingPage', () => {
 
         expect(getByText('$12.40 in your wallet')).not.toBeNull()
         expect(getByText('Start building')).not.toBeNull()
+    })
+
+    test('U8: whole dollars in the wallet have no cents, as on the amount buttons', () => {
+        const { getByText } = renderOnboarding(
+            newUserState({
+                step: 'models',
+                steps: { models: true, github: false },
+                wallet: { balanceInCents: 500 },
+            })
+        )
+
+        expect(getByText('$5 in your wallet')).not.toBeNull()
+    })
+
+    test('U8, U9: step 3 has one Skip, and the API key field takes the cursor', () => {
+        const { getByText, getByLabelText, queryByText } = renderOnboarding(
+            newUserState({ step: 'models' })
+        )
+
+        expect(queryByText('Skip for now')).toBeNull()
+        expect(getByText('Skip')).not.toBeNull()
+        fireEvent.click(getByText('Use your own API key'))
+        expect(document.activeElement).toBe(getByLabelText('API key'))
     })
 
     test('a finished user is sent on to the page they came for', async () => {

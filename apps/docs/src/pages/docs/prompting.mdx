@@ -5,11 +5,9 @@ description: Write prompts that help December finish refactors, test fixes, and 
 currentSlug: 'prompting'
 ---
 
-## Effective Prompting Strategies
-
 Tell December what to change and how to check the result.
 
-### 1. Give Clear Verification Criteria
+### 1. Give clear verification criteria
 
 Say what "done" means. Give the command that proves it.
 
@@ -17,7 +15,7 @@ Say what "done" means. Give the command that proves it.
 Change auth.service.ts to use argon2 instead of bcrypt. Run bun test test/auth and make sure all tests pass.
 ```
 
-### 2. Point to Context Files
+### 2. Point to context files
 
 If you know where the problem is, name the file or the function. Type `@` and a file name to add the file to the prompt.
 
@@ -25,7 +23,7 @@ If you know where the problem is, name the file or the function. Type `@` and a 
 In @packages/database/schema.prisma, add a SessionStatus enum. Generate the Prisma client and update session.service.ts.
 ```
 
-### 3. Let the Agent Explore First
+### 3. Let the agent explore first
 
 If you do not know the cause of a bug, ask December to find it before it changes code.
 

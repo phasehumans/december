@@ -12,23 +12,24 @@ import {
     DetailHeader,
     DoneHint,
     EmptyRow,
+    fieldLabelClass,
     FormError,
     GhostButton,
+    inputClass,
     ListBox,
     ListRow,
     ListRows,
     ListSkeleton,
+    matchesQuery,
     MoreMenu,
     PrimaryButton,
     SearchInput,
     SecondaryButton,
     Switch,
-    WhiteButton,
-    fieldLabelClass,
-    inputClass,
-    matchesQuery,
     textareaClass,
+    ToolbarSkeleton,
     useFlash,
+    WhiteButton,
 } from './ConnectionsUi'
 import { ImportSetupModal } from './ImportSetupModal'
 
@@ -46,7 +47,7 @@ const DESCRIPTION_MAX = 300
 const BODY_MAX = 20_000
 
 const RUNNER_LABEL: Record<SkillRunner, string> = {
-    agent: 'You and agent',
+    agent: 'You and the agent',
     user: 'Only you',
 }
 
@@ -88,22 +89,33 @@ const SkillsList: React.FC = () => {
 
     return (
         <div className="flex flex-col gap-4">
-            {visible.length > 0 && (
-                <div className="flex items-center gap-2">
-                    <SearchInput value={query} onChange={setQuery} placeholder="Search skills" />
-                    <span className="hidden md:block flex-1" />
-                    {importButton(true)}
-                    <PrimaryButton onClick={() => navigate(NEW_SKILL_PATH)}>
-                        New skill
-                    </PrimaryButton>
-                </div>
+            {isLoading ? (
+                <ToolbarSkeleton />
+            ) : (
+                visible.length > 0 && (
+                    <div className="flex items-center gap-2">
+                        <SearchInput
+                            value={query}
+                            onChange={setQuery}
+                            placeholder="Search skills"
+                        />
+                        <span className="hidden md:block flex-1" />
+                        {importButton(true)}
+                        <PrimaryButton onClick={() => navigate(NEW_SKILL_PATH)}>
+                            Add skill
+                        </PrimaryButton>
+                    </div>
+                )
             )}
             <FormError>{actionError}</FormError>
             <ListBox>
                 {isLoading ? (
                     <ListSkeleton />
                 ) : loadFailed ? (
+                    // E7: the one look of a page that did not load
                     <EmptyRow
+                        art="loadError"
+                        page
                         action={
                             <SecondaryButton onClick={() => retry()}>Try again</SecondaryButton>
                         }
@@ -117,7 +129,7 @@ const SkillsList: React.FC = () => {
                         action={
                             <div className="flex items-center gap-2">
                                 <SecondaryButton onClick={() => navigate(NEW_SKILL_PATH)}>
-                                    New skill
+                                    Add skill
                                 </SecondaryButton>
                                 {importButton(false)}
                             </div>
@@ -195,13 +207,12 @@ const SkillsList: React.FC = () => {
             </ListBox>
             <ConfirmModal
                 isOpen={deleting !== null}
-                title={`Delete ${deleting ?? ''}?`}
+                title={`Delete ${deleting ?? ''}`}
                 confirmLabel="Delete"
+                errorFallback="Could not delete the skill"
                 onClose={() => setDeleting(null)}
-                onConfirm={() => {
-                    if (deleting) run(deleteSkill(deleting), 'Could not delete the skill')
-                    setDeleting(null)
-                }}
+                // the dialog waits for the server and shows a refusal inside (E8)
+                onConfirm={() => (deleting ? deleteSkill(deleting) : undefined)}
             />
             <ImportSetupModal isOpen={isImportOpen} onClose={() => setIsImportOpen(false)} />
         </div>
@@ -291,6 +302,8 @@ const SkillForm: React.FC<{ itemId: string; data: ReturnType<typeof useSkills> }
             ? 'You already have a skill with this name'
             : null
     const tooLong = draft.description.length > DESCRIPTION_MAX || draft.body.length > BODY_MAX
+    // Save is on as soon as something changed (E2). a press with a field that is empty or
+    // wrong sends nothing: it shows the red line under that field
     const canSave = Boolean(
         draft.name &&
         draft.description.trim() &&
@@ -368,7 +381,7 @@ const SkillForm: React.FC<{ itemId: string; data: ReturnType<typeof useSkills> }
                         <GhostButton onClick={() => guard(() => toTab('skills'))}>
                             Cancel
                         </GhostButton>
-                        <WhiteButton type="submit" disabled={!canSave}>
+                        <WhiteButton type="submit" disabled={!isDirty} isPending={isSaving}>
                             Save skill
                         </WhiteButton>
                     </>
@@ -427,6 +440,7 @@ const SkillForm: React.FC<{ itemId: string; data: ReturnType<typeof useSkills> }
                             onChange={(e) => update({ name: e.target.value })}
                             className={cn(inputClass, 'font-mono')}
                         />
+                        {touched && !draft.name && <FormError>Add a name</FormError>}
                         {(touched || draft.name) && <FormError>{nameError}</FormError>}
                     </div>
                     <div className="flex flex-col gap-1.5">
@@ -502,17 +516,19 @@ const SkillForm: React.FC<{ itemId: string; data: ReturnType<typeof useSkills> }
             <ImportSetupModal isOpen={isImportOpen} onClose={() => setIsImportOpen(false)} />
             <ConfirmModal
                 isOpen={isDeleting}
-                title={`Delete ${existing?.name ?? ''}?`}
+                title={`Delete ${existing?.name ?? ''}`}
                 confirmLabel="Delete"
+                errorFallback="Could not delete the skill"
                 onClose={() => setIsDeleting(false)}
-                onConfirm={() => {
-                    setIsDeleting(false)
-                    if (!existing) return
-                    run(async () => {
-                        await deleteSkill(existing.name)
-                        toTab('skills')
-                    }, 'Could not delete the skill')
-                }}
+                // the dialog waits for the server and shows a refusal inside (E8)
+                onConfirm={
+                    existing
+                        ? async () => {
+                              await deleteSkill(existing.name)
+                              toTab('skills')
+                          }
+                        : () => undefined
+                }
             />
         </form>
     )

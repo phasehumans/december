@@ -168,7 +168,10 @@ describe('usage page: rows', () => {
     test('says so when usage does not load', async () => {
         historyReply = () => reply({ success: false, message: 'server down' }, 500)
         const view = renderUsage()
-        await view.findByText('Usage did not load. Reload the page to try again.')
+        // E7: the drawing and Try again, the one look of a page that did not load
+        await view.findByText('Could not load usage')
+        expect(view.getByRole('button', { name: 'Try again' })).toBeTruthy()
+        expect(view.queryByText('server down')).toBeNull()
         expect(view.queryByRole('button', { name: 'Next page' })).toBeNull()
     })
 

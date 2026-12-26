@@ -41,7 +41,8 @@ export const OnboardingTopBar: React.FC<OnboardingTopBarProps> = ({
             {Array.from({ length: stepCount }, (_, index) => (
                 <span
                     key={index}
-                    className={`h-[3px] w-7 rounded-full ${
+                    // U9: a mark changes colour over 200ms, it does not jump
+                    className={`h-[3px] w-7 rounded-full transition-colors duration-200 ${
                         index <= stepIndex ? 'bg-[#EDEDED]' : 'bg-[#2c2c2c]'
                     }`}
                 />

@@ -14,12 +14,11 @@ import { byokProviders, landingProviders } from '../src/lib/byok-providers'
 import {
     headlinesFor,
     recentHeadlines,
-    shortHeadline,
     releaseCount,
     releases,
     type ChangelogRelease,
 } from '../src/lib/changelog'
-import { formatCount, roundDownForText } from '../src/lib/count-format'
+import { countUpText, formatCount, roundDownForText } from '../src/lib/count-format'
 import { landingFaq } from '../src/lib/landing-faq'
 import {
     landingLater,
@@ -29,6 +28,7 @@ import {
     titleFromName,
     type LogoArt,
 } from '../src/lib/landing-tools'
+import { MARQUEE_PX_PER_SECOND, marqueeSeconds } from '../src/lib/logo-marquee'
 import { BUTTONDOWN_USERNAME, buttondownSubscribeUrl } from '../src/lib/newsletter'
 
 // A text as the built page has it: Astro writes these five characters as entities
@@ -131,7 +131,10 @@ describe('apps/docs page content & layout tests', () => {
             expect(footerHtml).not.toContain('https://www.youtube.com/@phasehumans')
             expect(html).not.toContain('id="faq-copy-btn"')
             expect(html).toContain('faq-toggle')
-            expect(html).toContain('faq-content hidden')
+            // a closed answer: a grid row of 0fr, so it can open with a transition, and invisible,
+            // so it has no Tab stop (L1, 26 Dec 2026)
+            expect(html).toMatch(/class="faq-content grid grid-rows-\[0fr\] invisible /)
+            expect(html).not.toContain('faq-content hidden')
             expect(html).not.toContain('or bun / pnpm')
             expect(html).not.toContain('id="back-to-top-btn"')
         })
@@ -141,7 +144,7 @@ describe('apps/docs page content & layout tests', () => {
 
             expect(html).toContain('id="hero-media-placeholder"')
             expect(html).toContain('id="hero-video-facade"')
-            expect(html).toContain('data-video-id="n1gXOdLLTz4"')
+            expect(html).toContain('data-video-id="2b54j-EMY4k"')
             expect(html).not.toContain('<iframe')
         })
 
@@ -216,7 +219,7 @@ describe('apps/docs page content & layout tests', () => {
             expect(mobileFooterHtml).not.toContain('aria-label="X (Twitter)"')
         })
 
-        it('renders non-sticky navbar with docs and GitHub links, no sign in, and Get Started button', () => {
+        it('renders non-sticky navbar with docs and GitHub links, no sign in, and Get started button', () => {
             const html = getLandingHtml()
             const headerHtml = html.slice(html.indexOf('<header'), html.indexOf('</header>'))
 
@@ -228,8 +231,11 @@ describe('apps/docs page content & layout tests', () => {
             expect(headerHtml).not.toContain('/login')
             expect(headerHtml.toLowerCase()).not.toContain('sign in')
             expect(html).not.toContain('sticky top-14')
-            expect(html).toContain('Get Started')
-            expect(html).toContain('Try in Web')
+            // one name for the sign-up link in the hero and at the bottom, in sentence case
+            // (L2-A, 26 Dec 2026). The corner card keeps "Sign up"
+            expect(html.match(/<span>Get started<\/span>/g)?.length).toBe(3)
+            expect(html).not.toContain('Get Started')
+            expect(html).not.toContain('Try in Web')
             expect(html).not.toContain('Try in Cloud Sandbox')
             expect(html).not.toContain('Launch Cloud Sandbox')
             expect(html).not.toContain('or install CLI on your workstation')
@@ -259,28 +265,147 @@ describe('apps/docs page content & layout tests', () => {
             expect(html).not.toContain('claude-3-7-sonnet')
         })
 
-        it('renders the benchmarks table with sample results marked', () => {
+        it('shows no benchmark scores before the first full run: real numbers only (L29, 26 Dec 2026)', () => {
             const html = getLandingHtml()
+            const start = html.indexOf('>Benchmarks<')
+            const cardHtml = html.slice(start, html.indexOf('>Community<', start))
 
-            expect(html).toContain('Terminal-Bench 2.1')
-            expect(html).toContain('SWE-bench Pro')
-            expect(html).toContain('SWE-bench Multilingual')
-            expect(html).toContain('SWE-bench Verified')
-            expect(html).toContain('Sample results')
+            expect(start).toBeGreaterThan(-1)
+            // no sample table: no benchmark names, no scores and no "Sample results"
+            expect(cardHtml).not.toContain('<table')
+            expect(cardHtml).not.toMatch(/\d\.\d%/)
+            expect(html).not.toContain('Sample results')
+            expect(html).not.toContain('Terminal-Bench')
+            expect(html).not.toContain('SWE-bench')
             expect(html).not.toContain('Global rank')
+            expect(cardHtml).toContain('Our first full run is in progress.')
+            // the cards are in the order of their numbers: Adoption, Benchmarks, Community
+            expect(html.indexOf('>Adoption<')).toBeLessThan(start)
+            expect(html).toMatch(/>02<\/span>\s*<span[^>]*>\/<\/span>\s*<span>Benchmarks</)
+            expect(html).toMatch(/>03<\/span>\s*<span[^>]*>\/<\/span>\s*<span>Community</)
+            // with no table the Benchmarks card is short: it is beside Adoption, and Community
+            // has the full width below, so no card has an empty middle
+            expect(html).toMatch(/class="group\/github [^"]*lg:col-span-12"/)
+            expect(html).not.toContain('lg:row-span-2')
         })
 
-        it('shows the short newest headline in the release pill above the heading, from sm up (25 Dec 2026)', () => {
+        it('closes the corner card at the last section, and has the corner layout from sm up (L13, L14)', () => {
             const html = getLandingHtml()
-            const heroHtml = html.slice(0, html.indexOf('<h1'))
-            const pill =
-                heroHtml.match(/<a[^>]*title="View latest release changelog"[\s\S]*?<\/a>/)?.[0] ??
-                ''
+            const popup =
+                html.match(/<aside[^>]*id="cloud-agent-popup"[\s\S]*?<\/aside>/)?.[0] ?? ''
 
-            expect(pill).toContain('href="/docs/changelog/"')
-            expect(pill).toContain('hidden sm:inline-flex')
-            expect(pill).toContain('>New<')
-            expect(pill).toContain(`>${shortHeadline(recentHeadlines[0]!.headline)}<`)
+            // the small corner card starts at sm (640px): a tablet does not get the phone layout
+            expect(popup).toContain('sm:w-[320px]')
+            expect(popup).toContain('sm:right-5')
+            expect(popup).toContain('sm:bottom-5')
+            expect(popup).not.toContain('lg:w-[320px]')
+            // one section has the mark. It is the last one, and it has the same sign-up link
+            expect(html.match(/<section[^>]*data-cloud-agent-end/g)?.length).toBe(1)
+            const end = html.indexOf('data-cloud-agent-end')
+            const endHtml = html.slice(end, html.indexOf('</section>', end))
+            expect(end).toBeGreaterThan(html.indexOf('id="faq"'))
+            expect(end).toBeLessThan(html.indexOf('<footer'))
+            expect(endHtml).toMatch(/href="[^"]*\/signup"/)
+            // the script of the card watches that section and closes the card
+            const source = readFileSync(
+                join(__dirname, '../src/components/CloudAgentPopup.astro'),
+                'utf-8'
+            )
+            expect(source).toContain("const PAGE_END_SELECTOR = '[data-cloud-agent-end]'")
+            expect(source).toMatch(
+                /new IntersectionObserver\(\(entries\) => \{\s*if \(entries\.some\(\(entry\) => entry\.isIntersecting\)\) close\(\);/
+            )
+            expect(source).toContain('endObserver.observe(pageEnd)')
+        })
+
+        it('keeps the clip of the corner card under 1 MB (L15)', () => {
+            // 640 x 400: two times the width of the 320px card
+            for (const name of ['cloud-agent.webm', 'cloud-agent.mp4']) {
+                const size = Bun.file(join(__dirname, '../public/illustrations', name)).size
+                expect(size).toBeGreaterThan(100_000)
+                expect(size).toBeLessThan(1_000_000)
+            }
+        })
+
+        it('moves every logo row at one speed (L23)', () => {
+            const html = getLandingHtml()
+
+            expect(marqueeSeconds(67, 32)).toBe(57.9)
+            expect(marqueeSeconds(50, 52)).toBe(70.3)
+            // the hero strip, the two rows of tools and the two rows of provider tiles, in page order
+            const tracks = [
+                ...html.matchAll(
+                    /class="(?:provider-marquee-track|logo-marquee-track)[^"]*" style="animation-duration: ?([\d.]+)s;?"/g
+                ),
+            ].map((match) => Number(match[1]))
+            const toolsHalf = Math.ceil(landingTools.length / 2)
+            const providersHalf = Math.ceil(landingProviders.length / 2)
+            // the length of one copy of each row: the logos times the width of a logo and its gap
+            const lengths = [
+                landingProviders.length * 32,
+                toolsHalf * 52,
+                (landingTools.length - toolsHalf) * 52,
+                providersHalf * 52,
+                (landingProviders.length - providersHalf) * 52,
+            ]
+            expect(tracks.length).toBe(lengths.length)
+            tracks.forEach((seconds, index) => {
+                expect(Math.abs(lengths[index] / seconds - MARQUEE_PX_PER_SECOND)).toBeLessThan(0.1)
+            })
+        })
+
+        it('has the small fixes of round 2 (L11, L16, L17, L21, L24 to L28)', () => {
+            const html = getLandingHtml()
+            const statusHtml = readFileSync(join(distDir, 'status/index.html'), 'utf-8')
+
+            // L27: the title is in sentence case, as the titles of all other pages
+            expect(html).toContain('<title>December | A coding agent with its own computer</title>')
+            // L28: a phone browser gives its bar the colour of the page
+            expect(html).toContain('<meta name="theme-color" content="#ffffff">')
+            expect(statusHtml).toContain('<meta name="theme-color" content="#141414">')
+            // L25: the row of the hero is wide enough for the whole curl command
+            expect(html).toContain('max-w-[400px] sm:max-w-[668px]')
+            // L26: the pricing line names the computer only
+            expect(html).toContain('Own cloud computer included')
+            expect(html).not.toMatch(/live preview/i)
+            // L21: phones have the play button a step lower
+            expect(html).toContain('top-[80%] sm:top-[74%]')
+            // L16: an answer stops at 720px. L17: the + box is on the middle of its row
+            expect(html.match(/<p class="max-w-\[720px\]/g)?.length).toBeGreaterThanOrEqual(
+                landingFaq.length
+            )
+            expect(html).toMatch(/class="faq-toggle [^"]*items-center/)
+            expect(html).toMatch(/class="faq-icon-box shrink-0 w-6 h-6 border/)
+            // L11: a small link is in the darker blue and turns black on hover
+            expect(html).toMatch(
+                /class="text-\[#0066f5\] hover:text-\[#090a0f\][^"]*">View evaluation report</
+            )
+            expect(html).toMatch(/text-\[#0066f5\] group-hover:text-\[#090a0f\][^"]*">\s*v\d/)
+            expect(html).not.toMatch(/<a [^>]*class="[^"]*(?<![:\w-])text-\[#87b2f4\]/)
+            // L24: the status dot keeps its space before it has a colour, and "@chetan" turns
+            // darker on hover like the other footer links
+            const footerHtml = html.slice(html.indexOf('<footer'))
+            expect(footerHtml.match(/footer-status-dot invisible/g)?.length).toBe(2)
+            expect(footerHtml).not.toContain('footer-status-dot hidden')
+            expect(footerHtml).not.toMatch(/hover:text-\[#87b2f4\][^>]*>@chetan/)
+            const footer = readFileSync(join(__dirname, '../src/components/Footer.astro'), 'utf-8')
+            expect(footer).toContain("dot.classList.remove('invisible')")
+        })
+
+        it('opens the tooltip of a first-row tile below the tile (L22)', () => {
+            const source = readFileSync(
+                join(__dirname, '../src/components/LogoTooltip.astro'),
+                'utf-8'
+            )
+            expect(source).toContain('const inFirstRow = tile.offsetTop - grid.offsetTop < 1;')
+            expect(source).toMatch(
+                /tip\.style\.top = inFirstRow\s*\? `\$\{tile\.offsetTop \+ tile\.offsetHeight \+ 6\}px`\s*: `\$\{tile\.offsetTop - tip\.offsetHeight - 6\}px`;/
+            )
+        })
+
+        it('has no release pill above the heading (26 Dec 2026)', () => {
+            const html = getLandingHtml()
+            expect(html).not.toContain('View latest release changelog')
         })
 
         it('names 70+ providers in the models strip of the hero', () => {
@@ -414,6 +539,87 @@ describe('apps/docs page content & layout tests', () => {
             expect(roundDownForText(17489)).toBe('17,000')
         })
 
+        it('counts a card number up to its short form (L10, 26 Dec 2026)', () => {
+            // a number of 1000 or more keeps the "k+" form from the start
+            expect(countUpText(2678, 0)).toBe('0.0k+')
+            expect(countUpText(19539, 0)).toBe('0.0k+')
+            expect(countUpText(101, 0)).toBe('0')
+            // ease-out cubic: half of the time is 87.5% of the way
+            expect(countUpText(101, 0.5)).toBe('88')
+            expect(countUpText(2678, 0.5)).toBe('2.3k+')
+            expect(countUpText(19539, 0.5)).toBe('17k+')
+            expect(countUpText(19539, 0.1)).toBe('5.2k+')
+            // never more than the end text, and the end is the text of the page
+            const amount = (text: string) =>
+                parseFloat(text) * (text.includes('M') ? 1_000_000 : text.includes('k') ? 1000 : 1)
+            for (const to of [101, 999, 1000, 2678, 9999, 19539, 1_250_000]) {
+                for (let progress = 0; progress < 1; progress += 0.01) {
+                    expect(amount(countUpText(to, progress))).toBeLessThanOrEqual(
+                        amount(formatCount(to))
+                    )
+                }
+                expect(countUpText(to, 1)).toBe(formatCount(to))
+                expect(countUpText(to, 1.2)).toBe(formatCount(to))
+            }
+            expect(countUpText(19999, 0.9999)).toBe('19k+')
+        })
+
+        it('gives each adoption number the full count for the count-up', () => {
+            const html = getLandingHtml()
+            const start = html.indexOf('>npm registry<')
+            const cardHtml = html.slice(start, html.indexOf('>Community<', start))
+            const numbers = [
+                ...cardHtml.matchAll(/<div data-count-to="(\d+)"[^>]*>\s*([^<]+?)\s*<\/div>/g),
+            ].map((match) => ({ to: Number(match[1]), text: match[2] }))
+
+            expect(numbers.length).toBe(3)
+            // the text of the page is the end of the count: with no script the numbers are right
+            expect(formatCount(numbers[0].to)).toBe(numbers[0].text)
+            expect(formatCount(numbers[1].to)).toBe(numbers[1].text)
+            expect(numbers[2].to).toBe(releaseCount)
+        })
+
+        it('opens the mail app from the footer on phones and copies the address from sm up, as /me', () => {
+            // the script of the footer: below sm the click is left to the mailto link
+            const footer = readFileSync(join(__dirname, '../src/components/Footer.astro'), 'utf-8')
+            const handler = footer.slice(
+                footer.indexOf("btn.addEventListener('click'"),
+                footer.indexOf('navigator.clipboard.writeText')
+            )
+            const guard = "if (!window.matchMedia('(min-width: 640px)').matches) return;"
+            expect(handler).toContain(guard)
+            expect(handler.indexOf(guard)).toBeLessThan(handler.indexOf('e.preventDefault()'))
+            const me = readFileSync(join(__dirname, '../src/pages/me.astro'), 'utf-8')
+            expect(me).toContain(guard)
+            // the phone footer does not say "Click to copy": a tap there opens the mail app
+            const html = getLandingHtml()
+            const footerHtml = html.slice(html.indexOf('<footer'))
+            const phoneFooter = footerHtml.slice(0, footerHtml.indexOf('hidden sm:flex'))
+            expect(phoneFooter).toContain('href="mailto:team@trydecember.com"')
+            expect(phoneFooter).not.toContain('Click to copy')
+        })
+
+        it('shows a copy for 1.8 s on each copy button, with no "Copied!" (L3, 26 Dec 2026)', () => {
+            const read = (file: string) => readFileSync(join(__dirname, '../src', file), 'utf-8')
+            expect(read('components/InstallCommand.astro')).toContain('const COPIED_MS = 1800;')
+            const page = read('pages/index.astro')
+            expect(page).toContain("bottomInstallCliLabel.textContent = 'Copied';")
+            expect(page).not.toContain('Copied!')
+            for (const file of [
+                'pages/index.astro',
+                'components/Footer.astro',
+                'layouts/DocsLayout.astro',
+                'pages/me.astro',
+            ]) {
+                expect(read(file)).toContain('}, 1800);')
+                expect(read(file)).not.toMatch(/\}, (1200|2000)\);/)
+            }
+            // the bottom button keeps its width when its text changes
+            expect(getLandingHtml()).toMatch(
+                /<button id="bottom-install-cli-btn"[^>]*sm:min-w-\[124px\]/
+            )
+        })
+
         it('renders the four places to use December: terminal, web, GitHub and phone', () => {
             const html = getLandingHtml()
             const start = html.indexOf('Use December everywhere you work')
@@ -511,7 +717,7 @@ describe('apps/docs page content & layout tests', () => {
             }
             expect(
                 sectionHtml.match(
-                    /<span class="sm:hidden mt-1.5 font-mono text-\[11px\] text-\[#87b2f4\] font-medium">(Any model|70\+ providers|No subscription)</g
+                    /<span class="sm:hidden mt-1.5 font-mono text-xs text-\[#87b2f4\] font-medium">(Any model|70\+ providers|No subscription)</g
                 )?.length
             ).toBe(3)
             expect(
@@ -547,12 +753,16 @@ describe('apps/docs page content & layout tests', () => {
             expect(gridHtml).not.toContain(' title="')
             expect(sectionHtml).toContain('data-logo-tip')
             expect(gridHtml.match(/<li data-tip-name="/g)?.length).toBe(landingProviders.length)
-            // wide screens show whole rows of 20 only: the tiles after the last full row are hidden there
+            // whole rows only: rows of 20 on wide screens and rows of 14 on tablets (L18, 26 Dec
+            // 2026). The tiles after the last full row are hidden there
             const tiles = gridHtml.split('<li data-tip-name="').slice(1)
             const wideRowsEnd = Math.floor(landingProviders.length / 20) * 20
+            const tabletRowsEnd = Math.floor(landingProviders.length / 14) * 14
             tiles.forEach((tile, index) => {
                 const head = tile.slice(0, tile.indexOf('>'))
-                expect(head.includes('lg:hidden')).toBe(index >= wideRowsEnd)
+                const classes = (head.match(/class="([^"]*)"/)?.[1] ?? '').split(' ')
+                expect(classes.includes('lg:hidden')).toBe(index >= wideRowsEnd)
+                expect(classes.includes('sm:max-lg:hidden')).toBe(index >= tabletRowsEnd)
             })
             for (const provider of landingProviders) {
                 const detail =
@@ -1367,8 +1577,8 @@ describe('apps/docs page content & layout tests', () => {
         // L1-A, L2-A, L4-A (12 Dec 2026): a date line, sentence case headings, no "legal" crumb
         // the date of the last change to the text: privacy and terms were checked against the code (L3)
         const lastUpdated: Record<string, string> = {
-            privacy: '12 December 2026',
-            terms: '25 December 2026',
+            privacy: '26 December 2026',
+            terms: '26 December 2026',
             refund: '25 December 2026',
         }
         for (const page of ['privacy', 'terms', 'refund']) {

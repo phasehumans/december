@@ -596,7 +596,7 @@ describe('MB6: every state on a phone', () => {
         const first = render(<DesktopWorkspace sessionId="s1" machineStatus="none" />)
         await waitFor(() => expect(screen.getByTestId('computer-none')).toBeDefined())
         expect(screen.getByTestId('computer-step-list')).toBeDefined()
-        expect(screen.getByTestId('computer-now').textContent).toBe('No computer yet')
+        expect(screen.getByTestId('computer-now').textContent).toBe('')
         // nothing to turn, nothing to take
         expect(screen.queryByTestId('computer-turn')).toBeNull()
         first.unmount()

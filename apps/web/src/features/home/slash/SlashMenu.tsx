@@ -103,7 +103,8 @@ export const SlashMenu: React.FC<SlashMenuProps> = ({ menu, anchorRef, placement
             onMouseDown={(event) => event.preventDefault()}
             className={cn(
                 sessionMenuPanelClass,
-                'absolute left-5 z-[100] w-[280px] max-w-[calc(100vw-40px)] animate-popover-in',
+                // A11: phones have no room beside a 280px popup: the menu is as wide as the box
+                'absolute left-5 z-[100] w-[280px] max-w-[calc(100vw-40px)] max-md:left-0 max-md:w-full max-md:max-w-none animate-popover-in',
                 // under the first line of text, over the footer of the box, as the @ menu
                 side === 'top' ? 'bottom-[calc(100%+8px)]' : 'top-[48px]'
             )}

@@ -15,7 +15,7 @@ if (!globalThis.document) {
     GlobalRegistrator.register()
 }
 
-const { render, cleanup, screen } = await import('@testing-library/react')
+const { render, cleanup, screen, fireEvent } = await import('@testing-library/react')
 
 describe('Authentication & Multi-Domain Redirection Flow', () => {
     let queryClient: QueryClient
@@ -140,5 +140,120 @@ describe('Authentication & Multi-Domain Redirection Flow', () => {
         expect(window.location.replace).toHaveBeenCalledWith(expectedLandingUrl)
 
         profileAPI.signout = originalSignout
+    })
+
+    // S1-A, S2-A, S3-A: the installed app has no site behind it. a browser tab keeps its flow
+    describe('the installed app stays in the app when nobody is signed in', () => {
+        const realMatchMedia = window.matchMedia
+        const realAssign = window.location.assign
+
+        const setInstalled = (installed: boolean) => {
+            window.matchMedia = ((query: string) => ({
+                matches: query.includes('standalone') ? installed : false,
+                media: query,
+                addEventListener: () => {},
+                removeEventListener: () => {},
+            })) as unknown as typeof window.matchMedia
+        }
+
+        const renderApp = (path: string) => {
+            useAppStore.setState({ isAuthenticated: false, isAuthRestored: true })
+            return render(
+                <MemoryRouter initialEntries={[path]}>
+                    <QueryClientProvider client={queryClient}>
+                        <GoogleOAuthProvider clientId="test-client-id">
+                            <App />
+                        </GoogleOAuthProvider>
+                    </QueryClientProvider>
+                </MemoryRouter>
+            )
+        }
+
+        const signOut = async () => {
+            const originalSignout = profileAPI.signout
+            profileAPI.signout = mock(() => Promise.resolve()) as any
+            useAppStore.setState({ isAuthenticated: true, isAuthRestored: true })
+            let capturedSignOut: (() => Promise<void>) | null = null
+            const TestComponent = () => {
+                capturedSignOut = useNavigationController().handleSignOut
+                return null
+            }
+            render(
+                <MemoryRouter initialEntries={['/settings/account']}>
+                    <QueryClientProvider client={queryClient}>
+                        <TestComponent />
+                    </QueryClientProvider>
+                </MemoryRouter>
+            )
+            await capturedSignOut!()
+            profileAPI.signout = originalSignout
+        }
+
+        beforeEach(() => {
+            window.location.assign = mock((url: string) => {})
+        })
+
+        afterEach(() => {
+            window.matchMedia = realMatchMedia
+            window.location.assign = realAssign
+        })
+
+        test('sign out opens Sign in in the installed app', async () => {
+            setInstalled(true)
+            await signOut()
+            expect(useAppStore.getState().isAuthenticated).toBe(false)
+            expect(window.location.replace).toHaveBeenCalledTimes(1)
+            expect(window.location.replace).toHaveBeenCalledWith('/login')
+        })
+
+        test('sign out opens the site in a browser tab', async () => {
+            setInstalled(false)
+            await signOut()
+            expect(window.location.replace).toHaveBeenCalledTimes(1)
+            expect(window.location.replace).toHaveBeenCalledWith(getWebUrl())
+        })
+
+        test('the installed app opens on Sign in', () => {
+            setInstalled(true)
+            renderApp('/')
+            expect(screen.getByText(/Don't have an account\?/i)).not.toBeNull()
+            expect(screen.queryByText(/Already have an account\?/i)).toBeNull()
+        })
+
+        test('a browser tab opens on Sign up', () => {
+            setInstalled(false)
+            renderApp('/')
+            expect(screen.getByText(/Already have an account\?/i)).not.toBeNull()
+            expect(screen.queryByText(/Don't have an account\?/i)).toBeNull()
+        })
+
+        test('the sign-in page has no × in the installed app', () => {
+            setInstalled(true)
+            renderApp('/login')
+            expect(screen.getByText(/Don't have an account\?/i)).not.toBeNull()
+            expect(screen.queryByTitle('Close')).toBeNull()
+        })
+
+        test('the sign-in page keeps its × in a browser tab, and it opens the site', () => {
+            setInstalled(false)
+            renderApp('/login')
+            fireEvent.click(screen.getByTitle('Close'))
+            expect(window.location.replace).toHaveBeenCalledWith(getWebUrl())
+        })
+
+        test('signed out on an unknown path: Go home opens Sign in in the installed app', () => {
+            setInstalled(true)
+            renderApp('/no-such-page')
+            fireEvent.click(screen.getByText('Go home'))
+            expect(window.location.assign).not.toHaveBeenCalled()
+            expect(screen.getByText(/Don't have an account\?/i)).not.toBeNull()
+        })
+
+        test('signed out on an unknown path: Go home opens the site in a browser tab', () => {
+            setInstalled(false)
+            renderApp('/no-such-page')
+            fireEvent.click(screen.getByText('Go home'))
+            expect(window.location.assign).toHaveBeenCalledWith(getWebUrl())
+        })
     })
 })

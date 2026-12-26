@@ -139,6 +139,12 @@
         width: 100%;
     }
 
+    /* Body text does not leave one word alone on its last line. Headings use text-balance */
+    p,
+    li {
+        text-wrap: pretty;
+    }
+
     /* Prevent image and media overflow on mobile */
     img,
     video,
@@ -152,13 +158,15 @@
         color: #0a1128;
     }
 
-    /* Minimal custom scrollbar for desktop */
-    @media (min-width: 768px) {
-        html {
+    /* The browser scrollbar hides only where the ruler (CustomScrollbar) shows: from 1024px, on
+       the pages that have it. Blog posts, /me, the status page and 404 have no ruler, so they
+       keep the thin browser scrollbar */
+    @media (min-width: 1024px) {
+        html:has(#custom-scrollbar-root) {
             scrollbar-width: none;
             -ms-overflow-style: none;
         }
-        html::-webkit-scrollbar {
+        html:has(#custom-scrollbar-root)::-webkit-scrollbar {
             display: none;
         }
     }
@@ -209,6 +217,12 @@
     margin-bottom: 2rem;
 }
 
+/* Legal pages, contact and 404: the text stops at 720px, the same limit as the docs
+   (DocsLayout has the rule for the docs pages) */
+.docs-prose > section > :where(p, ul, ol, h2, h3, h4) {
+    max-width: 720px;
+}
+
 .docs-prose h2 {
     font-size: 1.25rem;
     font-weight: 600;
@@ -225,6 +239,11 @@
     margin-top: 1.5rem;
     margin-bottom: 0.5rem;
     letter-spacing: -0.01em;
+}
+
+/* A link to a section (#all-providers) leaves 24px above the heading */
+.docs-prose :where(h2, h3, h4) {
+    scroll-margin-top: 24px;
 }
 
 /* Blog posts: near-black text one step above the /me lists (14px phones, 15px desktop), semibold subheadings, links as a light blue highlight */
@@ -301,6 +320,9 @@
     font-weight: 500;
     overflow-wrap: anywhere;
     word-break: break-word;
+    /* a chip that breaks across lines is closed at each break */
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
 }
 
 /* Blog posts: inline code is plain mono text, no grey pill */
@@ -327,12 +349,18 @@
     font-weight: 600;
 }
 
+/* #0066f5 on white is 5.0 to 1. The light brand blue (#87b2f4) is 2.2 to 1: too light for text */
 .docs-prose a {
-    color: #87b2f4;
+    color: #0066f5;
     text-decoration: underline;
     text-underline-offset: 2px;
     overflow-wrap: anywhere;
     word-break: break-word;
+    transition: color 0.15s;
+}
+
+.docs-prose a:hover {
+    color: #090a0f;
 }
 
 .docs-prose hr {

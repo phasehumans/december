@@ -110,7 +110,7 @@ export const SidebarSessionsSkeleton: React.FC = () => (
             { titleW: 'w-[80%]', timeW: 'w-16' },
             { titleW: 'w-[55%]', timeW: 'w-10' },
         ].map((item, i) => (
-            <div key={i} className="flex flex-col gap-1 px-2.5 py-1.5 rounded-xl">
+            <div key={i} className="flex flex-col gap-1 px-2.5 py-1.5 rounded-[9px]">
                 <Skeleton className={`h-3 ${item.titleW} bg-white/[0.04] rounded`} />
                 <Skeleton className={`h-2.5 ${item.timeW} bg-white/[0.02] rounded`} />
             </div>
@@ -155,6 +155,8 @@ interface RecentRowProps {
     onMenu: (button: HTMLButtonElement) => void
     /** a right-click: the menu opens at the pointer */
     onMenuAt: (x: number, y: number, button: HTMLButtonElement) => void
+    /** the row joined a list that was already on screen: it fades in (A7) */
+    isNew?: boolean
 }
 
 const RecentRow: React.FC<RecentRowProps> = ({
@@ -164,16 +166,25 @@ const RecentRow: React.FC<RecentRowProps> = ({
     onOpen,
     onMenu,
     onMenuAt,
+    isNew = false,
 }) => {
     const menuButtonRef = React.useRef<HTMLButtonElement | null>(null)
     const prState = session.prState ?? 'open'
+    // the fade plays one time: the class goes when it ends, so a row that the list moves
+    // later does not fade again
+    const [fadesIn, setFadesIn] = React.useState(isNew)
     return (
         <div
+            data-new-row={fadesIn ? '' : undefined}
             className={cn(
-                'group relative flex items-center w-full rounded-xl transition-colors shrink-0',
-                isCurrent ? 'bg-[#242323]' : 'hover:bg-[#1C1C1C]',
+                'group relative flex items-center w-full rounded-[9px] transition-colors shrink-0',
+                fadesIn && 'animate-chat-row-in',
+                isCurrent ? 'bg-[#242323]' : 'hover:bg-[#1C1C1C] active:bg-[#1C1C1C]',
                 isMenuOpen && !isCurrent && 'bg-[#1C1C1C]'
             )}
+            onAnimationEnd={(e) => {
+                if (e.target === e.currentTarget) setFadesIn(false)
+            }}
             onContextMenu={(e) => {
                 if (!menuButtonRef.current) return
                 e.preventDefault()
@@ -190,7 +201,7 @@ const RecentRow: React.FC<RecentRowProps> = ({
                     e.preventDefault()
                     onOpen()
                 }}
-                className="flex flex-col min-w-0 px-2.5 py-1.5 overflow-hidden flex-1 rounded-xl outline-none cursor-pointer focus-visible:ring-1 focus-visible:ring-[#4A4A4A]"
+                className="flex flex-col min-w-0 px-2.5 py-1.5 overflow-hidden flex-1 rounded-[9px] outline-none cursor-pointer focus-visible:ring-1 focus-visible:ring-[#4A4A4A]"
             >
                 {/* the pin sits after the title (P3-B): the title truncates, the pin stays */}
                 <span className="flex items-center gap-1 min-w-0">
@@ -236,13 +247,15 @@ const RecentRow: React.FC<RecentRowProps> = ({
                 short fade of the row colour */}
             <span
                 className={cn(
-                    'absolute inset-y-0 right-0 flex items-center pl-5 pr-1.5 rounded-r-xl transition-opacity',
+                    'absolute inset-y-0 right-0 flex items-center pl-5 pr-1.5 rounded-r-[9px] transition-opacity',
                     isCurrent
                         ? 'bg-[linear-gradient(to_right,transparent,#242323_45%)]'
-                        : 'bg-[linear-gradient(to_right,transparent,#1C1C1C_45%)]',
+                        : // a touch screen shows the ⋯ with no hover (A8): there the fade ends in the
+                          // sidebar colour, not in the hover colour of the row
+                          'bg-[linear-gradient(to_right,transparent,#1C1C1C_45%)] [@media(hover:none)]:bg-[linear-gradient(to_right,transparent,#191919_45%)]',
                     isMenuOpen
                         ? 'opacity-100'
-                        : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
+                        : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100'
                 )}
             >
                 <button
@@ -334,6 +347,16 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
         () => (data?.sessions || []).filter((s) => !s.isArchived && s.type !== 'SEARCH'),
         [data?.sessions]
     )
+
+    // A7: the rows that were on screen. null until the list has loaded one time, so the
+    // rows of the first load do not fade; a row that joins the list later does
+    const shownIdsRef = React.useRef<Set<string> | null>(null)
+    React.useEffect(() => {
+        if (!data) return
+        const shown = shownIdsRef.current ?? new Set<string>()
+        for (const session of sessions) shown.add(session.id)
+        shownIdsRef.current = shown
+    }, [data, sessions])
 
     // the menu stays open after a pick, like the menu of the Sessions page
     const pickView = (next: Partial<RecentView>) => {
@@ -506,7 +529,7 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
         <div
             key="action-notice"
             role="status"
-            className="px-2.5 py-2 rounded-xl text-[12px] text-[#E5B567] shrink-0"
+            className="px-2.5 py-2 rounded-[9px] text-[12px] text-[#E5B567] shrink-0"
         >
             {actions.notice}
         </div>
@@ -516,7 +539,7 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
     const mergedUndoLine = actions.mergedUndo && (
         <div
             key="archived-merged-undo"
-            className="flex items-center justify-between px-2.5 py-2 rounded-xl text-[12px] text-[#8F8E8D] shrink-0"
+            className="flex items-center justify-between px-2.5 py-2 rounded-[9px] text-[12px] text-[#8F8E8D] shrink-0"
         >
             <span>Archived {actions.mergedUndo.sessionIds.length}</span>
             <button
@@ -536,7 +559,7 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
                 <button
                     type="button"
                     onClick={onOpenAuth}
-                    className="w-full py-1 px-2.5 rounded-lg bg-[#202020] hover:bg-[#282828] border border-[#313131] hover:border-[#3E3E3E] text-[#EDEDED] hover:text-white text-[12px] font-medium transition-colors text-center cursor-pointer"
+                    className="btn-press w-full py-1 px-2.5 rounded-lg bg-[#202020] hover:bg-[#282828] border border-[#313131] hover:border-[#3E3E3E] text-[#EDEDED] hover:text-white text-[12px] font-medium transition-colors text-center cursor-pointer"
                 >
                     Sign in
                 </button>
@@ -551,7 +574,7 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
                 <button
                     type="button"
                     onClick={() => void refetch()}
-                    className="rounded-lg border border-[#383736] px-2.5 py-0.5 text-[11.5px] font-medium text-[#D6D5C9] transition-colors hover:bg-[#242323] cursor-pointer"
+                    className="btn-press rounded-lg border border-[#383736] px-2.5 py-0.5 text-[11.5px] font-medium text-[#D6D5C9] transition-colors hover:bg-[#242323] cursor-pointer"
                 >
                     Try again
                 </button>
@@ -581,7 +604,7 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
         const undoLine = (
             <div
                 key="archived-undo"
-                className="flex items-center justify-between px-2.5 py-2 rounded-xl text-[12px] text-[#8F8E8D] shrink-0"
+                className="flex items-center justify-between px-2.5 py-2 rounded-[9px] text-[12px] text-[#8F8E8D] shrink-0"
             >
                 Archived
                 <button
@@ -605,6 +628,7 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
                     onOpen={() => onOpenProject?.(session.id)}
                     onMenu={(button) => openRowMenu(session, index, button)}
                     onMenuAt={(x, y, button) => openRowMenuAt(session, index, x, y, button)}
+                    isNew={shownIdsRef.current !== null && !shownIdsRef.current.has(session.id)}
                 />
             )
         })
@@ -665,7 +689,7 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
                         ref={viewMenuRef}
                         role="menu"
                         aria-label="Sort and filter"
-                        className={cn('fixed', sessionMenuPanelClass)}
+                        className={cn('fixed origin-top-left', sessionMenuPanelClass)}
                         style={{ top: viewMenu.top, left: viewMenu.left }}
                     >
                         <ViewOption
@@ -687,7 +711,7 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
                             onPick={() => pickView({ running: !view.running })}
                         />
                         <ViewOption
-                            label="Pull request"
+                            label="Has pull request"
                             checked={view.hasPr}
                             onPick={() => pickView({ hasPr: !view.hasPr })}
                         />
@@ -746,7 +770,12 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
                         ref={rowMenuRef}
                         role="menu"
                         aria-label="Session options"
-                        className={cn('fixed', sessionMenuPanelClass, sessionMenuFitClass)}
+                        className={cn(
+                            'fixed',
+                            'bottom' in rowMenu.place ? 'origin-bottom-left' : 'origin-top-left',
+                            sessionMenuPanelClass,
+                            sessionMenuFitClass
+                        )}
                         style={rowMenu.place}
                     >
                         <SessionMenuItems

@@ -7,6 +7,7 @@ import {
     Avatar,
     FixButton,
     WriteError,
+    isSendKey,
     smallButtonClass,
     smallPrimaryButtonClass,
     textAreaClass,
@@ -190,6 +191,13 @@ export const ReviewThread: React.FC<ReviewThreadProps> = ({
                                 rows={reply ? 3 : 1}
                                 value={reply}
                                 onChange={(event) => setReply(event.target.value)}
+                                onKeyDown={(event) => {
+                                    // review R3: Ctrl or Cmd with Enter sends the reply
+                                    if (isSendKey(event)) {
+                                        event.preventDefault()
+                                        if (!replyWrite.isPending) sendReply()
+                                    }
+                                }}
                                 placeholder="Reply"
                                 className={cn(textAreaClass, 'min-w-[140px] flex-1 py-1')}
                             />

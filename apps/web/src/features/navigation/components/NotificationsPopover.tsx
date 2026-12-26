@@ -14,8 +14,14 @@ import { useNavigate } from 'react-router-dom'
 import type { InboxFilter, Notification } from '@/features/notification/api/notification'
 
 import { PanelErrorBoundary } from '@/features/errors/components/PanelErrorBoundary'
+import {
+    InboxLoadError,
+    InboxNotice,
+    InboxSkeleton,
+} from '@/features/notification/components/InboxParts'
 import { useInbox } from '@/features/notification/hooks/useInbox'
 import {
+    exactTime,
     isAppLink,
     openLabelForLink,
     shortTime,
@@ -29,7 +35,7 @@ import {
     sessionMenuPanelClass,
     useMenuKeys,
 } from '@/features/sessions/components/SessionMenu'
-import { Skeleton } from '@/shared/components/ui/Skeleton'
+import { formatDateTime } from '@/shared/lib/format'
 import { cssRect, viewportSize } from '@/shared/lib/pageZoom'
 import { isSkeletonPreviewActive } from '@/shared/lib/skeletonPreview'
 import { cn } from '@/shared/lib/utils'
@@ -47,11 +53,11 @@ const POPOVER_HEIGHT = 400
 
 // the colours of the Recent ⋯ menu (SessionMenu): #2A2A2A hover, #EDEDEF text, grey icons
 const iconButtonClass =
-    'flex items-center justify-center w-6 h-6 rounded-md hover:bg-[#2A2A2A] text-[#8E8D8C] hover:text-[#EDEDEF] transition-colors outline-none cursor-pointer'
+    'flex items-center justify-center w-6 h-6 rounded-md hover:bg-[#2A2A2A] active:bg-[#2A2A2A] text-[#8E8D8C] hover:text-[#EDEDEF] transition-colors outline-none cursor-pointer'
 
 /** the small grey tooltip used across the sidebar, below the button */
 const Tip: React.FC<{ label: string }> = ({ label }) => (
-    <span className="absolute z-50 hidden group-hover/tip:flex items-center bg-[#1F1F1F] border border-[#282828] px-2 py-0.5 rounded-md whitespace-nowrap animate-popover-in pointer-events-none top-[calc(100%+6px)] right-0">
+    <span className="absolute z-50 hidden group-hover/tip:flex items-center bg-[#1F1F1F] border border-[#282828] px-2 py-0.5 rounded-md whitespace-nowrap animate-tooltip-in pointer-events-none top-[calc(100%+6px)] right-0">
         <span className="text-[10.5px] font-medium text-[#EDEDEF]">{label}</span>
     </span>
 )
@@ -79,7 +85,7 @@ const InboxRow: React.FC<{
                     onOpen(notification)
                 }
             }}
-            className="group/notif flex flex-col gap-px px-2 py-1.5 rounded-md cursor-pointer transition-colors hover:bg-[#2A2A2A] focus-visible:bg-[#2A2A2A] outline-none"
+            className="group/notif flex flex-col gap-px px-2 py-1.5 rounded-md cursor-pointer transition-colors hover:bg-[#2A2A2A] active:bg-[#2A2A2A] focus-visible:bg-[#2A2A2A] outline-none"
         >
             <div className="flex items-center justify-between gap-2 h-[18px]">
                 <span
@@ -92,33 +98,34 @@ const InboxRow: React.FC<{
                 >
                     {notification.title}
                 </span>
-                <span
-                    className="shrink-0 flex items-center gap-[5px] group-hover/notif:hidden group-focus-within/notif:hidden"
-                    title={new Date(notification.createdAt).toLocaleString()}
-                >
-                    <span className="text-[11px] text-[#7B7A79]">
+                <span className="shrink-0 flex items-center gap-[5px]">
+                    <span
+                        className="text-[11px] text-[#7B7A79] group-hover/notif:hidden group-focus-within/notif:hidden"
+                        title={formatDateTime(notification.createdAt)}
+                    >
                         {shortTime(notification.createdAt)}
                     </span>
+                    {/* N2: the unread dot stays under the mouse, left of the × */}
                     {unread && (
                         <span
                             aria-label="Unread"
                             className="w-1.5 h-1.5 rounded-full bg-[#87B2F4]"
                         />
                     )}
+                    {/* S7-B: one × in place of the time */}
+                    <button
+                        type="button"
+                        aria-label="Delete notification"
+                        title="Delete"
+                        onClick={(e) => {
+                            e.stopPropagation()
+                            onDelete(notification)
+                        }}
+                        className="shrink-0 hidden group-hover/notif:flex group-focus-within/notif:flex w-[22px] h-5 -my-1 -mr-1 items-center justify-center rounded-[5px] text-[#8E8D8C] hover:text-[#EDEDEF] hover:bg-white/[0.08] active:bg-white/[0.08] outline-none cursor-pointer"
+                    >
+                        <X className="w-3 h-3" strokeWidth={2} />
+                    </button>
                 </span>
-                {/* S7-B: one × in place of the time */}
-                <button
-                    type="button"
-                    aria-label="Delete notification"
-                    title="Delete"
-                    onClick={(e) => {
-                        e.stopPropagation()
-                        onDelete(notification)
-                    }}
-                    className="shrink-0 hidden group-hover/notif:flex group-focus-within/notif:flex w-[22px] h-5 -my-1 -mr-1 items-center justify-center rounded-[5px] text-[#8E8D8C] hover:text-[#EDEDEF] hover:bg-white/[0.08] outline-none cursor-pointer"
-                >
-                    <X className="w-3 h-3" strokeWidth={2} />
-                </button>
             </div>
             <p className="text-[12px] leading-[1.4] text-[#8F8E8D] truncate">
                 {notification.message}
@@ -342,12 +349,7 @@ export const NotificationsPopover: React.FC<NotificationsPopoverProps> = ({
                             {note.title}
                         </h3>
                         <span className="block text-[11px] text-[#7B7A79] mt-0.5">
-                            {new Date(note.createdAt).toLocaleString(undefined, {
-                                month: 'short',
-                                day: 'numeric',
-                                hour: 'numeric',
-                                minute: '2-digit',
-                            })}
+                            {exactTime(note.createdAt)}
                         </span>
                     </div>
                     <p className="text-[12px] text-[#CBCACA] leading-[1.45] whitespace-pre-wrap">
@@ -357,7 +359,7 @@ export const NotificationsPopover: React.FC<NotificationsPopoverProps> = ({
                         <button
                             type="button"
                             onClick={() => openLink(note.link as string)}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 border border-[#2E2D2C] hover:bg-[#2A2A2A] rounded-lg text-[11.5px] font-medium text-[#EDEDEF] transition-colors w-fit mt-1 cursor-pointer outline-none"
+                            className="btn-press inline-flex items-center gap-1 px-2 py-0.5 border border-[#2E2D2C] hover:bg-[#2A2A2A] rounded-lg text-[11.5px] font-medium text-[#EDEDEF] transition-colors w-fit mt-1 cursor-pointer outline-none"
                         >
                             {openLabelForLink(note.link)}
                             {!isAppLink(note.link) && <ArrowUpRight className="w-3 h-3" />}
@@ -457,6 +459,10 @@ export const NotificationsPopover: React.FC<NotificationsPopoverProps> = ({
 
             <div className="h-[1px] bg-[#2B2A29] mx-1 mb-0.5 shrink-0" />
 
+            {inbox.notice && (
+                <InboxNotice text={inbox.notice} className="px-2.5 py-1.5 text-[12px]" />
+            )}
+
             <div
                 className="flex-1 overflow-y-auto"
                 style={{ scrollbarWidth: 'none' }}
@@ -478,29 +484,9 @@ export const NotificationsPopover: React.FC<NotificationsPopoverProps> = ({
                     className="h-full"
                     render={() =>
                         isLoading || isSkeletonPreviewActive() ? (
-                            <div className="flex flex-col gap-2 px-2 py-1.5">
-                                {[
-                                    { titleW: 'w-[140px]', descW: 'w-[200px]', timeW: 'w-[24px]' },
-                                    { titleW: 'w-[170px]', descW: 'w-[220px]', timeW: 'w-[20px]' },
-                                    { titleW: 'w-[120px]', descW: 'w-[180px]', timeW: 'w-[22px]' },
-                                ].map((item, i) => (
-                                    <div key={i} className="flex items-start py-1">
-                                        <div className="flex-1 flex flex-col gap-1.5 min-w-0">
-                                            <div className="flex items-center justify-between">
-                                                <Skeleton
-                                                    className={`h-3 ${item.titleW} bg-white/[0.04] rounded`}
-                                                />
-                                                <Skeleton
-                                                    className={`h-2.5 ${item.timeW} bg-white/[0.03] rounded`}
-                                                />
-                                            </div>
-                                            <Skeleton
-                                                className={`h-2.5 ${item.descW} bg-white/[0.025] rounded`}
-                                            />
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
+                            <InboxSkeleton className="py-1.5" />
+                        ) : inbox.isError ? (
+                            <InboxLoadError size="small" onRetry={() => void inbox.refetch()} />
                         ) : notifications.length === 0 ? (
                             // D1 + DM-A: the inbox tray drawing, small (72 px), one title, no helper text
                             <div className="flex flex-col items-center justify-center h-full min-h-[200px] px-4 text-center">

@@ -53,8 +53,9 @@ export interface RunErrorCopy {
     raw?: string
 }
 
+// "socket reconnection failed": a run gives up after its tries to connect again (W2)
 const STREAM_DROPPED =
-    /connection was interrupted|failed to fetch|network ?error|stream body is missing|networkerror/i
+    /connection was interrupted|failed to fetch|network ?error|stream body is missing|networkerror|socket reconnection failed/i
 
 /** "Anthropic" from the facts, or null when the run did not name its provider */
 export const providerNameOf = (facts: RunErrorFacts): string | null => {

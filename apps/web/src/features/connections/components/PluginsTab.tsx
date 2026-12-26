@@ -31,6 +31,7 @@ import {
     fieldLabelClass,
     inputClass,
     matchesQuery,
+    useFlashText,
 } from './ConnectionsUi'
 import {
     CatalogLink,
@@ -51,9 +52,11 @@ import type { ApiMarketplacePlugin, ApiPlugin, ApiPluginSignIn } from '../api/pl
 
 import { SECRETS_KEY, secretsAPI } from '@/features/profile/api/secrets'
 import { SettingsSectionHeading } from '@/features/profile/components/SettingsPageHeader'
-import { listEmptyClass, sectionGapClass } from '@/features/profile/components/settingsStyles'
+import { sectionGapClass } from '@/features/profile/components/settingsStyles'
+import { SettingsLoadErrorRow } from '@/features/profile/components/SettingsUi'
 import { Modal } from '@/shared/components/ui/Modal'
 import { apiErrorMessage } from '@/shared/lib/apiErrorMessage'
+import { formatSize } from '@/shared/lib/format'
 import { cn } from '@/shared/lib/utils'
 
 // plugins in the cli's format (plugin.json, skills/, mcp.json), from the built-in
@@ -70,13 +73,6 @@ export const describeContents = (plugin: Pick<ApiPlugin, 'skills' | 'mcpServers'
     ]
         .filter(Boolean)
         .join(', ')
-
-const formatSize = (bytes: number) =>
-    bytes < 1024
-        ? `${bytes} B`
-        : bytes < 1024 * 1024
-          ? `${Math.round(bytes / 1024)} KB`
-          : `${(bytes / 1024 / 1024).toFixed(1)} MB`
 
 export const PluginsTab: React.FC<{ itemId?: string }> = ({ itemId }) => {
     const { addParam, closeAdd } = useConnectionsNav()
@@ -146,6 +142,8 @@ const PluginsList: React.FC = () => {
         plugins,
         isLoading,
         loadFailed,
+        retry,
+        retryMarketplace,
         marketplaces,
         marketplaceLoading,
         marketplaceFailed,
@@ -163,6 +161,8 @@ const PluginsList: React.FC = () => {
     const [addingSecret, setAddingSecret] = React.useState<string | null>(null)
     const [busy, setBusy] = React.useState<string | null>(null)
     const [justInstalled, setJustInstalled] = React.useState<string | null>(null)
+    // E9: what an update did, on the row of the plugin for 2 seconds
+    const [updated, flashUpdated] = useFlashText<{ name: string; text: string }>()
     const [actionError, setActionError] = React.useState<string | null>(useSignInError())
 
     /** runs a change from a row; a change the server refuses shows above the list */
@@ -258,7 +258,17 @@ const PluginsList: React.FC = () => {
             // an uploaded plugin has no source to read again
             hidden: busy === plugin.name || plugin.sourceKind === 'upload',
             onClick: () =>
-                void run(plugin.name, () => update(plugin.name), 'Could not update the plugin'),
+                void run(
+                    plugin.name,
+                    async () => {
+                        const { changed } = await update(plugin.name)
+                        flashUpdated({
+                            name: plugin.name,
+                            text: changed ? 'Updated' : 'Up to date',
+                        })
+                    },
+                    'Could not update the plugin'
+                ),
         },
         {
             label: 'Uninstall',
@@ -295,8 +305,10 @@ const PluginsList: React.FC = () => {
 
             {/* L3: 28px between sections, 16px only under the toolbar */}
             <div className={cn('flex flex-col', sectionGapClass)}>
-                {/* G3: no empty box. the installed list shows once there is a plugin */}
-                {(isLoading || loadFailed || plugins.length > 0) && (
+                {/* G3: no empty box. the installed list shows once there is a plugin. A17: a
+                    search that matches no installed plugin shows no Installed list: the
+                    Marketplace list under it has the rows, or the "No plugins match" drawing */}
+                {(isLoading || loadFailed || filtered.length > 0) && (
                     <section className="flex flex-col" aria-label="Installed">
                         <SettingsSectionHeading title="Installed" />
                         {isLoading ? (
@@ -304,12 +316,12 @@ const PluginsList: React.FC = () => {
                                 <ListSkeleton />
                             </ListBox>
                         ) : loadFailed ? (
+                            // E7: a part of a page: one grey row with Try again
                             <ListBox>
-                                <EmptyRow>Could not load plugins</EmptyRow>
-                            </ListBox>
-                        ) : filtered.length === 0 ? (
-                            <ListBox>
-                                <div className={listEmptyClass}>No plugins match</div>
+                                <SettingsLoadErrorRow
+                                    text="Could not load plugins"
+                                    onRetry={() => void retry()}
+                                />
                             </ListBox>
                         ) : (
                             <FlatGrid>
@@ -336,10 +348,15 @@ const PluginsList: React.FC = () => {
                                             tone={status.tone}
                                             dimmed={!plugin.enabled}
                                             onOpen={() => toItem('plugins', plugin.name)}
-                                            always={busy === plugin.name}
+                                            always={
+                                                busy === plugin.name ||
+                                                updated?.name === plugin.name
+                                            }
                                             trailing={
                                                 busy === plugin.name ? (
                                                     <Spinner />
+                                                ) : updated?.name === plugin.name ? (
+                                                    <DoneHint>{updated.text}</DoneHint>
                                                 ) : (
                                                     <MoreMenu
                                                         label={`${plugin.title} options`}
@@ -366,7 +383,10 @@ const PluginsList: React.FC = () => {
                             {marketplaceLoading ? (
                                 <ListSkeleton />
                             ) : (
-                                <EmptyRow>Could not load the marketplace</EmptyRow>
+                                <SettingsLoadErrorRow
+                                    text="Could not load the marketplace"
+                                    onRetry={() => void retryMarketplace()}
+                                />
                             )}
                         </ListBox>
                     </section>
@@ -405,25 +425,17 @@ const PluginsList: React.FC = () => {
             <PluginSecretModal name={addingSecret} onClose={() => setAddingSecret(null)} />
             <ConfirmModal
                 isOpen={uninstalling !== null}
-                title={`Uninstall ${uninstalling?.title ?? ''}?`}
+                title={`Uninstall ${uninstalling?.title ?? ''}`}
                 body={
                     uninstalling && describeContents(uninstalling)
                         ? `Its ${describeContents(uninstalling)} are removed too.`
                         : undefined
                 }
                 confirmLabel="Uninstall"
+                errorFallback="Could not uninstall the plugin"
                 onClose={() => setUninstalling(null)}
-                onConfirm={() => {
-                    const plugin = uninstalling
-                    setUninstalling(null)
-                    if (plugin) {
-                        void run(
-                            plugin.name,
-                            () => uninstall(plugin.name),
-                            'Could not uninstall the plugin'
-                        )
-                    }
-                }}
+                // the dialog waits for the server and shows a refusal inside (E8)
+                onConfirm={() => (uninstalling ? uninstall(uninstalling.name) : undefined)}
             />
         </div>
     )
@@ -458,7 +470,7 @@ const serverNote = (server: ApiPlugin['mcpServers'][number]) => {
     return `MCP server · ${shortUrl(server.target)}`
 }
 
-type PageAction = 'update' | 'uninstall' | 'switch' | 'sign-in'
+type PageAction = 'update' | 'switch' | 'sign-in'
 
 /** "Signed in as asha@example.com", or "Signed in" when the tool gave no name */
 const signInLabel = ({ state, account }: ApiPluginSignIn) => {
@@ -475,7 +487,8 @@ const PluginPage: React.FC<{ itemId: string }> = ({ itemId }) => {
     const [isUninstalling, setIsUninstalling] = React.useState(false)
     const [addingSecret, setAddingSecret] = React.useState<string | null>(null)
     const [busy, setBusy] = React.useState<PageAction | null>(null)
-    const [notice, setNotice] = React.useState<string | null>(null)
+    // E9: "Updated" or "Up to date" shows for 2 seconds
+    const [notice, flashNotice] = useFlashText<string>()
     const [error, setError] = React.useState<string | null>(useSignInError())
 
     const back = <BackLink label="Plugins" onClick={() => toTab('plugins')} />
@@ -499,7 +512,6 @@ const PluginPage: React.FC<{ itemId: string }> = ({ itemId }) => {
 
     const act = async (kind: PageAction, change: () => Promise<void>, fallback: string) => {
         setError(null)
-        setNotice(null)
         setBusy(kind)
         try {
             await change()
@@ -566,7 +578,7 @@ const PluginPage: React.FC<{ itemId: string }> = ({ itemId }) => {
                                 'update',
                                 async () => {
                                     const { changed } = await update(plugin.name)
-                                    setNotice(changed ? 'Updated' : 'Up to date')
+                                    flashNotice(changed ? 'Updated' : 'Up to date')
                                 },
                                 'Could not update the plugin'
                             )
@@ -737,24 +749,19 @@ const PluginPage: React.FC<{ itemId: string }> = ({ itemId }) => {
             <PluginSecretModal name={addingSecret} onClose={() => setAddingSecret(null)} />
             <ConfirmModal
                 isOpen={isUninstalling}
-                title={`Uninstall ${plugin.title}?`}
+                title={`Uninstall ${plugin.title}`}
                 body={
                     describeContents(plugin)
                         ? `Its ${describeContents(plugin)} are removed too.`
                         : undefined
                 }
                 confirmLabel="Uninstall"
+                errorFallback="Could not uninstall the plugin"
                 onClose={() => setIsUninstalling(false)}
-                onConfirm={() => {
-                    setIsUninstalling(false)
-                    void act(
-                        'uninstall',
-                        async () => {
-                            await uninstall(plugin.name)
-                            toTab('plugins')
-                        },
-                        'Could not uninstall the plugin'
-                    )
+                // the dialog waits for the server and shows a refusal inside (E8)
+                onConfirm={async () => {
+                    await uninstall(plugin.name)
+                    toTab('plugins')
                 }}
             />
         </div>

@@ -55,9 +55,7 @@ export const SessionMentionMenu: React.FC<{
                         </button>
                     ))
                 ) : (
-                    <div className="px-2.5 py-[5px] text-[13px] text-[#8E8D8C]">
-                        No sessions match
-                    </div>
+                    <div className="px-2.5 py-[5px] text-[13px] text-[#8E8D8C]">No results</div>
                 )}
             </div>
         )}

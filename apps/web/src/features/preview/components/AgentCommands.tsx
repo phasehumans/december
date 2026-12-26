@@ -1,6 +1,6 @@
 import React from 'react'
 
-import { WorkspaceEmptyState } from './WorkspaceEmptyState'
+import { WorkspaceEmptyState, underSubBarClass } from './WorkspaceEmptyState'
 
 import type { Message } from '@/features/chat/types'
 
@@ -151,7 +151,13 @@ export const AgentCommands: React.FC<{ commands: AgentCommand[] }> = ({ commands
     }, [commands.length, lastOutput])
 
     if (commands.length === 0) {
-        return <WorkspaceEmptyState art="commands" title="No commands yet" />
+        return (
+            <WorkspaceEmptyState
+                art="commands"
+                title="No commands yet"
+                className={underSubBarClass}
+            />
+        )
     }
 
     return (

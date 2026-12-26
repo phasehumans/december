@@ -1,24 +1,17 @@
 import React from 'react'
-import { useNavigate } from 'react-router-dom'
 
-import outCreditsWebp from '../../../../assets/outcredits.webp'
-
+import { CreditsBanner } from '@/features/billing/components/CreditsBanner'
 import { FreeCreditsModal } from '@/features/billing/components/FreeCreditsModal'
 import { useFreeCreditRequest, useFreeCreditsAmount } from '@/features/billing/hooks/useBillingData'
 import { moveToOwnKey } from '@/features/billing/lib/ownKey'
+import { AddCreditsModal } from '@/features/profile/components/AddCreditsModal'
 import { useByokList } from '@/features/profile/hooks/useByokData'
 import { primaryButtonClass } from '@/shared/components/ui/buttonStyles'
 import { Modal } from '@/shared/components/ui/Modal'
 import { cn } from '@/shared/lib/utils'
 
-// Preload the out-of-credits banner in the browser so it is warm in cache and renders instantly
-if (typeof window !== 'undefined') {
-    const preloader = new Image()
-    preloader.src = outCreditsWebp
-}
-
 const secondaryButtonClass =
-    'rounded-[8px] bg-[#232323] px-2.5 py-1 text-[12px] font-medium text-[#D6D5D4] hover:bg-[#2A2A2A] hover:text-white transition-colors cursor-pointer'
+    'btn-press rounded-[8px] bg-[#232323] px-2.5 py-1 text-[12px] font-medium text-[#D6D5D4] hover:bg-[#2A2A2A] hover:text-white transition-colors cursor-pointer'
 
 interface OutOfCreditsModalProps {
     isOpen: boolean
@@ -28,12 +21,15 @@ interface OutOfCreditsModalProps {
     title?: string
     description?: string
     bannerImage?: string
+    /** the button after a payment. a session says "Back to session" */
+    doneLabel?: string
 }
 
 /**
  * Shows when a prompt on December credits cannot run at $0 (M1-C): Add credits, Use your own
  * key (own-key runs do not need credits), and Request $5 free for a user who never asked.
- * Closing it only closes it (M2-A): the page behind stays.
+ * Closing it only closes it (M2-A): the page behind stays. Add credits opens its dialog over
+ * the same page (F1-A).
  */
 export const OutOfCreditsModal: React.FC<OutOfCreditsModalProps> = ({
     isOpen,
@@ -42,8 +38,9 @@ export const OutOfCreditsModal: React.FC<OutOfCreditsModalProps> = ({
     title = 'Out of credits',
     description = 'Add credits or use your own key.',
     bannerImage,
+    doneLabel,
 }) => {
-    const navigate = useNavigate()
+    const [showAddCredits, setShowAddCredits] = React.useState(false)
     const [showFreeCredits, setShowFreeCredits] = React.useState(false)
     const { data: freeRequest, isSuccess: freeRequestLoaded } = useFreeCreditRequest(isOpen)
     const freeAmount = useFreeCreditsAmount()
@@ -69,25 +66,14 @@ export const OutOfCreditsModal: React.FC<OutOfCreditsModalProps> = ({
                     variant="premium"
                     sheetOnPhone
                     showLogo={false}
-                    banner={
-                        <div className="w-full h-[180px] relative overflow-hidden bg-[#151515]">
-                            <img
-                                src={bannerImage || outCreditsWebp}
-                                alt={title}
-                                loading="eager"
-                                {...({ fetchpriority: 'high' } as any)}
-                                decoding="sync"
-                                className="w-full h-full object-cover object-center absolute inset-0"
-                            />
-                        </div>
-                    }
+                    banner={<CreditsBanner picture="out" alt={title} src={bannerImage} />}
                 >
                     <div className="flex flex-col gap-2 mt-5">
                         <button
                             type="button"
                             onClick={() => {
                                 onClose()
-                                navigate('/settings/billing')
+                                setShowAddCredits(true)
                             }}
                             className={cn(
                                 primaryButtonClass,
@@ -120,6 +106,9 @@ export const OutOfCreditsModal: React.FC<OutOfCreditsModalProps> = ({
                         )}
                     </div>
                 </Modal>
+            )}
+            {showAddCredits && (
+                <AddCreditsModal onClose={() => setShowAddCredits(false)} doneLabel={doneLabel} />
             )}
             {showFreeCredits && <FreeCreditsModal onClose={() => setShowFreeCredits(false)} />}
         </>

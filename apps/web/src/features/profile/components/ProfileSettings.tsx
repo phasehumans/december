@@ -49,6 +49,7 @@ import { sandboxAPI } from '@/features/profile/api/sandbox'
 import { SECRETS_LIST_KEY, secretsAPI } from '@/features/profile/api/secrets'
 import { TEAM_QUERY_KEY, teamAPI } from '@/features/profile/api/team'
 import { isTeamsEnabled } from '@/features/profile/lib/teams'
+import { ApiError } from '@/shared/api/client'
 import { ErrorAlert } from '@/shared/components/ui/ErrorAlert'
 import { Icons } from '@/shared/components/ui/Icons'
 import { getWebUrl } from '@/shared/config/env'
@@ -59,13 +60,17 @@ import { cn } from '@/shared/lib/utils'
 // the rows of the app sidebar (Sidebar.tsx): 17px icons, 30px rows (L1)
 const navIconClass = 'w-[17px] h-[17px]'
 
+// the words of the error, but a failure inside the server (5xx) gives the fallback:
+// "Internal server error" is not for a person
 const actionErrorMessage = (error: unknown, fallback: string) =>
-    error instanceof Error && error.message ? error.message : fallback
+    error instanceof Error && error.message && !(error instanceof ApiError && error.status >= 500)
+        ? error.message
+        : fallback
 
 const navItemClass = (active: boolean) =>
     cn(
-        'flex items-center gap-2.5 px-2.5 h-[30px] rounded-[9px] text-[13px] font-medium text-[#D6D5C9] transition-colors whitespace-nowrap shrink-0 cursor-pointer',
-        active ? 'bg-[#1F1F1F]' : 'hover:bg-[#1C1C1C]'
+        'flex items-center gap-2.5 px-2.5 h-[30px] rounded-[9px] text-[13.5px] tracking-tight font-medium text-[#D6D5C9] transition-colors whitespace-nowrap shrink-0 cursor-pointer',
+        active ? 'bg-[#1F1F1F]' : 'hover:bg-[#1C1C1C] active:bg-[#1C1C1C]'
     )
 
 interface SettingsNavItem {
@@ -409,7 +414,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ onSignOut, onB
                         <div className="px-3 mb-6">
                             <button
                                 onClick={onBack}
-                                className="flex items-center gap-2.5 text-[#7B7A79] hover:text-[#D6D5D4] hover:bg-[#1C1C1C] px-2.5 h-[30px] rounded-[9px] text-[13px] font-medium transition-colors cursor-pointer"
+                                className="flex items-center gap-2.5 text-[#7B7A79] hover:text-[#D6D5D4] hover:bg-[#1C1C1C] active:bg-[#1C1C1C] px-2.5 h-[30px] rounded-[9px] text-[13.5px] tracking-tight font-medium transition-colors cursor-pointer"
                             >
                                 <ChevronLeft className={navIconClass} />
                                 Back
@@ -560,7 +565,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ onSignOut, onB
                 <ProfileDeleteAccountModal
                     isOpen={deleteAccountModalOpen}
                     isPending={deleteAccount.isPending}
-                    description={
+                    errorMessage={
                         deleteAccount.error
                             ? actionErrorMessage(
                                   deleteAccount.error,

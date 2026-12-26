@@ -239,8 +239,9 @@ export const useSearchActions = (options: SearchActionsOptions) => {
             list.push({
                 id: 'action-sidebar',
                 group,
-                label: isSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar',
-                keywords: ['sidebar', 'toggle', 'hide', 'show'],
+                // the words of the sidebar button and its tooltip
+                label: isSidebarCollapsed ? 'Open sidebar' : 'Close sidebar',
+                keywords: ['sidebar', 'toggle', 'hide', 'show', 'collapse', 'expand'],
                 run: () => commandsRef.current.onToggleSidebar?.(),
             })
         }

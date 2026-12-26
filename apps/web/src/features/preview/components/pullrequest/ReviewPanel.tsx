@@ -1,6 +1,8 @@
 import React from 'react'
 
 import {
+    RadioMark,
+    SEND_TO_CHAT_ERROR,
     WriteError,
     smallButtonClass,
     smallPrimaryButtonClass,
@@ -76,16 +78,32 @@ export const ReviewPanel: React.FC<{
             },
         })
 
+    // review R4: off while it sends (two fast clicks send one message), and a red line when
+    // the send fails
+    const [isSending, setIsSending] = React.useState(false)
+    const [sendError, setSendError] = React.useState<string | null>(null)
+    const sendingRef = React.useRef(false)
     const sendToDecember = async () => {
-        if (!onSendToChat || pending.comments.length === 0) return
-        const sent = await onSendToChat(
-            buildFixPrompt({
-                number: detail.number,
-                headRef: detail.headRef,
-                request: { kind: 'pending', comments: pending.comments, body },
-            })
-        )
-        // nothing went (out of credits): the pending comments stay
+        if (!onSendToChat || pending.comments.length === 0 || sendingRef.current) return
+        sendingRef.current = true
+        setIsSending(true)
+        setSendError(null)
+        let sent = false
+        try {
+            sent = await onSendToChat(
+                buildFixPrompt({
+                    number: detail.number,
+                    headRef: detail.headRef,
+                    request: { kind: 'pending', comments: pending.comments, body },
+                })
+            )
+        } catch (error) {
+            console.warn('[ReviewPanel] could not send to the chat', error)
+            setSendError(SEND_TO_CHAT_ERROR)
+        }
+        sendingRef.current = false
+        setIsSending(false)
+        // nothing went (out of credits, or the send failed): the pending comments stay
         if (!sent) return
         pending.clear()
         setBody('')
@@ -116,14 +134,9 @@ export const ReviewPanel: React.FC<{
                             aria-checked={isOn}
                             disabled={isOff || !viewer.canWrite}
                             onClick={() => setEvent(option.value)}
-                            className="flex items-center gap-2 text-left text-[13px] text-[#D6D5D4] cursor-pointer disabled:cursor-default disabled:opacity-45"
+                            className="flex items-center gap-2 text-left text-[13px] text-[#D6D5D4] cursor-pointer disabled:cursor-default disabled:opacity-50"
                         >
-                            <span
-                                className={cn(
-                                    'h-[13px] w-[13px] shrink-0 rounded-full',
-                                    isOn ? 'border-[4px] border-[#EDEDEF]' : 'border border-[#666]'
-                                )}
-                            />
+                            <RadioMark checked={isOn} />
                             {option.label}
                         </button>
                     )
@@ -132,13 +145,13 @@ export const ReviewPanel: React.FC<{
             {!viewer.canApprove && (
                 <div className="text-[12px] text-[#8E8D8C]">{OWN_PULL_REQUEST_LINE}</div>
             )}
-            <WriteError message={writeErrorOf(reviewWrite.error)} />
+            <WriteError message={sendError ?? writeErrorOf(reviewWrite.error)} />
             <div className="flex flex-wrap justify-end gap-1.5">
                 {onSendToChat && (
                     <button
                         type="button"
                         onClick={() => void sendToDecember()}
-                        disabled={pending.comments.length === 0}
+                        disabled={pending.comments.length === 0 || isSending}
                         className={smallButtonClass}
                     >
                         Send to December

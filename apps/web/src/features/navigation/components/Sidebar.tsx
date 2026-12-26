@@ -20,6 +20,12 @@ import { cn } from '@/shared/lib/utils'
 
 export { SidebarSessionsSkeleton } from './RecentSessions'
 
+/** K3: the keys a tooltip shows, the same as the shortcut list (useAppShortcuts, Ctrl K below) */
+const NAV_SHORTCUTS: Record<string, string | undefined> = {
+    new: 'Ctrl Shift O',
+    search: 'Ctrl K',
+}
+
 const Sidebar: React.FC<
     SidebarProps & {
         user?: any
@@ -247,6 +253,7 @@ const Sidebar: React.FC<
                                 <Tooltip
                                     key={item.id}
                                     content={accessibleLabel}
+                                    shortcut={NAV_SHORTCUTS[item.id]}
                                     position="right"
                                     usePortal
                                 >
@@ -258,7 +265,7 @@ const Sidebar: React.FC<
                                             'relative flex items-center justify-center w-[32px] h-[32px] rounded-[9px] transition-colors group outline-none cursor-pointer',
                                             activeIndex === idx
                                                 ? 'bg-[#1F1F1F]'
-                                                : 'hover:bg-[#1C1C1C]'
+                                                : 'hover:bg-[#1C1C1C] active:bg-[#1C1C1C]'
                                         )}
                                     >
                                         <div
@@ -316,10 +323,19 @@ const Sidebar: React.FC<
                                     onClick={item.onClick}
                                     className={cn(
                                         'relative flex items-center justify-between w-full px-2.5 h-[30px] rounded-[9px] transition-colors group outline-none cursor-pointer',
-                                        activeIndex === idx ? 'bg-[#1F1F1F]' : 'hover:bg-[#1C1C1C]'
+                                        activeIndex === idx
+                                            ? 'bg-[#1F1F1F]'
+                                            : 'hover:bg-[#1C1C1C] active:bg-[#1C1C1C]'
                                     )}
                                 >
-                                    <div className="flex items-center gap-2.5 min-w-0">
+                                    {/* the round icon of New is 19px wide, the others are 17px: a
+                                    gap of 8px, not 10px, starts its label on the same edge */}
+                                    <div
+                                        className={cn(
+                                            'flex items-center min-w-0',
+                                            item.id === 'new' ? 'gap-2' : 'gap-2.5'
+                                        )}
+                                    >
                                         <div
                                             className={cn(
                                                 'transition-colors flex items-center justify-center shrink-0',
@@ -341,7 +357,7 @@ const Sidebar: React.FC<
                                             {item.label}
                                         </span>
                                     </div>
-                                    {item.id === 'supercrew' && <WaitlistTag />}
+                                    {item.id === 'supercrew' && <WaitlistTag label="Waitlist" />}
                                 </button>
                             )
                             if (item.id !== 'new') return row
@@ -349,6 +365,7 @@ const Sidebar: React.FC<
                                 <Tooltip
                                     key={item.id}
                                     content="Create new session"
+                                    shortcut={NAV_SHORTCUTS.new}
                                     position="right"
                                     usePortal
                                     className="w-full"

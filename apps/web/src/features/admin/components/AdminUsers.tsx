@@ -58,8 +58,9 @@ const Pagination: React.FC<{
     if (total === 0) return null
     const first = (page - 1) * USERS_PAGE_SIZE + 1
     const last = Math.min(page * USERS_PAGE_SIZE, total)
-    const edge = 'opacity-30 cursor-not-allowed text-[#7B7A79]'
-    const live = 'text-[#B5B4AE] hover:bg-[#1F1F1F] hover:text-white cursor-pointer'
+    const edge = 'opacity-30 cursor-default text-[#7B7A79]'
+    const live =
+        'text-[#B5B4AE] hover:bg-[#1F1F1F] active:bg-[#1F1F1F] hover:text-white cursor-pointer'
 
     return (
         <nav
@@ -557,7 +558,7 @@ export const AdminUsers: React.FC<{
                                 <React.Fragment key={user.id}>
                                     <tr
                                         onClick={() => setOpenUser(user)}
-                                        className="border-t border-[#242323] text-[#D6D5C9] cursor-pointer hover:bg-[#1D1D1D]"
+                                        className="border-t border-[#242323] text-[#D6D5C9] cursor-pointer hover:bg-[#1D1D1D] active:bg-[#1D1D1D]"
                                     >
                                         <td className="px-4 py-2.5 whitespace-nowrap max-w-[200px] truncate">
                                             <button
@@ -603,7 +604,7 @@ export const AdminUsers: React.FC<{
                                         (filter === 'feedback' && user.latestFeedback)) && (
                                         <tr
                                             onClick={() => setOpenUser(user)}
-                                            className="text-[#D6D5C9] cursor-pointer hover:bg-[#1D1D1D]"
+                                            className="text-[#D6D5C9] cursor-pointer hover:bg-[#1D1D1D] active:bg-[#1D1D1D]"
                                         >
                                             <td colSpan={5} className="px-4 pb-3 pt-0">
                                                 <RowDetail user={user} filter={filter} />

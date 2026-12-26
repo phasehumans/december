@@ -14,3 +14,19 @@ export const roundDownForText = (count: number): string => {
     const step = count >= 10_000 ? 1000 : count >= 1000 ? 100 : count >= 100 ? 10 : 1
     return (Math.floor(count / step) * step).toLocaleString('en-US')
 }
+
+/**
+ * The text of a card number that counts up to `to`, at `progress` (0 at the start, 1 at the end).
+ * It slows down near the end (ease-out cubic). A number of 1000 or more keeps the "k+" form all
+ * the way ("0.0k+" up to "2.4k+"), so the text does not change its form while it counts.
+ * It is never more than the end text, and progress 1 gives formatCount(to).
+ */
+export const countUpText = (to: number, progress: number): string => {
+    if (progress >= 1) return formatCount(to)
+    const eased = 1 - Math.pow(1 - Math.max(0, progress), 3)
+    const value = to * eased
+    if (to < 1000) return String(Math.round(value))
+    if (value >= 1_000_000) return `${Math.floor(value / 100_000) / 10}M+`
+    if (value >= 10_000) return `${Math.floor(value / 1000)}k+`
+    return `${(Math.floor(value / 100) / 10).toFixed(1)}k+`
+}

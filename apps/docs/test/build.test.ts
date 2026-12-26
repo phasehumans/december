@@ -69,7 +69,8 @@ describe('apps/docs static build verification', () => {
         expect(existsSync(join(distDir, 'sitemap.xml'))).toBe(true)
         expect(existsSync(join(distDir, 'favicon.ico'))).toBe(true)
         expect(existsSync(join(distDir, 'favicon.svg'))).toBe(true)
-        expect(existsSync(join(distDir, 'favicon.png'))).toBe(true)
+        // the Home Screen icon of iPhone: 180 px, the same picture as the app's
+        expect(existsSync(join(distDir, 'apple-touch-icon.png'))).toBe(true)
 
         const robotsTxt = readFileSync(join(distDir, 'robots.txt'), 'utf-8')
         expect(robotsTxt).toContain('Sitemap: https://trydecember.com/sitemap.xml')

@@ -35,7 +35,7 @@ import {
     sessionPath,
 } from '@/features/sessions/lib/sessionLinks'
 import { canStopSession } from '@/features/sessions/lib/stopSessions'
-import { BottomSheet } from '@/shared/components/ui/BottomSheet'
+import { BottomSheet, sheetListTitleClass } from '@/shared/components/ui/BottomSheet'
 import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
 import { Icons } from '@/shared/components/ui/Icons'
 import { cssRect, toCssPx, viewportSize } from '@/shared/lib/pageZoom'
@@ -223,7 +223,7 @@ export const PullRequestListRow: React.FC<PullRequestListRowProps> = ({
             aria-label="Pull request options"
             className={cn(
                 iconButtonClass,
-                'text-[#7B7A79] hover:text-[#D6D5C9] shrink-0',
+                'relative tap-area text-[#7B7A79] hover:text-[#D6D5C9] shrink-0',
                 padding,
                 isMenuOpen && 'bg-white/[0.06] text-[#D6D5C9]'
             )}
@@ -278,11 +278,7 @@ export const PullRequestListRow: React.FC<PullRequestListRowProps> = ({
                         isOpen={isMenuOpen}
                         onClose={onCloseMenu}
                         ariaLabel="Pull request options"
-                        header={
-                            <div className="px-3.5 pb-1.5 text-[12px] text-[#7B7A79] truncate">
-                                {row.title}
-                            </div>
-                        }
+                        header={<div className={sheetListTitleClass}>{row.title}</div>}
                     >
                         <SessionSheetItems
                             {...menuProps}
@@ -380,8 +376,10 @@ export const PullRequestListRow: React.FC<PullRequestListRowProps> = ({
                     onClick={(event) => event.stopPropagation()}
                     onKeyDown={(event) => event.stopPropagation()}
                     className={cn(
-                        'p-1 rounded-md text-[#7B7A79] hover:text-white hover:bg-white/[0.06] transition-[color,background-color,opacity] shrink-0 focus-visible:opacity-100',
-                        isMenuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                        'p-1 rounded-md text-[#7B7A79] hover:text-white hover:bg-white/[0.06] active:bg-white/[0.06] transition-[color,background-color,opacity] shrink-0 focus-visible:opacity-100',
+                        isMenuOpen
+                            ? 'opacity-100'
+                            : 'opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100'
                     )}
                 >
                     <HostIcon row={row} className="w-4 h-4" />
@@ -393,18 +391,20 @@ export const PullRequestListRow: React.FC<PullRequestListRowProps> = ({
                     'relative flex justify-center',
                     isMenuOpen
                         ? 'opacity-100'
-                        : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity'
+                        : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity'
                 )}
                 onClick={(event) => event.stopPropagation()}
             >
-                {menuButton('p-2', triggerRef)}
+                {menuButton('p-2 [--tap:6px]', triggerRef)}
                 {isMenuOpen && !menuPoint && (
                     <div
                         ref={menuRef}
                         role="menu"
                         className={cn(
                             'absolute right-0',
-                            menuDirection === 'up' ? 'bottom-9' : 'top-9',
+                            menuDirection === 'up'
+                                ? 'bottom-9 origin-bottom-right'
+                                : 'top-9 origin-top-right',
                             sessionMenuPanelClass,
                             sessionMenuFitClass,
                             'z-50'
@@ -420,7 +420,13 @@ export const PullRequestListRow: React.FC<PullRequestListRowProps> = ({
                 <div
                     ref={menuRef}
                     role="menu"
-                    className={cn('absolute', sessionMenuPanelClass, sessionMenuFitClass, 'z-50')}
+                    className={cn(
+                        'absolute',
+                        'bottom' in menuPoint ? 'origin-bottom-left' : 'origin-top-left',
+                        sessionMenuPanelClass,
+                        sessionMenuFitClass,
+                        'z-50'
+                    )}
                     style={menuPoint}
                     onClick={(event) => event.stopPropagation()}
                     onContextMenu={(event) => event.stopPropagation()}

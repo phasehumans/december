@@ -1,18 +1,21 @@
 ---
-// Under each post: email sign-up through Buttondown (its confirm page opens in a new tab), and the rss feed
+// Under each post: email sign-up through Buttondown (its confirm page opens in a new tab), and the rss feed.
+// Phones: the box is 40px high with 16px text, so an iPhone does not zoom the page on focus.
+// The post stays open in this tab, so the box clears after Subscribe.
 import { BUTTONDOWN_USERNAME, buttondownSubscribeUrl } from '../lib/newsletter';
 ---
 
 {BUTTONDOWN_USERNAME && (
   <section class="mt-12 sm:mt-14 pt-6 border-t border-[#e2e8f0]" aria-labelledby="blog-subscribe">
     <div class="flex items-baseline justify-between gap-4">
-      <h2 id="blog-subscribe" class="font-mono text-[11px] sm:text-xs text-[#64748b] select-none">get new posts by email</h2>
-      <a href="/rss.xml" class="font-mono text-[11px] sm:text-xs text-[#64748b] hover:text-[#090a0f] transition-colors">rss</a>
+      <h2 id="blog-subscribe" class="font-mono text-xs text-[#64748b] select-none">get new posts by email</h2>
+      <a href="/rss.xml" class="font-mono text-xs text-[#64748b] hover:text-[#090a0f] transition-colors">rss</a>
     </div>
     <form
       action={buttondownSubscribeUrl(BUTTONDOWN_USERNAME)}
       method="post"
       target="_blank"
+      data-blog-subscribe
       class="mt-3 flex items-stretch gap-2"
     >
       <input type="hidden" name="embed" value="1" />
@@ -24,7 +27,7 @@ import { BUTTONDOWN_USERNAME, buttondownSubscribeUrl } from '../lib/newsletter';
         required
         autocomplete="email"
         placeholder="you@example.com"
-        class="min-w-0 flex-1 rounded-[4px] border border-[#e2e8f0] bg-white px-2.5 py-1.5 text-[13px] text-[#090a0f] placeholder:text-[#94a3b8] outline-none focus:border-[#94a3b8] transition-colors"
+        class="min-w-0 flex-1 h-10 sm:h-auto rounded-[4px] border border-[#e2e8f0] bg-white px-2.5 py-1.5 text-base sm:text-[13px] text-[#090a0f] placeholder:text-[#94a3b8] outline-none focus:border-[#94a3b8] transition-colors"
       />
       <button
         type="submit"
@@ -33,3 +36,21 @@ import { BUTTONDOWN_USERNAME, buttondownSubscribeUrl } from '../lib/newsletter';
     </form>
   </section>
 )}
+
+<script>
+  function setupBlogSubscribe() {
+    const form = document.querySelector<HTMLFormElement>('form[data-blog-subscribe]');
+    const email = form?.querySelector<HTMLInputElement>('input[type="email"]');
+    if (!form || !email || form.dataset.bound === 'true') return;
+    form.dataset.bound = 'true';
+    form.addEventListener('submit', () => {
+      // on the next task: the browser reads the address for the request first
+      setTimeout(() => {
+        email.value = '';
+      }, 0);
+    });
+  }
+
+  setupBlogSubscribe();
+  document.addEventListener('astro:page-load', setupBlogSubscribe);
+</script>

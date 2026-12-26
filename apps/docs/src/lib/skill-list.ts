@@ -33,8 +33,11 @@ export interface SkillSection {
     groups: SkillGroup[]
 }
 
-/** One line of at most TEXT_LIMIT characters. It ends after a sentence if one ends late enough. */
-const shortText = (description: string): string => {
+/**
+ * One line of at most TEXT_LIMIT characters. It ends after a sentence if one ends late enough.
+ * If not, it ends in "..." after a whole word, and never after a joining word ("..., or...").
+ */
+export const shortText = (description: string): string => {
     const line = description
         .replace(/\s+/g, ' ')
         .replace(/ ?\u2014 ?/g, ' - ')
@@ -43,7 +46,10 @@ const shortText = (description: string): string => {
     const cut = line.slice(0, TEXT_LIMIT - 3)
     const sentence = cut.lastIndexOf('. ')
     if (sentence > TEXT_LIMIT / 3) return cut.slice(0, sentence + 1)
-    return `${cut.slice(0, cut.lastIndexOf(' ')).replace(/[\s,;:(-]+$/, '')}...`
+    const words = cut
+        .slice(0, cut.lastIndexOf(' '))
+        .replace(/(?:[\s,;:(-]+(?:and|or|but|nor)?)+$/i, '')
+    return `${words}...`
 }
 
 export const coreSkillList: ListedSkill[] = CORE_SKILLS.map((content) => {

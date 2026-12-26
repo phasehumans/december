@@ -20,8 +20,10 @@ import {
 import { BottomSheet, SheetRow } from '@/shared/components/ui/BottomSheet'
 import { Modal, ModalSheetContext } from '@/shared/components/ui/Modal'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
+import { SlidingMark, useSlidingMark } from '@/shared/components/ui/SlidingMark'
 import { Spinner } from '@/shared/components/ui/Spinner'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
+import { apiErrorMessage } from '@/shared/lib/apiErrorMessage'
 import { cssRect, viewportSize } from '@/shared/lib/pageZoom'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
@@ -31,12 +33,12 @@ import { cn } from '@/shared/lib/utils'
 
 export const fieldLabelClass = 'text-[12px] font-medium text-[#8F8E8D]'
 export const inputClass =
-    'w-full bg-[#1a1a1a] border border-[#333231] rounded-lg px-3.5 py-2.5 text-white text-[13px] focus:outline-none focus:border-[#5A5A5A] transition-colors placeholder:text-[#7B7A79]'
+    'w-full bg-[#1a1a1a] border border-[#333231] rounded-lg px-3.5 py-2.5 text-white text-[13px] max-md:text-[16px] focus:outline-none focus:border-[#5A5A5A] transition-colors placeholder:text-[#7B7A79]'
 export const textareaClass = cn(inputClass, 'font-mono resize-none leading-relaxed')
 const ghostButtonClass =
-    'bg-transparent text-white hover:bg-white/5 transition-colors text-[13px] font-medium px-4 py-2 rounded-lg focus:outline-none disabled:opacity-50 cursor-pointer'
+    'bg-transparent text-white hover:bg-white/5 active:bg-white/5 transition-colors text-[13px] font-medium px-4 py-2 rounded-lg focus:outline-none disabled:opacity-50 cursor-pointer'
 const whiteButtonClass =
-    'bg-[#EDEDED] text-[#141414] hover:bg-white transition-colors text-[13px] font-medium px-4 py-2 rounded-lg focus:outline-none disabled:opacity-40 disabled:pointer-events-none flex items-center justify-center cursor-pointer whitespace-nowrap'
+    'btn-press bg-[#EDEDED] text-[#141414] hover:bg-white transition-colors text-[13px] font-medium px-4 py-2 rounded-lg focus:outline-none disabled:opacity-50 disabled:pointer-events-none flex items-center justify-center cursor-pointer whitespace-nowrap'
 
 export const ListBox: React.FC<{ children: React.ReactNode; className?: string }> = ({
     children,
@@ -69,7 +71,8 @@ export const ListRow: React.FC<{
         }}
         className={cn(
             'group flex items-center gap-3 px-3.5 md:px-4 py-3 text-[13px] min-w-0 transition-colors outline-none',
-            onClick && 'cursor-pointer hover:bg-[#242424] focus-visible:bg-[#242424]',
+            onClick &&
+                'cursor-pointer hover:bg-[#242424] active:bg-[#242424] focus-visible:bg-[#242424]',
             dim && 'opacity-50',
             className
         )}
@@ -104,10 +107,22 @@ export const EmptyRow: React.FC<{
                     <ListArt kind={art} strokePx={2.2} widthPx={120} />
                 </div>
             )}
-            <h3 className="text-[14px] font-medium text-[#D6D5C9]">{children}</h3>
+            <h3 className="text-[14px] font-medium text-[#D6D5C9] text-balance">{children}</h3>
             {action}
         </div>
     )
+
+/**
+ * E5: the toolbar of a list (the search box and its button) while the list loads: grey
+ * blocks of the final height, so the list does not move down when the toolbar comes in
+ */
+export const ToolbarSkeleton: React.FC = () => (
+    <div aria-hidden="true" data-testid="toolbar-skeleton" className="flex items-center gap-2">
+        <Skeleton className="h-[33.5px] flex-1 max-w-full md:flex-none md:w-[320px] rounded-lg bg-white/[0.03]" />
+        <span className="hidden md:block flex-1" />
+        <Skeleton className="h-[31.5px] w-[88px] rounded-lg bg-white/[0.04] shrink-0" />
+    </div>
+)
 
 /** rows that stand in for a list while it loads, like the Apps tab */
 export const ListSkeleton: React.FC = () => (
@@ -159,8 +174,9 @@ export const Switch: React.FC<{
                 onChange(!checked)
             }}
             className={cn(
-                'relative inline-flex shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none disabled:cursor-not-allowed disabled:opacity-50',
-                size === 'sm' ? 'h-4 w-7' : 'h-5 w-9',
+                'relative tap-area inline-flex shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none disabled:cursor-default disabled:opacity-50',
+                // the tap area on a touch screen is 36px tall (A8): --tap counts from inside the border
+                size === 'sm' ? 'h-4 w-7 [--tap:12px]' : 'h-5 w-9 [--tap:10px]',
                 // off: a grey track with a light knob, so it does not disappear in a dark box
                 checked ? 'bg-[#87B2F4]' : 'bg-[#333231]'
             )}
@@ -261,6 +277,15 @@ export const BrandLogo: React.FC<{ logo: LogoKey; className?: string }> = ({ log
                     className={cn(className, 'rounded-[3px]')}
                 />
             )
+        case 'icon':
+            return (
+                <art.icon
+                    aria-hidden="true"
+                    color={art.hex}
+                    strokeWidth={1.75}
+                    className={className}
+                />
+            )
         default:
             return null
     }
@@ -312,16 +337,23 @@ export const PrimaryButton: React.FC<{
     onClick: () => void
     children: React.ReactNode
     trailing?: React.ReactNode
-}> = ({ onClick, children, trailing }) => (
-    <button
-        type="button"
-        onClick={onClick}
-        className="flex px-4 py-1.5 rounded-lg bg-[#EDEDED] text-[#141414] hover:bg-white text-[13px] font-medium transition-colors items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-    >
-        <span>{children}</span>
-        {trailing}
-    </button>
-)
+}> = ({ onClick, children, trailing }) => {
+    // A18: the main button of a phone sheet is 40px tall, in every sheet
+    const inSheet = React.useContext(ModalSheetContext)
+    return (
+        <button
+            type="button"
+            onClick={onClick}
+            className={cn(
+                'btn-press flex px-4 py-1.5 rounded-lg bg-[#EDEDED] text-[#141414] hover:bg-white text-[13px] font-medium transition-colors items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0',
+                inSheet && 'h-10'
+            )}
+        >
+            <span>{children}</span>
+            {trailing}
+        </button>
+    )
+}
 
 export const SecondaryButton: React.FC<{
     onClick?: () => void
@@ -340,7 +372,7 @@ export const SecondaryButton: React.FC<{
         className={cn(
             // the outline button of the settings rows (outlineButtonClass): one look for every
             // small button, 28px tall on desktop
-            'rounded-lg border border-[#383736] hover:bg-[#242323] font-medium text-[#D6D5C9] transition-colors cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-default disabled:hover:bg-transparent',
+            'btn-press rounded-lg border border-[#383736] hover:bg-[#242323] font-medium text-[#D6D5C9] transition-colors cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-default disabled:hover:bg-transparent',
             small
                 ? 'px-2.5 py-1 text-[12px] md:px-3 md:text-[12.5px] md:leading-[18px]'
                 : 'px-3.5 py-1.5 text-[12.5px] md:px-3 md:py-1 md:leading-[18px]',
@@ -378,6 +410,24 @@ export const useFlash = (): [boolean, () => void] => {
         timer.current = setTimeout(() => setVisible(false), 2000)
     }, [])
     return [visible, flash]
+}
+
+/** shows a short text for 2 seconds, such as "Updated" beside the thing it is about (E9) */
+export const useFlashText = <T,>(): [T | null, (value: T) => void] => {
+    const [value, setValue] = React.useState<T | null>(null)
+    const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+    React.useEffect(
+        () => () => {
+            if (timer.current) clearTimeout(timer.current)
+        },
+        []
+    )
+    const flash = React.useCallback((next: T) => {
+        if (timer.current) clearTimeout(timer.current)
+        setValue(next)
+        timer.current = setTimeout(() => setValue(null), 2000)
+    }, [])
+    return [value, flash]
 }
 
 export interface MenuItem {
@@ -548,7 +598,7 @@ export const MoreMenu: React.FC<{ items: MenuItem[]; label: string }> = ({ items
                 aria-expanded={isOpen}
                 onClick={toggle}
                 className={cn(
-                    'p-1 rounded text-[#7B7A79] hover:text-white hover:bg-white/10 transition-colors cursor-pointer flex items-center justify-center',
+                    'p-1 rounded text-[#7B7A79] hover:text-white hover:bg-white/10 active:bg-white/10 transition-colors cursor-pointer flex items-center justify-center',
                     isOpen && 'text-white bg-white/10'
                 )}
             >
@@ -606,29 +656,36 @@ export function ChoiceGroup<T extends string>({
         if (chosenRect.right > boxRect.right) box.scrollLeft += chosenRect.right - boxRect.right
         else if (chosenRect.left < boxRect.left) box.scrollLeft -= boxRect.left - chosenRect.left
     }, [value])
+    // A5: the grey mark slides to the chosen choice
+    const mark = useSlidingMark(boxRef)
     return (
         <div
             ref={boxRef}
             role="radiogroup"
             aria-label={label}
             className={cn(
-                'inline-flex items-center gap-1 bg-[#1a1a1a] p-0.5 rounded-lg border border-[#282828] self-start max-w-full overflow-x-auto no-scrollbar [scrollbar-width:none]',
+                'relative inline-flex items-center gap-1 bg-[#1a1a1a] p-0.5 rounded-lg border border-[#282828] self-start max-w-full overflow-x-auto no-scrollbar [scrollbar-width:none]',
                 fill && 'flex w-full md:inline-flex md:w-auto'
             )}
         >
+            <SlidingMark
+                {...mark}
+                className={cn('rounded-md bg-[#282828] shadow-sm', disabled && 'opacity-50')}
+            />
             {options.map((option) => (
                 <button
                     key={option.value}
                     type="button"
                     role="radio"
                     aria-checked={value === option.value}
+                    data-mark-on={value === option.value ? '' : undefined}
                     disabled={disabled}
                     onClick={() => onChange(option.value)}
                     className={cn(
-                        'px-2.5 py-1 text-[12px] font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed',
+                        'relative px-2.5 py-1 text-[12px] font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-default',
                         fill && 'flex-1 md:flex-initial',
                         value === option.value
-                            ? 'bg-[#282828] text-white shadow-sm'
+                            ? cn('text-white', !mark.mark && 'bg-[#282828] shadow-sm')
                             : 'text-[#8F8E8D] hover:text-[#D6D5C9]'
                     )}
                 >
@@ -643,7 +700,7 @@ export const BackLink: React.FC<{ label: string; onClick: () => void }> = ({ lab
     <button
         type="button"
         onClick={onClick}
-        className="hidden md:flex items-center self-start text-[#7B7A79] hover:text-[#D6D5D4] hover:bg-[#191919] px-2 py-1 -ml-2 rounded-lg text-[13px] font-medium transition-colors cursor-pointer"
+        className="hidden md:flex items-center self-start text-[#7B7A79] hover:text-[#D6D5D4] hover:bg-[#191919] active:bg-[#191919] px-2 py-1 -ml-2 rounded-lg text-[13px] font-medium transition-colors cursor-pointer"
     >
         <ChevronLeft className="w-4 h-4 mr-1.5" />
         {label}
@@ -693,7 +750,7 @@ export const ModalActions: React.FC<{
 }> = ({ onCancel, submitLabel, submitDisabled, leading, danger, isPending }) => {
     const inSheet = React.useContext(ModalSheetContext)
     const submitClass = danger
-        ? 'bg-[#DC4A4A] text-white hover:bg-[#E85C5C] transition-colors text-[13px] font-medium px-4 py-2 rounded-lg focus:outline-none disabled:opacity-50 cursor-pointer whitespace-nowrap flex items-center justify-center'
+        ? 'btn-press bg-[#DC4A4A] text-white hover:bg-[#E85C5C] transition-colors text-[13px] font-medium px-4 py-2 rounded-lg focus:outline-none disabled:opacity-50 cursor-pointer whitespace-nowrap flex items-center justify-center'
         : cn(whiteButtonClass, 'min-w-[100px]')
 
     // phones: the dialog is a bottom sheet. one full-width button, back and drag close it
@@ -703,7 +760,8 @@ export const ModalActions: React.FC<{
                 <button
                     type="submit"
                     disabled={submitDisabled || isPending}
-                    className={cn(submitClass, 'w-full py-2.5')}
+                    // A18: 40px, the height of the main button in every sheet
+                    className={cn(submitClass, 'w-full h-10')}
                 >
                     {isPending ? <Spinner dark={!danger} /> : submitLabel}
                 </button>
@@ -731,14 +789,26 @@ export const WhiteButton: React.FC<{
     children: React.ReactNode
     disabled?: boolean
     type?: 'button' | 'submit'
-}> = ({ onClick, children, disabled, type }) => (
+    /** the spinner takes the place of the words and the button keeps its width (E2) */
+    isPending?: boolean
+}> = ({ onClick, children, disabled, type, isPending }) => (
     <button
         type={type === 'submit' ? 'submit' : 'button'}
         onClick={onClick}
-        disabled={disabled}
-        className={whiteButtonClass}
+        disabled={disabled || isPending}
+        aria-busy={isPending || undefined}
+        className={cn(whiteButtonClass, isPending && 'relative')}
     >
-        {children}
+        {isPending ? (
+            <>
+                <span className="invisible">{children}</span>
+                <span className="absolute inset-0 flex items-center justify-center">
+                    <Spinner dark />
+                </span>
+            </>
+        ) : (
+            children
+        )}
     </button>
 )
 
@@ -751,37 +821,80 @@ export const GhostButton: React.FC<{ onClick: () => void; children: React.ReactN
     </button>
 )
 
-/** small confirm, same look as the delete account modal */
+/**
+ * small confirm, same look as the delete account modal. when `onConfirm` gives a promise the
+ * dialog waits for it (E8), the way the Secrets and keys dialogs do: a spinner in the button,
+ * closed when the server said yes, the reason above the buttons when it said no. with no
+ * promise the caller closes the dialog
+ */
 export const ConfirmModal: React.FC<{
     isOpen: boolean
     title: string
     body?: React.ReactNode
     confirmLabel: string
-    onConfirm: () => void
+    onConfirm: () => void | Promise<unknown>
     onClose: () => void
-}> = ({ isOpen, title, body, confirmLabel, onConfirm, onClose }) => (
-    <Modal
-        isOpen={isOpen}
-        onClose={onClose}
-        title={title}
-        variant="premium"
-        showLogo={false}
-        sheetOnPhone
-    >
-        <form
-            onSubmit={(e) => {
-                // the modal is portaled, so stop the submit reaching a form behind it
-                e.preventDefault()
-                e.stopPropagation()
-                onConfirm()
-            }}
-            className="flex flex-col gap-4"
+    /** what a failed promise says when the server gave no words */
+    errorFallback?: string
+}> = ({ isOpen, title, body, confirmLabel, onConfirm, onClose, errorFallback }) => {
+    const [isPending, setIsPending] = React.useState(false)
+    const [error, setError] = React.useState<string | null>(null)
+
+    // a dialog that opens again starts with no old error
+    React.useEffect(() => {
+        if (isOpen) setError(null)
+    }, [isOpen])
+
+    const close = () => {
+        if (!isPending) onClose()
+    }
+
+    const confirm = async () => {
+        if (isPending) return
+        const result = onConfirm()
+        if (!(result instanceof Promise)) return
+        setError(null)
+        setIsPending(true)
+        try {
+            await result
+            onClose()
+        } catch (failure) {
+            setError(apiErrorMessage(failure, errorFallback ?? 'Could not do this. Try again.'))
+        } finally {
+            setIsPending(false)
+        }
+    }
+
+    return (
+        <Modal
+            isOpen={isOpen}
+            onClose={close}
+            title={title}
+            variant="premium"
+            showLogo={false}
+            sheetOnPhone
         >
-            {body && <p className="text-[13px] text-[#8F8E8D] leading-relaxed">{body}</p>}
-            <ModalActions onCancel={onClose} submitLabel={confirmLabel} danger />
-        </form>
-    </Modal>
-)
+            <form
+                onSubmit={(e) => {
+                    // the modal is portaled, so stop the submit reaching a form behind it
+                    e.preventDefault()
+                    e.stopPropagation()
+                    void confirm()
+                }}
+                className="flex flex-col gap-4"
+            >
+                {body && <p className="text-[13px] text-[#8F8E8D] leading-relaxed">{body}</p>}
+                <FormError>{error}</FormError>
+                <ModalActions
+                    onCancel={close}
+                    submitLabel={confirmLabel}
+                    isPending={isPending}
+                    danger
+                />
+            </form>
+        </Modal>
+    )
+}
 
 /** filters a list by name, case-insensitive */
 export const matchesQuery = (query: string, ...fields: (string | undefined)[]) => {

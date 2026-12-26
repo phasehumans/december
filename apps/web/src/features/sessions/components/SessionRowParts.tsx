@@ -54,13 +54,20 @@ export const SessionTags: React.FC<{
 }> = ({ tags, onEdit }) => {
     if (!tags || tags.length === 0) return null
     const rest = tags.length - 1
+    // review M4: one tooltip (the app's, no browser one), and one tag for each session. An
+    // old session with more tags still lists them
+    const tip =
+        rest > 0
+            ? `Tags: ${tags.join(', ')}`
+            : onEdit
+              ? 'Double-click to edit tag'
+              : `Tag: ${tags[0]}`
     return (
         <span className="flex items-center gap-1 min-w-0">
-            <Tooltip position="top" content={`Tags: ${tags.join(', ')}`}>
+            <Tooltip position="top" content={tip}>
                 <span
                     onDoubleClick={onEdit}
-                    className="truncate max-w-[120px] rounded-md bg-[#202020] border border-white/5 px-2 py-0.5 text-[11px] font-medium text-[#949494] transition-colors hover:bg-[#272727] hover:text-white"
-                    title={onEdit ? 'Double-click to edit tags' : undefined}
+                    className="truncate max-w-[120px] rounded-md bg-[#202020] border border-white/5 px-2 py-0.5 text-[11px] font-medium text-[#949494] transition-colors hover:bg-[#272727] active:bg-[#272727] hover:text-white"
                 >
                     {tags[0]}
                 </span>

@@ -107,7 +107,7 @@ export const AdminOverview: React.FC<{ onOpen: AdminOpen }> = ({ onOpen }) => {
                             key={item.label}
                             type="button"
                             onClick={() => onOpen(item.tab, item.filter)}
-                            className="px-4 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-[#1E1E1E] cursor-pointer"
+                            className="px-4 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-[#1E1E1E] active:bg-[#1E1E1E] cursor-pointer"
                         >
                             <span className="text-[13.5px] text-[#D6D5C9]">{item.label}</span>
                             <span className="flex items-center gap-2">

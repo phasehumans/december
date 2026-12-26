@@ -10,7 +10,10 @@ if (!globalThis.document) {
 
 const { render, screen, fireEvent, cleanup, waitFor } = await import('@testing-library/react')
 const { AssistantTurn } = await import('../src/features/chat/components/AssistantTurn')
+const { PullRequestNoticeCard } =
+    await import('../src/features/chat/components/PullRequestNoticeCard')
 const { repositorySetupAPI } = await import('../src/features/profile/api/repositorySetup')
+const { sessionAPI } = await import('../src/features/sessions/api/session')
 
 import type { Message } from '../src/features/chat/types'
 
@@ -118,8 +121,70 @@ describe('setup suggestion card (#692)', () => {
         expect(button('Save').disabled).toBe(false)
     })
 
+    test('C10: Save says "Saving…" with the spinner while its request runs', async () => {
+        spyOn(repositorySetupAPI, 'getSuggestion').mockImplementation(async () => ({
+            answered: false,
+            setup: EMPTY,
+        }))
+        let finish: () => void = () => {}
+        spyOn(repositorySetupAPI, 'answerSuggestion').mockImplementation(
+            () =>
+                new Promise((resolve) => {
+                    finish = () => resolve({ answered: true, setup })
+                })
+        )
+        showTurn()
+        await waitFor(() => expect(button('Save').disabled).toBe(false))
+        fireEvent.click(button('Save'))
+        const saving = await screen.findByRole('button', { name: 'Saving…' })
+        expect((saving as HTMLButtonElement).disabled).toBe(true)
+        expect(saving.querySelector('.animate-spin')).not.toBeNull()
+        // the other button only dims: it is not the one at work
+        expect(button('No thanks').disabled).toBe(true)
+        expect(button('No thanks').querySelector('.animate-spin')).toBeNull()
+        finish()
+        await screen.findByText('Saved')
+    })
+
     test('a suggestion the tool refused shows no card', () => {
         showTurn('Error: Give at least one command.')
         expect(document.querySelector('[data-setup-suggestion-card]')).toBeNull()
+    })
+})
+
+describe('pull request notice card', () => {
+    afterEach(() => {
+        cleanup()
+        mock.restore()
+    })
+
+    test('C10: "Open pull request" says "Opening pull request…" with the spinner from the click', async () => {
+        let finish: () => void = () => {}
+        const push = spyOn(sessionAPI, 'retryPush').mockImplementation(
+            () =>
+                new Promise((resolve) => {
+                    finish = () => resolve(undefined as never)
+                })
+        )
+        render(
+            <QueryClientProvider
+                client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+            >
+                <PullRequestNoticeCard
+                    notice={{ kind: 'no_access', host: 'GitLab' }}
+                    sessionId="s-1"
+                />
+            </QueryClientProvider>
+        )
+        fireEvent.click(button('Open pull request'))
+        // a second click while it runs sends nothing more
+        const opening = await screen.findByRole('button', { name: 'Opening pull request…' })
+        fireEvent.click(opening)
+        expect(push).toHaveBeenCalledTimes(1)
+        expect((opening as HTMLButtonElement).disabled).toBe(true)
+        expect(opening.querySelector('.animate-spin')).not.toBeNull()
+        finish()
+        // sent: the agent opens the pull request, the button keeps its words
+        await waitFor(() => expect(button('Opening pull request…').disabled).toBe(true))
     })
 })

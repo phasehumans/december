@@ -15,6 +15,7 @@ import {
 } from './settingsStyles'
 import {
     SettingsEmptyArt,
+    SettingsLoadErrorRow,
     SettingsPage,
     SettingsRow,
     SettingsSection,
@@ -36,6 +37,8 @@ import {
 } from '@/features/profile/api/sandbox'
 import { sessionPath } from '@/features/sessions/lib/sessionLinks'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
+import { errorText } from '@/shared/lib/apiErrorMessage'
+import { formatMinutes, formatUsd } from '@/shared/lib/format'
 import { isSkeletonPreviewActive } from '@/shared/lib/skeletonPreview'
 
 export const SANDBOX_SETTINGS_KEY = ['sandbox-settings'] as const
@@ -61,19 +64,13 @@ const SIZE = pick(['standard', 'Standard'], ['large', 'Large'])
 type IdleChoice = (typeof IDLE)[number]['value']
 type ArchiveChoice = (typeof ARCHIVE)[number]['value']
 
-const errorText = (error: unknown, fallback: string) =>
-    error instanceof Error && error.message ? error.message : fallback
-
-/** "38 min" or "2 h 5 min": how long the sandbox has run */
-export const formatRunTime = (startedAt: string, now: number): string => {
-    const minutes = Math.max(0, Math.floor((now - new Date(startedAt).getTime()) / 60000))
-    if (minutes < 60) return `${minutes} min`
-    return `${Math.floor(minutes / 60)} h ${minutes % 60} min`
-}
+/** "38m" or "2h 05m": how long the sandbox has run */
+export const formatRunTime = (startedAt: string, now: number): string =>
+    formatMinutes((now - new Date(startedAt).getTime()) / 60000)
 
 /**
  * When the sandbox stops: "Working" while the agent works (the idle time does not run),
- * "Stops in 6 min" when it waits, "Stops soon" when the time is up and the sweep has not run yet.
+ * "Stops in 6m" when it waits, "Stops soon" when the time is up and the sweep has not run yet.
  * A server that sends no stop time gets the run time.
  */
 export const formatStopTime = (sandbox: RunningSandbox, now: number): string => {
@@ -82,8 +79,7 @@ export const formatStopTime = (sandbox: RunningSandbox, now: number): string => 
     if (!sandbox.stopsAt) return formatRunTime(sandbox.startedAt, now)
     const minutes = Math.ceil((new Date(sandbox.stopsAt).getTime() - now) / 60000)
     if (minutes <= 0) return 'Stops soon'
-    if (minutes < 60) return `Stops in ${minutes} min`
-    return `Stops in ${Math.floor(minutes / 60)} h ${minutes % 60} min`
+    return `Stops in ${formatMinutes(minutes)}`
 }
 
 /** the desktop columns of Running now, on the grid of the Usage table */
@@ -91,15 +87,6 @@ const RUNNING_GRID = 'grid grid-cols-[minmax(0,1fr)_150px_130px_60px_60px] items
 
 /** what this page knows about the stop of one row */
 type StopState = { pending?: boolean; stoppedAt?: number; error?: string }
-
-const LoadError: React.FC<{ text: string; onRetry: () => void }> = ({ text, onRetry }) => (
-    <div className="flex items-center justify-between gap-3 px-4 py-3 text-[13px] text-[#7B7A79]">
-        <span className="min-w-0">{text}</span>
-        <button type="button" onClick={onRetry} className={outlineButtonClass}>
-            Try again
-        </button>
-    </div>
-)
 
 const RunningSkeleton: React.FC = () => (
     <div className={listRowsClass} data-testid="running-skeleton">
@@ -261,8 +248,8 @@ export const ProfileSandboxSettings: React.FC = () => {
         if (runningQuery.isPending || skeletonPreview) return <RunningSkeleton />
         if (runningQuery.isError && !items) {
             return (
-                <LoadError
-                    text="Could not load the running computers."
+                <SettingsLoadErrorRow
+                    text="Could not load the running computers"
                     onRetry={() => void runningQuery.refetch()}
                 />
             )
@@ -293,7 +280,7 @@ export const ProfileSandboxSettings: React.FC = () => {
                         const time = formatStopTime(sandbox, now)
                         const cost = (
                             <span className="tabular-nums font-medium text-[#D6D5C9]">
-                                ${(sandbox.costInCents / 100).toFixed(2)}
+                                {formatUsd(sandbox.costInCents)}
                             </span>
                         )
                         const titleLink = (
@@ -312,7 +299,7 @@ export const ProfileSandboxSettings: React.FC = () => {
                                 aria-label={`Stop ${title}`}
                                 className={`${outlineButtonClass} disabled:opacity-50 disabled:cursor-default`}
                             >
-                                {state?.pending ? 'Stopping' : 'Stop'}
+                                {state?.pending ? 'Stopping…' : 'Stop'}
                             </button>
                         )
                         const error = state?.error && (
@@ -370,8 +357,8 @@ export const ProfileSandboxSettings: React.FC = () => {
         if (!settings) {
             return (
                 <div className={listBoxClass}>
-                    <LoadError
-                        text="Could not load the settings."
+                    <SettingsLoadErrorRow
+                        text="Could not load the settings"
                         onRetry={() => void settingsQuery.refetch()}
                     />
                 </div>
@@ -380,10 +367,16 @@ export const ProfileSandboxSettings: React.FC = () => {
         const archiveValue = String(settings.archiveAfterDays) as ArchiveChoice
         return (
             <div className={sectionBoxClass}>
-                <SettingsRow label="Stop when idle for" hint={errorFor('idleStopMinutes')}>
+                {/* A21: phones: the choices go under the label and fill the row, as on Account */}
+                <SettingsRow
+                    label="Stop when idle for"
+                    error={errorFor('idleStopMinutes')}
+                    stackOnPhone
+                >
                     <ChoiceGroup
                         label="Stop when idle for"
                         options={IDLE}
+                        fill
                         value={String(settings.idleStopMinutes) as IdleChoice}
                         onChange={(value) => {
                             const minutes = Number(value) as IdleStopMinutes
@@ -393,10 +386,15 @@ export const ProfileSandboxSettings: React.FC = () => {
                         }}
                     />
                 </SettingsRow>
-                <SettingsRow label="Archive after" hint={errorFor('archiveAfterDays')}>
+                <SettingsRow
+                    label="Archive after"
+                    error={errorFor('archiveAfterDays')}
+                    stackOnPhone
+                >
                     <ChoiceGroup
                         label="Archive after"
                         options={ARCHIVE}
+                        fill
                         value={archiveValue}
                         onChange={(value) => {
                             if (value === archiveValue) return
@@ -430,7 +428,7 @@ export const ProfileSandboxSettings: React.FC = () => {
                             disabled={stopAll.isPending}
                             className={`${outlineButtonClass} disabled:opacity-50 disabled:cursor-default`}
                         >
-                            {stopAll.isPending ? 'Stopping' : 'Stop all'}
+                            {stopAll.isPending ? 'Stopping…' : 'Stop all'}
                         </button>
                     )
                 }
@@ -455,7 +453,7 @@ export const ProfileSandboxSettings: React.FC = () => {
 
             <ConfirmModal
                 isOpen={confirmStopAll}
-                title={`Stop all ${running.length} computers?`}
+                title={`Stop all ${running.length} computers`}
                 body="Each run ends and its computer pauses. The files stay, and a new prompt starts it again."
                 confirmLabel="Stop all"
                 onClose={() => setConfirmStopAll(false)}

@@ -21,7 +21,8 @@ import { creditPrice } from '@/features/billing/lib/creditPrice'
 import { onboardingQueryKey } from '@/features/onboarding/hooks/useOnboarding'
 import { detectProviderFromKey, sortProviders } from '@/features/onboarding/providerKeys'
 import { useByokList, useByokMutations } from '@/features/profile/hooks/useByokData'
-import { formatUsd } from '@/shared/lib/format'
+import { errorText } from '@/shared/lib/apiErrorMessage'
+import { formatCredit } from '@/shared/lib/format'
 
 const TOP_UP_AMOUNTS = [1, 5, 10]
 const DEFAULT_TOP_UP = 10
@@ -39,21 +40,16 @@ const DEFAULT_PROVIDER = 'anthropic'
 
 type OpenOption = 'credits' | 'key' | null
 
-const errorText = (error: unknown, fallback: string) =>
-    error instanceof Error && error.message ? error.message : fallback
-
 interface OnboardingModelsStepProps {
     state: OnboardingState
     isFinishing: boolean
     onFinish: () => void
-    onSkip: () => void
 }
 
 export const OnboardingModelsStep: React.FC<OnboardingModelsStepProps> = ({
     state,
     isFinishing,
     onFinish,
-    onSkip,
 }) => {
     const queryClient = useQueryClient()
     const [openOption, setOpenOption] = React.useState<OpenOption>(null)
@@ -124,7 +120,7 @@ export const OnboardingModelsStep: React.FC<OnboardingModelsStepProps> = ({
             setIsChangingKey(false)
             await queryClient.invalidateQueries({ queryKey: onboardingQueryKey })
         } catch (err) {
-            setKeyError(errorText(err, 'December could not save this key. Try again.'))
+            setKeyError(errorText(err, 'Could not save the key'))
         }
     }
 
@@ -151,7 +147,7 @@ export const OnboardingModelsStep: React.FC<OnboardingModelsStepProps> = ({
                             </>
                         ) : (
                             <span className="font-medium text-white">
-                                {`${formatUsd(state.wallet.balanceInCents)} in your wallet`}
+                                {`${formatCredit(state.wallet.balanceInCents)} in your wallet`}
                             </span>
                         )}
                     </span>
@@ -302,6 +298,8 @@ export const OnboardingModelsStep: React.FC<OnboardingModelsStepProps> = ({
                         <div className="relative">
                             <input
                                 type="password"
+                                // U9: the form was just opened for this field
+                                autoFocus
                                 aria-label="API key"
                                 autoComplete="off"
                                 spellCheck={false}
@@ -340,14 +338,17 @@ export const OnboardingModelsStep: React.FC<OnboardingModelsStepProps> = ({
                 )}
             </div>
 
-            <button
-                type="button"
-                onClick={isChangingKey ? () => setIsChangingKey(false) : onSkip}
-                disabled={isFinishing}
-                className="mt-5 self-center font-sans text-[13px] text-[#8F8E8D] hover:text-white transition-colors cursor-pointer disabled:opacity-50"
-            >
-                {isChangingKey ? 'Keep current key' : 'Skip for now'}
-            </button>
+            {/* U8: the one Skip is in the top bar */}
+            {isChangingKey && (
+                <button
+                    type="button"
+                    onClick={() => setIsChangingKey(false)}
+                    disabled={isFinishing}
+                    className="mt-5 self-center font-sans text-[13px] text-[#8F8E8D] hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+                >
+                    Keep current key
+                </button>
+            )}
         </div>
     )
 }

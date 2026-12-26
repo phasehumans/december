@@ -1,6 +1,10 @@
 import React, { useState, useEffect } from 'react'
 
-import { ModalActions, inputClass } from '@/features/connections/components/ConnectionsUi'
+import {
+    FormError,
+    ModalActions,
+    inputClass,
+} from '@/features/connections/components/ConnectionsUi'
 import { Modal } from '@/shared/components/ui/Modal'
 
 interface ProfileDeleteAccountModalProps {
@@ -12,6 +16,8 @@ interface ProfileDeleteAccountModalProps {
     title?: string
     description?: string
     submitLabel?: string
+    /** E4: why it failed. the grey warning line stays; this goes above the buttons */
+    errorMessage?: string
 }
 
 export const ProfileDeleteAccountModal: React.FC<ProfileDeleteAccountModalProps> = ({
@@ -22,6 +28,7 @@ export const ProfileDeleteAccountModal: React.FC<ProfileDeleteAccountModalProps>
     title = 'Delete account',
     description = 'Your account and its data are deleted after 90 days. You cannot undo this.',
     submitLabel = 'Delete account',
+    errorMessage,
 }) => {
     const [confirmText, setConfirmText] = useState('')
     const isConfirmEnabled = confirmText === 'delete'
@@ -66,6 +73,7 @@ export const ProfileDeleteAccountModal: React.FC<ProfileDeleteAccountModalProps>
                     autoCapitalize="off"
                     spellCheck={false}
                 />
+                <FormError>{errorMessage}</FormError>
                 <ModalActions
                     onCancel={onClose}
                     submitLabel={submitLabel}

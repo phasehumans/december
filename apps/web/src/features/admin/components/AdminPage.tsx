@@ -208,7 +208,7 @@ export const AdminPage: React.FC = () => {
                                         'shrink-0 px-3 py-1.5 rounded-lg text-[13px] transition-colors cursor-pointer flex items-center gap-1.5',
                                         t.id === tab
                                             ? 'bg-[#262625] text-[#EDEDED]'
-                                            : 'text-[#9A9998] hover:text-[#D6D5C9] hover:bg-[#1F1F1F]'
+                                            : 'text-[#9A9998] hover:text-[#D6D5C9] hover:bg-[#1F1F1F] active:bg-[#1F1F1F]'
                                     )}
                                 >
                                     {t.label}

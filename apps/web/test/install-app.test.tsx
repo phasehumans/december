@@ -158,8 +158,10 @@ describe('Install app in the phone menu (W2-A)', () => {
         watchInstallPrompt()
         wrap(menu)
         fireEvent.click(row('Install app')!)
-        expect(screen.getByText('Tap ⋮')).toBeDefined()
-        expect(screen.getByText('Tap Add to Home screen')).toBeDefined()
+        // W7-2: every step that names a button shows its icon, and step 2 has both names
+        const menuStep = screen.getByText('Tap ⋮').closest('li')!
+        expect(menuStep.querySelector('svg')).not.toBeNull()
+        expect(screen.getByText('Tap Install app or Add to Home screen')).toBeDefined()
         fireEvent.click(screen.getByRole('button', { name: 'Back' }))
 
         const closed = offerInstall('dismissed')

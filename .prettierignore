@@ -35,6 +35,7 @@ pnpm-lock.yaml
 # Generated code & databases
 packages/shared/src/**/*.generated.ts
 **/generated/
+apps/web/src/features/navigation/lib/cli-card-recording.json
 **/generated/prisma/
 packages/database/src/generated/
 *.sqlite

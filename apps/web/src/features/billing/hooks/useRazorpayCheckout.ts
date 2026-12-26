@@ -22,9 +22,15 @@ const loadRazorpayScript = () => {
     })
 }
 
+export type PaidTopUp = {
+    amountUsd: number
+    /** the balance the server answered with, in cents */
+    newBalance?: number
+}
+
 type UseRazorpayCheckoutOptions = {
     /** runs after the payment is verified and the balance queries are refreshed */
-    onPaid?: (amountUsd: number) => void
+    onPaid?: (paid: PaidTopUp) => void
 }
 
 /** opens the Razorpay checkout for a wallet top-up and verifies the payment on the server */
@@ -107,7 +113,7 @@ export const useRazorpayCheckout = ({ onPaid }: UseRazorpayCheckoutOptions = {})
                             }
 
                             await refreshBalance()
-                            onPaid?.(amountUsd)
+                            onPaid?.({ amountUsd, newBalance: verifyRes.newBalance })
                         } catch (err: any) {
                             // the money may have gone through: the webhook adds the credit
                             void refreshBalance()

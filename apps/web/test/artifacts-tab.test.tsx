@@ -692,7 +692,7 @@ describe('the ⋯ menu', () => {
         fireEvent.click((await screen.findAllByTestId('artifact-row'))[0]!)
         fireEvent.click(screen.getByRole('button', { name: 'More for login-fix.md' }))
         fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
-        expect(screen.getByText('Delete this artifact?')).toBeTruthy()
+        expect(screen.getByText('Delete this artifact')).toBeTruthy()
         expect(removed).toEqual([])
 
         fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
@@ -720,6 +720,79 @@ describe('the ⋯ menu', () => {
         fireEvent.click(screen.getByRole('button', { name: 'More for login-fix.md' }))
         fireEvent.click(screen.getByRole('menuitem', { name: 'Add to chat' }))
         expect(asked).toEqual(['Look at login-fix.md in Artifacts: '])
+    })
+
+    test('R10: a file that does not load has the drawing, the title and Try again', async () => {
+        listed = [NOTE]
+        let refuse = true
+        artifactsAPI.contentBlob = mock(async () => {
+            if (refuse) throw new Error('not found')
+            return new Blob(['# Login fix'])
+        })
+        renderTab()
+        fireEvent.click(await screen.findByTestId('artifact-row'))
+        // the read is tried two times, one second apart, before it gives up
+        await act(() => new Promise((resolve) => setTimeout(resolve, 1300)))
+        const title = screen.getByText('Could not load the file')
+        const state = title.closest('[data-testid="workspace-empty-state"]')!
+        expect(state.querySelector('svg')).not.toBeNull()
+        refuse = false
+        fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+        await act(() => new Promise((resolve) => setTimeout(resolve, 100)))
+        expect(screen.queryByText('Could not load the file')).toBeNull()
+        expect(artifactsAPI.contentBlob).toHaveBeenCalledTimes(3)
+    })
+
+    test('R7: an open artifact that loads shows grey lines after 200 ms, not at once', async () => {
+        listed = [NOTE]
+        artifactsAPI.contentBlob = mock(() => new Promise<Blob>(() => {}))
+        renderTab()
+        fireEvent.click(await screen.findByTestId('artifact-row'))
+        const pane = screen.getByTestId('artifact-loading')
+        expect(pane.children.length).toBe(0)
+        await act(() => new Promise((resolve) => setTimeout(resolve, 260)))
+        expect(screen.getByTestId('artifact-loading').children.length).toBe(5)
+    })
+
+    test('R5: Download says "Downloading…" and is off while the file is on its way', async () => {
+        const ZIP = artifactOf({
+            id: 'a-zip',
+            name: 'login-report.zip',
+            contentType: 'application/zip',
+            sizeBytes: 482_113,
+            sourcePath: '/workspace/out/login-report.zip',
+        })
+        listed = [ZIP]
+        let release: () => void = () => {}
+        artifactsAPI.contentBlob = mock(
+            () =>
+                new Promise<Blob>((resolve) => {
+                    release = () => resolve(new Blob([new Uint8Array([0x50, 0x4b])]))
+                })
+        )
+        const realCreate = URL.createObjectURL
+        const realRevoke = URL.revokeObjectURL
+        URL.createObjectURL = mock(() => 'blob:zip')
+        URL.revokeObjectURL = mock(() => {})
+        try {
+            renderTab()
+            fireEvent.click(await screen.findByTestId('artifact-row'))
+            fireEvent.click(screen.getByRole('button', { name: 'Download' }))
+            const busy = screen.getByRole('button', { name: 'Downloading…' }) as HTMLButtonElement
+            expect(busy.disabled).toBe(true)
+            // a second click asks for nothing more
+            fireEvent.click(busy)
+            expect(artifactsAPI.contentBlob).toHaveBeenCalledTimes(1)
+            await act(async () => release())
+            await waitFor(() =>
+                expect(
+                    (screen.getByRole('button', { name: 'Download' }) as HTMLButtonElement).disabled
+                ).toBe(false)
+            )
+        } finally {
+            URL.createObjectURL = realCreate
+            URL.revokeObjectURL = realRevoke
+        }
     })
 
     test('each list row has the same ⋯ menu, and it does not open the item', async () => {

@@ -379,7 +379,7 @@ describe('Ticket #401: Workspace Header Actions, PR Badge, and Feedback Integrat
             'Copy link',
             'Pin',
             'Rename',
-            'Edit tags',
+            'Edit tag',
             'Session insights',
             'Give feedback',
             'Report session',
@@ -425,6 +425,70 @@ describe('Ticket #401: Workspace Header Actions, PR Badge, and Feedback Integrat
         }
     })
 
+    test('R2: a refused unarchive from the menu says so', async () => {
+        sessionAPI.getSession = mock(async () => sessionRow({ isArchived: true }))
+        const originalUnarchive = sessionAPI.unarchiveSession
+        sessionAPI.unarchiveSession = mock(async () => {
+            throw new Error('Could not update the session')
+        })
+        try {
+            await openMenu()
+            fireEvent.click(await screen.findByRole('menuitem', { name: 'Unarchive' }))
+            expect((await screen.findByRole('alert')).textContent).toContain(
+                'Could not update the session'
+            )
+        } finally {
+            sessionAPI.unarchiveSession = originalUnarchive
+        }
+    })
+
+    test('R2: a refused rename and a refused tag save from the header say so', async () => {
+        const { WorkspaceHeader } =
+            await import('../src/features/preview/components/WorkspaceHeader')
+        sessionAPI.getSession = mock(async () => sessionRow())
+        const originalRename = sessionAPI.renameSession
+        const originalTags = sessionAPI.updateSessionTags
+        sessionAPI.renameSession = mock(async () => {
+            throw new Error('Could not rename the session')
+        })
+        sessionAPI.updateSessionTags = mock(async () => {
+            throw new Error('Could not update the tags')
+        })
+        try {
+            render(
+                <QueryClientProvider client={queryClient}>
+                    <MemoryRouter>
+                        <WorkspaceHeader
+                            projectId="session-menu-test"
+                            projectName="Test App"
+                            sessionTag="frontend"
+                        />
+                    </MemoryRouter>
+                </QueryClientProvider>
+            )
+            fireEvent.doubleClick(screen.getByText('Test App'))
+            const field = screen.getByDisplayValue('Test App')
+            fireEvent.change(field, { target: { value: 'New name' } })
+            fireEvent.keyDown(field, { key: 'Enter' })
+            expect((await screen.findByRole('alert')).textContent).toContain(
+                'Could not rename the session'
+            )
+            expect(sessionAPI.renameSession).toHaveBeenCalledWith('session-menu-test', 'New name')
+
+            fireEvent.doubleClick(screen.getByText('frontend'))
+            const dialog = await screen.findByRole('dialog')
+            const tagField = within(dialog).getByDisplayValue('frontend')
+            fireEvent.change(tagField, { target: { value: 'backend' } })
+            fireEvent.submit(tagField.closest('form')!)
+            await waitFor(() =>
+                expect(screen.getByRole('alert').textContent).toContain('Could not update the tags')
+            )
+        } finally {
+            sessionAPI.renameSession = originalRename
+            sessionAPI.updateSessionTags = originalTags
+        }
+    })
+
     test('Delete of the open session leaves through the new session step of the app', async () => {
         sessionAPI.getSession = mock(async () => sessionRow())
         const originalDelete = sessionAPI.deleteSession
@@ -436,7 +500,7 @@ describe('Ticket #401: Workspace Header Actions, PR Badge, and Feedback Integrat
         try {
             await openMenu('/sessions/session-menu-test')
             fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
-            const dialog = await screen.findByRole('dialog', { name: 'Delete session' })
+            const dialog = await screen.findByRole('dialog', { name: 'Delete this session' })
             fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
             await waitFor(() =>
                 expect(sessionAPI.deleteSession).toHaveBeenCalledWith('session-menu-test')

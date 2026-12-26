@@ -17,10 +17,13 @@ import {
     sessionMenuPanelClass,
     type SessionMenuProps,
 } from '@/features/sessions/components/SessionMenu'
+import { getErrorMessage } from '@/features/sessions/hooks/useSessionListMutations'
 import { Button } from '@/shared/components/ui/Button'
 import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
+import { ErrorAlert } from '@/shared/components/ui/ErrorAlert'
 import { Icons } from '@/shared/components/ui/Icons'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
+import { useTimedMessage } from '@/shared/lib/useTimedMessage'
 import { cn } from '@/shared/lib/utils'
 
 interface WorkspaceHeaderActionsProps {
@@ -55,6 +58,7 @@ export const WorkspaceHeaderActions: React.FC<WorkspaceHeaderActionsProps> = ({
     const { confirmArchive, archiveModal } = useArchiveConfirm()
     const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false)
     const moreMenuRef = React.useRef<HTMLDivElement | null>(null)
+    const [actionError, setActionError] = useTimedMessage()
 
     const menu = useSessionMenu(projectId)
     const { sessionData, isArchived, isPinned, canStop, onNewInRepo, isLinkCopied, stopError } =
@@ -110,7 +114,7 @@ export const WorkspaceHeaderActions: React.FC<WorkspaceHeaderActionsProps> = ({
         navigator.clipboard.writeText(prBranch).then(
             () => {
                 setIsCopiedBranch(true)
-                setTimeout(() => setIsCopiedBranch(false), 2000)
+                setTimeout(() => setIsCopiedBranch(false), 1500)
             },
             (error: unknown) => {
                 console.warn('[WorkspaceHeaderActions] could not copy the branch', error)
@@ -159,11 +163,13 @@ export const WorkspaceHeaderActions: React.FC<WorkspaceHeaderActionsProps> = ({
             }
         } catch (err) {
             console.error('Failed to toggle archive', err)
+            // review R2: the failure shows, with the line of the Sessions list
+            setActionError(getErrorMessage(err, 'Could not update the session'))
         } finally {
             queryClient.invalidateQueries({ queryKey: ['session', projectId] })
             queryClient.invalidateQueries({ queryKey: ['sessions'] })
         }
-    }, [isArchived, projectId, queryClient])
+    }, [isArchived, projectId, queryClient, setActionError])
 
     const closeMenu = () => setIsMoreMenuOpen(false)
 
@@ -232,6 +238,7 @@ export const WorkspaceHeaderActions: React.FC<WorkspaceHeaderActionsProps> = ({
                 <>
                     {archiveModal}
                     {menu.modals}
+                    <ErrorAlert message={actionError} onClear={() => setActionError(null)} />
                 </>
             )}
             {/* Archived indicator badge */}
@@ -255,7 +262,7 @@ export const WorkspaceHeaderActions: React.FC<WorkspaceHeaderActionsProps> = ({
                         onClick={() => void createPullRequest.create()}
                         disabled={createPullRequest.isPending}
                         data-error={createPullRequest.error ? 'true' : undefined}
-                        className="hidden md:inline-flex items-center h-7 px-2.5 mx-0.5 rounded-lg border border-[#333333] bg-[#1E1E1E] text-[12px] font-medium text-[#EDEDEF] hover:bg-[#262626] transition-colors cursor-pointer outline-none disabled:opacity-60 disabled:cursor-default"
+                        className="btn-press hidden md:inline-flex items-center h-7 px-2.5 mx-0.5 rounded-lg border border-[#333333] bg-[#1E1E1E] text-[12px] font-medium text-[#EDEDEF] hover:bg-[#262626] transition-colors cursor-pointer outline-none disabled:opacity-50 disabled:cursor-default"
                     >
                         {createPullRequest.isPending
                             ? 'Creating pull request…'
@@ -274,7 +281,7 @@ export const WorkspaceHeaderActions: React.FC<WorkspaceHeaderActionsProps> = ({
                 >
                     <div
                         onClick={handleOpenPullRequest}
-                        className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-[#333] text-[12px] text-[#A09F9D] hover:text-white hover:bg-white/[0.06] transition-colors select-none ${prUrl ? 'cursor-pointer' : 'cursor-default'}`}
+                        className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-[#333] text-[12px] text-[#A09F9D] hover:text-white hover:bg-white/[0.06] active:bg-white/[0.06] transition-colors select-none ${prUrl ? 'cursor-pointer' : 'cursor-default'}`}
                         title={
                             prUrl
                                 ? `Open pull request #${pullRequest.number}`
@@ -412,7 +419,7 @@ export const WorkspaceHeaderActions: React.FC<WorkspaceHeaderActionsProps> = ({
                         <div
                             role="menu"
                             className={cn(
-                                'absolute right-0 top-full mt-2 animate-popover-in',
+                                'absolute right-0 top-full mt-2 origin-top-right animate-popover-in',
                                 sessionMenuPanelClass,
                                 sessionMenuFitClass,
                                 'z-50'

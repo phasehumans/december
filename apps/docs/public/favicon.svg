@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
-  <rect width="32" height="32" rx="7" fill="#000000" />
+  <rect width="32" height="32" rx="7" fill="#141414" />
   <g transform="translate(16, 16) scale(1.25) translate(-12, -12)" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
     <!-- arm up -->
     <line x1="12" y1="12" x2="12" y2="5.3" />

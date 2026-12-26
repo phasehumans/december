@@ -281,7 +281,7 @@ describe('pull request card (PR2-C, PR3-A)', () => {
         expect(screen.getByTestId('pull-request-card-facts').textContent).toBe(
             'fix/empty-secrets → main · 2 files +38 -3'
         )
-        const view = screen.getByRole('link', { name: 'View on GitHub' })
+        const view = screen.getByRole('link', { name: 'Open on GitHub' })
         expect(view.getAttribute('href')).toBe('https://github.com/o/r/pull/128')
         expect(view.getAttribute('target')).toBe('_blank')
         fireEvent.click(screen.getByRole('button', { name: 'Open tab' }))
@@ -303,7 +303,7 @@ describe('pull request card (PR2-C, PR3-A)', () => {
         )
         expect(screen.getByTestId('pull-request-card-state').textContent).toBe('Merged')
         expect(screen.getByTestId('pull-request-card-facts').textContent).toBe('feature')
-        expect(screen.getByRole('link', { name: 'View on GitLab' })).not.toBeNull()
+        expect(screen.getByRole('link', { name: 'Open on GitLab' })).not.toBeNull()
     })
 
     test('the facts come from the store and the saved session, and outlive a cleared store', () => {

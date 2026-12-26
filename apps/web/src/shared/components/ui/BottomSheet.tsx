@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 
 import { iconButtonClass } from './buttonStyles'
 
+import { useExitGhost } from '@/shared/lib/exitGhost'
 import { useBackToClose } from '@/shared/lib/useBackToClose'
 import { cn } from '@/shared/lib/utils'
 
@@ -59,6 +60,8 @@ const useKeyboardInset = (active: boolean): number => {
 }
 
 const CLOSE_DRAG_PX = 90
+/** a sheet that was let go past the line but did not close goes back up after this */
+const DRAG_SETTLE_MS = 250
 export const BottomSheet: React.FC<BottomSheetProps> = ({
     isOpen,
     onClose,
@@ -84,7 +87,9 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     // drag to close, only from the handle and header
     const [dragY, setDragY] = React.useState(0)
     const dragStartRef = React.useRef<number | null>(null)
+    const settleTimerRef = React.useRef<number | null>(null)
     const onPointerDown = (e: React.PointerEvent) => {
+        if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current)
         dragStartRef.current = e.clientY
         e.currentTarget.setPointerCapture(e.pointerId)
     }
@@ -95,9 +100,29 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     const onPointerUp = () => {
         if (dragStartRef.current === null) return
         dragStartRef.current = null
-        if (dragY > CLOSE_DRAG_PX) onCloseRef.current()
+        if (dragY > CLOSE_DRAG_PX) {
+            // A2: the sheet stays where the finger left it and slides down from there
+            onCloseRef.current()
+            settleTimerRef.current = window.setTimeout(() => setDragY(0), DRAG_SETTLE_MS)
+            return
+        }
         setDragY(0)
     }
+    // a closed sheet opens at its own place the next time
+    React.useEffect(() => {
+        if (!isOpen) setDragY(0)
+    }, [isOpen])
+    React.useEffect(
+        () => () => {
+            if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current)
+        },
+        []
+    )
+
+    // A2: a closed sheet slides down in 180 ms and its ground fades out
+    const isShown = isOpen && typeof document !== 'undefined'
+    const groundRef = useExitGhost(isShown)
+    const sheetRef = useExitGhost(isShown)
 
     React.useEffect(() => {
         if (!isOpen) return
@@ -117,10 +142,14 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     return createPortal(
         <BottomSheetContext.Provider value={contextValue}>
             <div
-                className="md:hidden fixed inset-0 z-[170] bg-black/55"
+                ref={groundRef}
+                data-exit="animate-sheet-ground-out"
+                className="md:hidden fixed inset-0 z-[170] bg-black/55 animate-ground-in"
                 onClick={() => onCloseRef.current()}
             />
             <div
+                ref={sheetRef}
+                data-exit="animate-sheet-out"
                 role="dialog"
                 aria-modal="true"
                 aria-label={ariaLabel}
@@ -164,15 +193,27 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     )
 }
 
+/** the grey title over a sheet of rows (session and pull request options). it starts on the
+ * edge of the rows: 20px (A13, A19) */
+export const sheetListTitleClass = 'px-5 pb-1.5 text-[12px] text-[#7B7A79] truncate'
+
 interface SheetHeaderProps {
     title: React.ReactNode
     onBack?: () => void
     action?: React.ReactNode
+    /** the sheet is a list of rows: a title with no Back starts on the edge of the rows,
+     * 20px (A19). a form sheet keeps 14px, the edge of its fields */
+    rows?: boolean
 }
 
 // "‹ Title" row used by second-level sheets (inbox, rename, tags)
-export const SheetHeader: React.FC<SheetHeaderProps> = ({ title, onBack, action }) => (
-    <div className="flex items-center justify-between gap-2 px-3.5 pb-2.5">
+export const SheetHeader: React.FC<SheetHeaderProps> = ({ title, onBack, action, rows }) => (
+    <div
+        className={cn(
+            'flex items-center justify-between gap-2 pb-2.5',
+            rows && !onBack ? 'pl-5 pr-3.5' : 'px-3.5'
+        )}
+    >
         <div className="flex items-center gap-1 min-w-0">
             {onBack && (
                 <button
@@ -182,7 +223,8 @@ export const SheetHeader: React.FC<SheetHeaderProps> = ({ title, onBack, action 
                     aria-label="Back"
                     className={cn(
                         iconButtonClass,
-                        '-ml-1.5 w-7 h-7 text-[#8F8E8D] hover:text-[#D6D5D4] outline-none'
+                        // A25: 28px to look at, 40px to tap
+                        'relative tap-area [--tap:6px] -ml-1.5 w-7 h-7 text-[#8F8E8D] hover:text-[#D6D5D4] outline-none'
                     )}
                 >
                     <svg
@@ -228,7 +270,8 @@ export const SheetRow: React.FC<SheetRowProps> = ({
         type="button"
         onClick={onClick}
         className={cn(
-            'w-full flex items-center gap-2.5 h-9 px-2.5 rounded-[10px] text-left text-[14px] font-medium transition-colors outline-none cursor-pointer',
+            // W7-4: a long press on a row selects no text and opens no callout of the phone
+            'w-full flex items-center gap-2.5 h-10 px-2.5 rounded-[10px] text-left text-[14px] font-medium transition-colors outline-none cursor-pointer select-none [-webkit-touch-callout:none]',
             active ? 'bg-[#262626]' : 'active:bg-[#242424]',
             danger || confirm ? 'text-[#E57373]' : 'text-[#D6D5D4]',
             confirm && 'bg-[#E57373]/[0.08]'

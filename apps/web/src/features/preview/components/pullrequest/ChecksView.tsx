@@ -21,14 +21,21 @@ const MARKS = {
     skipped: <MutedMark />,
 } as const
 
+/** a failed run with something to show under its row */
+const hasLog = (check: PrCheck): boolean =>
+    Boolean(check.summary?.trim()) || check.annotations.length > 0
+
 /** the output of a failed run as log lines: the summary, then its annotations */
-const CheckLog: React.FC<{ check: PrCheck }> = ({ check }) => {
+const CheckLog: React.FC<{ check: PrCheck; isLast: boolean }> = ({ check, isLast }) => {
     const summary = check.summary?.trim()
-    if (!summary && check.annotations.length === 0) return null
+    if (!hasLog(check)) return null
     return (
         <div
             data-testid="check-log"
-            className="overflow-x-auto border-b border-[#262626] bg-[#1F1F1F] py-2 pl-9 pr-3 font-mono text-[12px] leading-[1.7] text-[#C4C3C2] whitespace-pre chat-scrollbar"
+            className={cn(
+                'overflow-x-auto bg-[#1F1F1F] py-2 pl-9 pr-3 font-mono text-[12px] leading-[1.7] text-[#C4C3C2] whitespace-pre chat-scrollbar',
+                !isLast && 'border-b border-[#262626]'
+            )}
         >
             {summary && <div>{summary}</div>}
             {check.annotations.map((note, index) => (
@@ -55,15 +62,21 @@ export const ChecksView: React.FC<{
     }
     return (
         <div data-testid="pr-checks" className={cn(cardClass, 'overflow-hidden')}>
-            {checks.map((check) => {
+            {checks.map((check, index) => {
                 const outcome = checkOutcome(check)
+                // review R12: the card has its own line under the last row
+                const isLast = index === checks.length - 1
                 const duration = formatDuration(check.startedAt, check.completedAt)
                 const link = webLinkOrNull(check.detailsUrl)
                 return (
                     <React.Fragment key={check.id}>
                         <div
                             data-testid={`check-${outcome}`}
-                            className="flex items-center gap-2.5 border-b border-[#262626] px-3 py-2.5 text-[13px] text-[#D6D5D4]"
+                            className={cn(
+                                'flex items-center gap-2.5 px-3 py-2.5 text-[13px] text-[#D6D5D4]',
+                                !(isLast && !(outcome === 'failed' && hasLog(check))) &&
+                                    'border-b border-[#262626]'
+                            )}
                         >
                             {MARKS[outcome]}
                             <span className="min-w-0 flex-1 truncate">{check.name}</span>
@@ -97,7 +110,7 @@ export const ChecksView: React.FC<{
                                 </a>
                             )}
                         </div>
-                        {outcome === 'failed' && <CheckLog check={check} />}
+                        {outcome === 'failed' && <CheckLog check={check} isLast={isLast} />}
                     </React.Fragment>
                 )
             })}

@@ -35,7 +35,9 @@ import { RunStatus } from '@/features/sessions/components/ListParts'
 import { useSessionActions } from '@/features/sessions/hooks/useSessionActions'
 import { sessionRunState } from '@/features/sessions/lib/runState'
 import { Icons } from '@/shared/components/ui/Icons'
+import { useExitGhost } from '@/shared/lib/exitGhost'
 import { useBackToClose } from '@/shared/lib/useBackToClose'
+import { useSheetDrag } from '@/shared/lib/useSheetDrag'
 import { cn } from '@/shared/lib/utils'
 
 interface SearchModalProps {
@@ -242,6 +244,9 @@ export const SearchModal: React.FC<SearchModalProps> = ({
     const viewport = useVisualViewport(isOpen && isMobile)
     // back button and back swipe close the search instead of leaving the page
     const { closeThen } = useBackToClose({ isOpen, onClose })
+    // K2: the phone sheet closes with a drag on its handle, and slides down as it goes
+    const sheetDrag = useSheetDrag({ isOpen, onClose })
+    const sheetExitRef = useExitGhost(isOpen && isMobile)
     // the palette closes before a command runs, so these dialogs show while it is closed.
     // archiving the session on screen goes home, like the session menus
     const sessionActions = useSessionActions(() => {
@@ -375,6 +380,11 @@ export const SearchModal: React.FC<SearchModalProps> = ({
             } else if (e.key === 'Escape') {
                 e.preventDefault()
                 onClose()
+            } else if (e.key === 'Tab') {
+                // K1: Tab stays in the box, so the next key is typed there. the arrows move
+                // the rows
+                e.preventDefault()
+                inputRef.current?.focus()
             }
         }
         window.addEventListener('keydown', handleKeyDown)
@@ -430,6 +440,10 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                                 id={`search-row-${index}`}
                                 type="button"
                                 role="option"
+                                // K1: the rows are picked with the arrows, not with Tab, and a
+                                // click on a row leaves the focus in the box
+                                tabIndex={-1}
+                                onMouseDown={(e) => e.preventDefault()}
                                 aria-selected={isSelected}
                                 onMouseMove={() => {
                                     if (index !== selectedIndex) setSelectedIndex(index)
@@ -438,7 +452,9 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                                 className={cn(
                                     'flex items-center gap-2.5 w-full text-left rounded-[10px] px-2.5 outline-none cursor-pointer transition-colors',
                                     isMobile ? 'min-h-[42px] py-2' : 'min-h-[32px] py-1.5',
-                                    isSelected ? 'bg-[#2A2928]' : 'hover:bg-[#2A2928]/40'
+                                    isSelected
+                                        ? 'bg-[#2A2928]'
+                                        : 'hover:bg-[#2A2928]/40 active:bg-[#2A2928]/40'
                                 )}
                             >
                                 {row.kind === 'ask' ? (
@@ -526,16 +542,36 @@ export const SearchModal: React.FC<SearchModalProps> = ({
         return (
             <>
                 {dialogs}
-                <div className="fixed inset-0 z-[200]">
-                    <div className="fixed inset-0 bg-black/55" onClick={onClose} />
+                <div ref={sheetExitRef} className="fixed inset-0 z-[200]">
                     <div
-                        className="fixed left-0 right-0 flex flex-col bg-[#1E1E1E] border border-b-0 border-[#282828] rounded-t-[20px] shadow-[0_-10px_40px_rgba(0,0,0,0.6)] overflow-hidden font-sans animate-sheet-in"
+                        data-exit="animate-sheet-ground-out"
+                        className="fixed inset-0 bg-black/55"
+                        onClick={onClose}
+                    />
+                    <div
+                        data-exit="animate-sheet-out"
+                        data-testid="search-sheet"
+                        className={cn(
+                            'fixed left-0 right-0 flex flex-col bg-[#1E1E1E] border border-b-0 border-[#282828] rounded-t-[18px] shadow-[0_-10px_40px_rgba(0,0,0,0.6)] overflow-hidden font-sans animate-sheet-in',
+                            !sheetDrag.isDragging && 'transition-transform duration-200'
+                        )}
                         style={{
                             bottom: viewport?.bottomInset ?? 0,
                             height: sheetHeight ?? '80dvh',
+                            transform: sheetDrag.dragY
+                                ? `translateY(${sheetDrag.dragY}px)`
+                                : undefined,
                         }}
                     >
-                        <div className="w-9 h-1 rounded-full bg-[#3A3A3A] mx-auto mt-2 shrink-0" />
+                        {/* K2: the handle drags the sheet down to close it, as on every other
+                            sheet. its touch area goes 12 px into the space above the box */}
+                        <div
+                            data-testid="search-sheet-handle"
+                            className="relative z-10 -mb-3 shrink-0 cursor-grab touch-none select-none pt-2 pb-3"
+                            {...sheetDrag.handleProps}
+                        >
+                            <div className="mx-auto h-1 w-9 rounded-full bg-[#3A3A3A]" />
+                        </div>
                         {input}
                         {list}
                     </div>
@@ -552,7 +588,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                 {/* centered in the area right of the desktop sidebar */}
                 <div
                     className={cn(
-                        'fixed inset-0 flex items-start justify-center p-4 pt-[calc(16vh/var(--zoom))] pointer-events-none transition-[left] duration-300',
+                        'fixed inset-0 flex items-start justify-center p-4 pt-[calc(16vh/var(--zoom))] pointer-events-none transition-[left] duration-200 ease-out',
                         isSidebarCollapsed ? 'md:left-[56px]' : 'md:left-[200px]'
                     )}
                 >

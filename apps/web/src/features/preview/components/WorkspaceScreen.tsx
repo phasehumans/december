@@ -67,11 +67,15 @@ import {
 import { requestWorkspaceChanges } from '@/features/preview/lib/workspaceTabRequest'
 import { ReportSessionDialog } from '@/features/profile/components/ProfileFeedbackModal'
 import { sessionAPI } from '@/features/sessions/api/session'
+import { getErrorMessage } from '@/features/sessions/hooks/useSessionListMutations'
 import { useSessionTitleEvents } from '@/features/sessions/hooks/useSessionTitleEvents'
+import { ErrorAlert } from '@/shared/components/ui/ErrorAlert'
 import { NoticeStrip } from '@/shared/components/ui/NoticeStrip'
 import { cssRect, toCssPx, viewportSize } from '@/shared/lib/pageZoom'
 import { useBackToClose } from '@/shared/lib/useBackToClose'
+import { useConnectionLost } from '@/shared/lib/useConnectionLost'
 import { readIsPhone, useIsPhone } from '@/shared/lib/useIsPhone'
+import { useTimedMessage } from '@/shared/lib/useTimedMessage'
 import { cn } from '@/shared/lib/utils'
 
 // M1: text only, like the desktop tabs; the pull request tab is named after its number
@@ -248,6 +252,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
     })
 
     const isNudgeRun = useIsNudgeRun(projectId, Boolean(isAuthenticated) && isGenerating)
+    const connectionLost = useConnectionLost()
 
     // WK3-B: this browser remembers the width of the chat and whether the workspace is hidden
     const [chatWidth, setChatWidth] = React.useState<number | undefined>(
@@ -443,7 +448,8 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
 
     // "Fix with December" in the PR tab: a chat message, the same path as typing it; the
     // phone shows the chat after it
-    // true only when the text went to the chat: callers keep their pending comments otherwise
+    // true only when the text went to the chat: callers keep their pending comments otherwise.
+    // Review R4: a send that fails throws, so the button that sent it can say so
     const handleSendToChat = React.useCallback(
         async (text: string): Promise<boolean> => {
             if (isOutOfCredits) {
@@ -454,7 +460,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                 await onPromptSubmit(text)
             } catch (error) {
                 console.warn('[WorkspaceScreen] could not send the pull request task', error)
-                return false
+                throw error
             }
             setMobileActiveTab('chat')
             return true
@@ -463,6 +469,8 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
     )
 
     const [isMobileUpdatingTag, setIsMobileUpdatingTag] = React.useState(false)
+    // review R2: a failed rename, tag save or archive of the phone header says so
+    const [sessionActionError, setSessionActionError] = useTimedMessage()
     const [isMobileActionsOpen, setIsMobileActionsOpen] = React.useState(false)
 
     const isMobileArchived = Boolean(currentSession?.isArchived)
@@ -500,11 +508,12 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
             }
         } catch (err) {
             console.error('Failed to toggle archive', err)
+            setSessionActionError(getErrorMessage(err, 'Could not update the session'))
         } finally {
             queryClient.invalidateQueries({ queryKey: ['session', projectId] })
             queryClient.invalidateQueries({ queryKey: ['sessions'] })
         }
-    }, [isMobileArchived, projectId, queryClient])
+    }, [isMobileArchived, projectId, queryClient, setSessionActionError])
 
     // only a real pull request gets the chip and the row (no placeholder number)
     const storedPullRequest = useAppStore((state) => state.pullRequest)
@@ -593,6 +602,9 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
             await sessionAPI.renameSession(projectId, trimmed)
         } catch (error) {
             console.error('Failed to rename session', error)
+            // review R2: the old title comes back and the failure shows
+            useAppStore.getState().setActiveProjectName(displayProjectName ?? null)
+            setSessionActionError(getErrorMessage(error, 'Could not rename the session'))
         } finally {
             queryClient.invalidateQueries({ queryKey: ['session', projectId] })
             queryClient.invalidateQueries({ queryKey: ['sessions'] })
@@ -626,6 +638,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
             await sessionAPI.updateSessionTags(projectId, tags)
         } catch (error) {
             console.error('Failed to update session tags', error)
+            setSessionActionError(getErrorMessage(error, 'Could not update the tags'))
         } finally {
             setIsMobileUpdatingTag(false)
             queryClient.invalidateQueries({ queryKey: ['session', projectId] })
@@ -644,8 +657,20 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                 onAction={() => navigate(`/settings/${getSlugForProfileTab('Billing')}`)}
             />
         ) : null
+    // W1: no connection is the same line, and goes first. the browser has no way to try the
+    // socket before its own wait ends, so the action loads the page again; with the browser
+    // offline a reload gives an empty page, so the action waits
+    const connectionNotice = connectionLost ? (
+        <NoticeStrip
+            testId="no-connection-line"
+            label="No connection"
+            action="Try again"
+            onAction={() => window.location.reload()}
+            disabled={connectionLost === 'network'}
+        />
+    ) : null
     // W8-A: the first run offers push in the same line; low credits go first
-    const promptNotice = lowCreditsNotice ?? (isNudgeRun ? <PushNudge /> : null)
+    const promptNotice = connectionNotice ?? lowCreditsNotice ?? (isNudgeRun ? <PushNudge /> : null)
 
     // the rest of the desktop ⋯ menu, for the phone sheet
     const mobileMenu = useSessionMenu(projectId)
@@ -939,6 +964,10 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                         onDelete={mobileMenu.sessionData ? mobileMenu.openDelete : undefined}
                     />
                     {mobileMenu.modals}
+                    <ErrorAlert
+                        message={sessionActionError}
+                        onClear={() => setSessionActionError(null)}
+                    />
                 </div>
             )}
 
@@ -1092,6 +1121,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
             <OutOfCreditsModal
                 isOpen={showOutOfCreditsModal}
                 onClose={() => setShowOutOfCreditsModal(false)}
+                doneLabel="Back to session"
             />
         </div>
     )

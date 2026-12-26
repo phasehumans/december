@@ -12,7 +12,7 @@ import { menuIconClass } from '@/features/sessions/components/SessionMenu'
 import { cn } from '@/shared/lib/utils'
 
 const iconButtonClass =
-    'shrink-0 flex items-center justify-center w-6 h-6 rounded-md text-[#8E8D8C] hover:text-white hover:bg-white/[0.06] transition-colors outline-none cursor-pointer focus-visible:bg-white/[0.06]'
+    'shrink-0 flex items-center justify-center w-6 h-6 rounded-md text-[#8E8D8C] hover:text-white hover:bg-white/[0.06] active:bg-white/[0.06] transition-colors outline-none cursor-pointer focus-visible:bg-white/[0.06]'
 
 /**
  * The open files above the editor (I3): a single click opened a preview (italic name), a
@@ -184,7 +184,7 @@ export const EditorTabs: React.FC<{
                                 'group relative shrink-0 flex items-center gap-1 h-[26px] pl-2.5 pr-1 max-w-[220px] rounded-md font-sans text-[12.5px] font-medium transition-colors cursor-pointer outline-none select-none focus-visible:ring-1 focus-visible:ring-white/20',
                                 isActive
                                     ? 'bg-[#212121] text-white'
-                                    : 'text-[#91908F] hover:text-[#EDEDED] hover:bg-white/[0.04]'
+                                    : 'text-[#91908F] hover:text-[#EDEDED] hover:bg-white/[0.04] active:bg-white/[0.04]'
                             )}
                         >
                             <FileIcon path={tab.path} className="mr-0.5" />
@@ -211,12 +211,12 @@ export const EditorTabs: React.FC<{
                                         onClose(tab.path)
                                     }}
                                     className={cn(
-                                        'absolute inset-0 flex items-center justify-center rounded text-[#8E8D8C] hover:text-white hover:bg-white/[0.08] outline-none cursor-pointer',
+                                        'absolute inset-0 flex items-center justify-center rounded text-[#8E8D8C] hover:text-white hover:bg-white/[0.08] active:bg-white/[0.08] outline-none cursor-pointer',
                                         isDirty
                                             ? 'hidden group-hover:flex'
                                             : isActive
                                               ? 'flex'
-                                              : 'opacity-0 group-hover:opacity-100'
+                                              : 'opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100'
                                     )}
                                 >
                                     <X className="w-3 h-3" />

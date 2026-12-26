@@ -54,7 +54,7 @@ export const StatTile: React.FC<{
             onClick={onClick}
             className={cn(
                 'bg-[#1F1F1F] border border-[#2A2A2A] rounded-xl px-3.5 py-3 flex flex-col gap-1 min-w-0 text-left',
-                onClick && 'hover:bg-[#1E1E1E] cursor-pointer'
+                onClick && 'hover:bg-[#1E1E1E] active:bg-[#1E1E1E] cursor-pointer'
             )}
         >
             <span className="text-[12px] text-[#7B7A79]">{label}</span>
@@ -346,7 +346,7 @@ export const DualAxisLineChart: React.FC<{
                             aria-pressed={on}
                             onClick={() => toggle(line.key)}
                             className={cn(
-                                'flex items-center gap-1.5 px-2 py-1 rounded-md text-[12px] cursor-pointer hover:bg-[#1F1F1F]',
+                                'flex items-center gap-1.5 px-2 py-1 rounded-md text-[12px] cursor-pointer hover:bg-[#1F1F1F] active:bg-[#1F1F1F]',
                                 on ? 'text-[#D6D5C9]' : 'text-[#5C5C5C]'
                             )}
                         >

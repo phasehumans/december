@@ -15,16 +15,12 @@ December uses two tools for this: `enter_worktree` and `exit_worktree`. Your pro
 
 ---
 
-## How Worktree Isolation Works
+## How worktree isolation works
 
-```
-Your working folder                 December's worktree
-───────────────────                 ───────────────────
-branch: main                        branch: worktree/refactor-auth
-dev server keeps running            December edits files here
-your uncommitted files stay         December runs tests here
-                                    └── on exit: cleanup, keep, or merge
-```
+| Place               | What happens there                                                                                           |
+| :------------------ | :----------------------------------------------------------------------------------------------------------- |
+| Your working folder | Branch `main`. Your dev server keeps running. Your uncommitted files stay.                                   |
+| December's worktree | Branch `worktree/refactor-auth`. December edits files and runs tests here. On exit: cleanup, keep, or merge. |
 
 1. Enter: December makes a worktree in `.december/worktrees/<name>` on a new branch, `worktree/<name>`. December copies your uncommitted changes to tracked files and your `.env` files into it. December does not copy new files that git does not track.
 2. Work: December edits files and runs commands in the worktree. Your working folder does not change.
@@ -35,7 +31,7 @@ your uncommitted files stay         December runs tests here
 
 ---
 
-## When December Uses Worktrees
+## When December uses worktrees
 
 - Large refactors: For example, a change of ORM or a framework upgrade.
 - Experiments: Try a fix without changing your current branch.
@@ -43,7 +39,7 @@ your uncommitted files stay         December runs tests here
 
 ---
 
-## Manual Worktree Control
+## Manual worktree control
 
 To make December use a worktree, ask for it in your prompt:
 

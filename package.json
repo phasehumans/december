@@ -43,7 +43,6 @@
         "db:migrate:test": "turbo run db:migrate:test",
         "db:studio": "turbo run db:studio",
         "db:clear": "turbo run db:clear",
-        "db:seed:sample": "NODE_PATH=apps/server/node_modules bun scripts/seed-sample-session.ts",
         "docker:start": "bash scripts/container.sh start",
         "docker:stop": "bash scripts/container.sh stop",
         "docker:kill": "docker rm -f $(docker ps -aq --filter \"name=december-preview\")",

@@ -12,7 +12,7 @@ import { cn } from '@/shared/lib/utils'
 /** the outline button of the workspace (listActionButtonClass), off when disabled */
 export const buttonClass = cn(
     listActionButtonClass,
-    'whitespace-nowrap disabled:opacity-45 disabled:cursor-default disabled:hover:bg-transparent'
+    'whitespace-nowrap disabled:opacity-50 disabled:cursor-default disabled:hover:bg-transparent'
 )
 
 /** the smaller outline button in rows and threads */
@@ -27,7 +27,7 @@ export const smallPrimaryButtonClass = cn(primaryButtonClass, 'px-2.5 py-[3px] t
 export const cardClass = 'rounded-[10px] border border-[#262626] bg-[var(--ws-bg,#191919)]'
 
 export const textAreaClass =
-    'w-full resize-y rounded-[8px] border border-[#333] bg-[var(--ws-bg,#191919)] px-2.5 py-2 text-[13px] text-[#EDEDEF] placeholder:text-[#7B7A79] outline-none focus:border-[#4A4A4A] font-sans'
+    'w-full resize-y rounded-[8px] border border-[#333] bg-[var(--ws-bg,#191919)] px-2.5 py-2 text-[13px] text-[#EDEDEF] placeholder:text-[#7B7A79] outline-none focus:border-[#5A5A5A] font-sans'
 
 /** a plain 20 px circle; the December app gets the ✱ mark on white. no initials */
 export const Avatar: React.FC<{ actor: PrActor | null | undefined; size?: number }> = ({
@@ -101,12 +101,30 @@ export const MutedMark: React.FC<{ className?: string }> = ({ className }) => (
     </span>
 )
 
-/** how long "Sent to chat" stays on a Fix with December button */
-const SENT_MS = 2500
+/** the one radio mark of the pull request tab (review R11): the merge methods and the review type */
+export const RadioMark: React.FC<{ checked: boolean }> = ({ checked }) => (
+    <span
+        aria-hidden="true"
+        className={cn(
+            'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border',
+            checked ? 'border-[#EDEDED]' : 'border-[#4A4948]'
+        )}
+    >
+        {checked && <span className="h-2 w-2 rounded-full bg-[#EDEDED]" />}
+    </span>
+)
+
+/** how long "Sent to chat" stays on a Fix with December button: 2 s, as every "Sent" (T20) */
+const SENT_MS = 2000
+
+/** review R4: what a send to the chat says when it fails */
+export const SEND_TO_CHAT_ERROR = 'Could not send to the chat. Try again.'
 
 /**
  * "Fix with December" (C9-A): sends the built text to this session's chat, the same path as
  * typing it, and says "Sent to chat" for a moment. Hidden when the tab has no chat to send to.
+ * Review R4: off while it sends, so two fast clicks send one message; a send that throws
+ * shows a red line before the button.
  */
 export const FixButton: React.FC<{
     onSendToChat?: (text: string) => Promise<boolean>
@@ -114,32 +132,71 @@ export const FixButton: React.FC<{
     className?: string
 }> = ({ onSendToChat, buildText, className }) => {
     const [sent, setSent] = React.useState(false)
+    const [isSending, setIsSending] = React.useState(false)
+    const [hasFailed, setHasFailed] = React.useState(false)
+    // a ref, not the state: two clicks in the same moment see the same state
+    const sendingRef = React.useRef(false)
+    const mountedRef = React.useRef(true)
     const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
-    React.useEffect(
-        () => () => {
+    React.useEffect(() => {
+        mountedRef.current = true
+        return () => {
+            mountedRef.current = false
             if (timer.current) clearTimeout(timer.current)
-        },
-        []
-    )
+        }
+    }, [])
     if (!onSendToChat) return null
     const send = async () => {
-        // "Sent to chat" only when it went: out of credits sends nothing
-        if (!(await onSendToChat(buildText()))) return
+        if (sendingRef.current) return
+        sendingRef.current = true
+        setIsSending(true)
+        setHasFailed(false)
+        let went = false
+        let failed = false
+        try {
+            // "Sent to chat" only when it went: out of credits sends nothing
+            went = await onSendToChat(buildText())
+        } catch (error) {
+            console.warn('[FixButton] could not send to the chat', error)
+            failed = true
+        }
+        sendingRef.current = false
+        if (!mountedRef.current) return
+        setIsSending(false)
+        setHasFailed(failed)
+        if (!went) return
         setSent(true)
         if (timer.current) clearTimeout(timer.current)
         timer.current = setTimeout(() => setSent(false), SENT_MS)
     }
     return (
-        <button
-            type="button"
-            disabled={sent}
-            onClick={() => void send()}
-            className={cn(smallButtonClass, className)}
-        >
-            {sent ? 'Sent to chat' : 'Fix with December'}
-        </button>
+        <>
+            {hasFailed && (
+                <span
+                    role="alert"
+                    className={cn('min-w-0 truncate text-[12px] text-[#F87171]', className)}
+                >
+                    {SEND_TO_CHAT_ERROR}
+                </span>
+            )}
+            <button
+                type="button"
+                disabled={sent || isSending}
+                onClick={() => void send()}
+                className={cn(smallButtonClass, !hasFailed && className)}
+            >
+                {sent ? 'Sent to chat' : 'Fix with December'}
+            </button>
+        </>
     )
 }
+
+/** review R3: Ctrl or Cmd with Enter sends a comment that goes to the host at once */
+export const isSendKey = (event: React.KeyboardEvent): boolean =>
+    event.key === 'Enter' &&
+    (event.ctrlKey || event.metaKey) &&
+    !event.shiftKey &&
+    !event.nativeEvent.isComposing
 
 /** the error of a refused write, as the server words it */
 export const WriteError: React.FC<{ message: string | null }> = ({ message }) =>

@@ -4,6 +4,7 @@ import type { UsageGroup, UsageGroupPart } from '@/features/billing/api/billing'
 
 import { Rows, SubHeading, type Row } from '@/features/preview/components/SessionInsightsModal'
 import { Modal } from '@/shared/components/ui/Modal'
+import { formatCount, formatDateTime, formatUsd } from '@/shared/lib/format'
 
 /** the names of daily rows with no session, by their type */
 const DAILY_LABELS: Record<string, string> = {
@@ -55,20 +56,15 @@ const modelName = (model: string | null, label?: string | null) =>
 export const usageGroupModel = (group: UsageGroup): string =>
     `${modelName(group.model, group.modelLabel)}${group.otherModels > 0 ? ` +${group.otherModels}` : ''}`
 
-const formatRowDate = (dateStr: string) =>
-    new Date(dateStr).toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-    })
+/** "Dec 6, 9:05 AM": the one date and time of the app (T17) */
+const formatRowDate = (dateStr: string) => formatDateTime(dateStr)
 
 // own-key calls are paid by the user's provider: grey words, not an amount
 const Cost: React.FC<{ ownKey: boolean; cents: number }> = ({ ownKey, cents }) =>
     ownKey ? (
         <span className="font-sans font-normal text-[#7B7A79]">Your key</span>
     ) : (
-        <span className="tabular-nums font-medium text-[#D6D5C9]">${(cents / 100).toFixed(2)}</span>
+        <span className="tabular-nums font-medium text-[#D6D5C9]">{formatUsd(cents)}</span>
     )
 
 const UsageSessionRow: React.FC<{ group: UsageGroup; onOpen: (group: UsageGroup) => void }> = ({
@@ -91,7 +87,7 @@ const UsageSessionRow: React.FC<{ group: UsageGroup; onOpen: (group: UsageGroup)
             aria-haspopup="dialog"
             onClick={() => onOpen(group)}
             onKeyDown={onKeyDown}
-            className="cursor-pointer hover:bg-white/[0.02] outline-none focus-visible:bg-white/[0.03]"
+            className="cursor-pointer hover:bg-white/[0.02] active:bg-white/[0.02] outline-none focus-visible:bg-white/[0.03]"
         >
             {/* Mobile row (< lg) */}
             <div className="lg:hidden p-3.5 flex flex-col gap-1.5 text-[13px]">
@@ -110,7 +106,7 @@ const UsageSessionRow: React.FC<{ group: UsageGroup; onOpen: (group: UsageGroup)
                         <span className="truncate">{usageGroupModel(group)}</span>
                     </div>
                     <span className="tabular-nums text-[#7B7A79] shrink-0">
-                        {group.totalTokens.toLocaleString()} tokens
+                        {formatCount(group.totalTokens)} tokens
                     </span>
                 </div>
             </div>
@@ -122,9 +118,7 @@ const UsageSessionRow: React.FC<{ group: UsageGroup; onOpen: (group: UsageGroup)
                 </div>
                 <div className="text-[#D6D5C9] truncate pr-2 font-medium">{title}</div>
                 <div className="text-[#7B7A79] truncate pr-2">{usageGroupModel(group)}</div>
-                <div className="text-[#D6D5C9] tabular-nums">
-                    {group.totalTokens.toLocaleString()}
-                </div>
+                <div className="text-[#D6D5C9] tabular-nums">{formatCount(group.totalTokens)}</div>
                 <div className="text-right">
                     <Cost ownKey={group.ownKeyOnly} cents={group.costInCents} />
                 </div>
@@ -134,7 +128,7 @@ const UsageSessionRow: React.FC<{ group: UsageGroup; onOpen: (group: UsageGroup)
 }
 
 const plural = (count: number, word: string) =>
-    `${count.toLocaleString()} ${count === 1 ? word : `${word}s`}`
+    `${formatCount(count)} ${count === 1 ? word : `${word}s`}`
 
 /**
  * The usage of one row, in the Session insights look: the sums, then one line for each
@@ -175,16 +169,14 @@ export const UsageRowModal: React.FC<{ group: UsageGroup | null; onClose: () => 
             label: 'Tokens',
             value:
                 shown.parts.length > 0
-                    ? `${inputTokens.toLocaleString()} in · ${outputTokens.toLocaleString()} out`
-                    : shown.totalTokens.toLocaleString(),
+                    ? `${formatCount(inputTokens)} in · ${formatCount(outputTokens)} out`
+                    : formatCount(shown.totalTokens),
         })
-        summary.push({ key: 'calls', label: 'Requests', value: shown.calls.toLocaleString() })
+        summary.push({ key: 'calls', label: 'Requests', value: formatCount(shown.calls) })
         summary.push({
             key: 'cost',
             label: 'Credits used',
-            value: shown.ownKeyOnly
-                ? 'None (your key)'
-                : `$${(shown.costInCents / 100).toFixed(2)}`,
+            value: shown.ownKeyOnly ? 'None (your key)' : formatUsd(shown.costInCents),
         })
 
         for (const part of shown.parts) {
@@ -199,12 +191,12 @@ export const UsageRowModal: React.FC<{ group: UsageGroup | null; onClose: () => 
                                 {modelName(part.model, part.modelLabel)}
                             </span>
                             <span className="shrink-0 tabular-nums text-[#8F8E8D]">
-                                {ownKey ? 'Your key' : `$${(part.costInCents / 100).toFixed(2)}`}
+                                {ownKey ? 'Your key' : formatUsd(part.costInCents)}
                             </span>
                         </div>
                         <span className="tabular-nums text-[12px] text-[#7B7A79]">
-                            {part.inputTokens.toLocaleString()} in ·{' '}
-                            {part.outputTokens.toLocaleString()} out · {plural(part.calls, 'call')}
+                            {formatCount(part.inputTokens)} in · {formatCount(part.outputTokens)}{' '}
+                            out · {plural(part.calls, 'call')}
                         </span>
                     </div>
                 ),

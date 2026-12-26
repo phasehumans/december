@@ -326,7 +326,7 @@ describe('SearchModal component', () => {
 
         const collapseBtn = screen
             .getAllByRole('option')
-            .find((el) => el.textContent?.includes('Collapse sidebar'))
+            .find((el) => el.textContent?.includes('Close sidebar'))
         expect(collapseBtn).toBeDefined()
 
         await act(async () => {
@@ -343,8 +343,8 @@ describe('SearchModal component', () => {
             value: 390,
         })
         renderModal({ onClose, onToggleSidebar, isSidebarCollapsed: false })
-        expect(screen.queryByText('Collapse sidebar')).toBeNull()
-        expect(screen.queryByText('Expand sidebar')).toBeNull()
+        expect(screen.queryByText('Close sidebar')).toBeNull()
+        expect(screen.queryByText('Open sidebar')).toBeNull()
     })
 
     test('shows Archive this session when activeProjectId is set and archives after the confirm', async () => {
@@ -364,7 +364,7 @@ describe('SearchModal component', () => {
         })
 
         // it asks first, like the session menus
-        expect(await screen.findByText('Archive session')).toBeTruthy()
+        expect(await screen.findByRole('dialog', { name: 'Archive this session' })).toBeTruthy()
         expect(archiveSpy).not.toHaveBeenCalled()
         expect(onClose).toHaveBeenCalledTimes(1)
 
@@ -394,7 +394,7 @@ describe('SearchModal component', () => {
         })
 
         expect(unarchiveSpy).toHaveBeenCalledWith('sess-archived')
-        expect(screen.queryByText('Archive session')).toBeNull()
+        expect(screen.queryByRole('dialog', { name: 'Archive this session' })).toBeNull()
     })
 
     test('selecting a repository starts a new thread and prefills the repo on Home', async () => {
@@ -702,7 +702,7 @@ describe('SearchModal component', () => {
         await pick('Add API key')
         expect(useAddKeyDialog.getState()).toMatchObject({ open: true, switchOnSave: false })
         await pick('Add credits')
-        expect(await screen.findByText('From $', { exact: false })).toBeTruthy()
+        expect(await screen.findByLabelText('Amount in US dollars')).toBeTruthy()
         await typeQuery('feedback')
         await pick('Give feedback')
         expect(await screen.findByText('Send feedback')).toBeTruthy()

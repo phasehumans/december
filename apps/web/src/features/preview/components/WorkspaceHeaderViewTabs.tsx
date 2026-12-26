@@ -140,7 +140,7 @@ const ViewTabItem: React.FC<{
                 'group flex items-center gap-1.5 px-2.5 py-1 rounded-md font-sans text-[13px] font-medium transition-colors outline-none select-none relative cursor-pointer border-none',
                 isActive
                     ? cn('text-white shadow-none', hasMark ? 'bg-transparent' : 'bg-[#262626]')
-                    : 'bg-transparent text-[#91908F] hover:text-[#EDEDED] hover:bg-white/[0.04]'
+                    : 'bg-transparent text-[#91908F] hover:text-[#EDEDED] hover:bg-white/[0.04] active:bg-white/[0.04]'
             )}
         >
             <span className="pointer-events-none truncate">{def.label}</span>
@@ -202,6 +202,10 @@ export const WorkspaceHeaderViewTabs: React.FC<WorkspaceHeaderViewTabsProps> = (
         observer.observe(row)
         return () => observer.disconnect()
     }, [placeMark])
+    // a tab opened with its key or from the chat can be past the edge of a narrow panel
+    React.useEffect(() => {
+        tabRefs.current[activeTab]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    }, [activeTab])
     // the first place is not a slide
     const hasMark = mark !== null
     React.useEffect(() => {
@@ -214,7 +218,9 @@ export const WorkspaceHeaderViewTabs: React.FC<WorkspaceHeaderViewTabsProps> = (
     }, [hasMark])
 
     return (
-        <div className="flex items-center gap-1.5 relative">
+        // in a narrow panel the tab list scrolls sideways (no scrollbar), so the buttons after
+        // it keep their width
+        <div className="flex items-center gap-1.5 relative min-w-0 overflow-x-auto no-scrollbar [scrollbar-width:none]">
             <button
                 onClick={onBack}
                 aria-label="Back"
@@ -226,7 +232,7 @@ export const WorkspaceHeaderViewTabs: React.FC<WorkspaceHeaderViewTabsProps> = (
                 <ChevronLeft size={18} />
             </button>
 
-            <div ref={rowRef} className="hidden md:flex items-center gap-1 relative">
+            <div ref={rowRef} className="hidden md:flex items-center gap-1 relative shrink-0">
                 {mark && (
                     <span
                         aria-hidden

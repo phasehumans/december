@@ -3,7 +3,7 @@ import React from 'react'
 import { FilesToggle } from './FilesToggle'
 
 export const barButtonClass =
-    'shrink-0 px-2 py-0.5 rounded-md text-[12px] font-medium text-[#D6D5D4] hover:text-white hover:bg-white/[0.06] transition-colors outline-none cursor-pointer'
+    'shrink-0 px-2 py-0.5 rounded-md text-[12px] font-medium text-[#D6D5D4] hover:text-white hover:bg-white/[0.06] active:bg-white/[0.06] transition-colors outline-none cursor-pointer'
 
 /**
  * the phone's bar over its one file (I9, as before the tabs): the file list icon, the path (a tap opens

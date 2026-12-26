@@ -70,7 +70,7 @@ export const OnboardingPage: React.FC = () => {
             await completeOnboarding.mutateAsync()
             navigate(redirectTarget, { replace: true })
         } catch {
-            setFinishError('December could not save your setup. Try again.')
+            setFinishError('Could not save your setup')
         }
     }
 
@@ -152,7 +152,6 @@ export const OnboardingPage: React.FC = () => {
                             isConnecting={isConnectingGithub}
                             onConnect={() => void connectGithub('github')}
                             onContinue={goNext}
-                            onSkip={goNext}
                         />
                     )}
 
@@ -170,7 +169,6 @@ export const OnboardingPage: React.FC = () => {
                             state={state}
                             isFinishing={completeOnboarding.isPending}
                             onFinish={() => void finish()}
-                            onSkip={() => void finish()}
                         />
                     )}
 

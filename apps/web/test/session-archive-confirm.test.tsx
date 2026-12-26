@@ -39,7 +39,7 @@ describe('archive confirmation', () => {
 
         fireEvent.click(screen.getByText('Archive row'))
 
-        expect(await screen.findByText('Archive session')).toBeTruthy()
+        expect(await screen.findByText('Archive this session')).toBeTruthy()
         expect(
             screen.getByText('It moves to Archived and loses its pin. You can unarchive it there.')
         ).toBeTruthy()
@@ -47,7 +47,7 @@ describe('archive confirmation', () => {
 
         fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
         expect(onArchive).toHaveBeenCalledTimes(1)
-        await waitFor(() => expect(screen.queryByText('Archive session')).toBeNull())
+        await waitFor(() => expect(screen.queryByText('Archive this session')).toBeNull())
     })
 
     test('Cancel closes the dialog and archives nothing', async () => {
@@ -57,7 +57,7 @@ describe('archive confirmation', () => {
         fireEvent.click(screen.getByText('Archive row'))
         fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
 
-        await waitFor(() => expect(screen.queryByText('Archive session')).toBeNull())
+        await waitFor(() => expect(screen.queryByText('Archive this session')).toBeNull())
         expect(onArchive).not.toHaveBeenCalled()
     })
 
@@ -100,7 +100,7 @@ describe('archive confirmation', () => {
         openMoreMenu()
         fireEvent.click(await screen.findByRole('menuitem', { name: /Archive/ }))
 
-        expect(await screen.findByText('Archive session')).toBeTruthy()
+        expect(await screen.findByText('Archive this session')).toBeTruthy()
         expect(archive).not.toHaveBeenCalled()
         fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
         await waitFor(() => expect(archive).toHaveBeenCalledWith('sess-archive'))
@@ -116,6 +116,6 @@ describe('archive confirmation', () => {
         fireEvent.click(await screen.findByRole('menuitem', { name: /Unarchive/ }))
 
         await waitFor(() => expect(unarchive).toHaveBeenCalledWith('sess-archive'))
-        expect(screen.queryByText('Archive session')).toBeNull()
+        expect(screen.queryByText('Archive this session')).toBeNull()
     })
 })

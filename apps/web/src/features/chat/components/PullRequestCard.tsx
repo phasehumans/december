@@ -213,7 +213,7 @@ export const PullRequestCard: React.FC<{ pullRequest: ChatPullRequest }> = ({ pu
                         rel="noopener noreferrer"
                         className="btn-press shrink-0 rounded-[8px] border border-[#333333] bg-[#1E1E1E] px-2.5 py-1 text-[12px] font-medium text-[#EDEDEF] hover:bg-[#252525] cursor-pointer"
                     >
-                        View on {GIT_HOST_LABELS[host]}
+                        Open on {GIT_HOST_LABELS[host]}
                     </a>
                 )}
                 <button

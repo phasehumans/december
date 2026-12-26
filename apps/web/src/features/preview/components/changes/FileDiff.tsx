@@ -23,6 +23,7 @@ import {
 import { ApiError } from '@/shared/api/client'
 import { BottomSheet } from '@/shared/components/ui/BottomSheet'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
+import { formatCount } from '@/shared/lib/format'
 import { cn } from '@/shared/lib/utils'
 
 /**
@@ -206,7 +207,7 @@ const pickedMarker = 'shadow-[inset_2px_0_0_#8E8D8C]'
 
 /** the step buttons of the phone sheet (PH-B) */
 const stepButtonClass =
-    'flex h-8 w-8 items-center justify-center rounded-[8px] bg-[#262626] text-[#D6D5D4] hover:text-white disabled:opacity-40 disabled:cursor-default cursor-pointer outline-none'
+    'flex h-8 w-8 items-center justify-center rounded-[8px] bg-[#262626] text-[#D6D5D4] hover:text-white disabled:opacity-50 disabled:cursor-default cursor-pointer outline-none'
 
 const rowTone = (line: DiffLine, selected: boolean, marked = false) => {
     const tone =
@@ -271,7 +272,7 @@ const GapButton: React.FC<{ action: GapAction; isEnd: boolean; onClick: () => vo
                 type="button"
                 onClick={onClick}
                 aria-label={label}
-                className="flex h-5 w-6 items-center justify-center rounded-[5px] text-[#8E8D8C] hover:bg-[#2A2928] hover:text-[#EDEDEF] focus-visible:bg-[#2A2928] focus-visible:text-[#EDEDEF] outline-none cursor-pointer max-md:h-7 max-md:w-8"
+                className="flex h-5 w-6 items-center justify-center rounded-[5px] text-[#8E8D8C] hover:bg-[#2A2928] active:bg-[#2A2928] hover:text-[#EDEDEF] focus-visible:bg-[#2A2928] focus-visible:text-[#EDEDEF] outline-none cursor-pointer max-md:h-7 max-md:w-8"
             >
                 <Icon className="h-3.5 w-3.5" strokeWidth={2.25} />
             </button>
@@ -696,7 +697,7 @@ export const FileDiff: React.FC<FileDiffProps> = ({
                     startPick(index, event.shiftKey)
                 }}
                 className={cn(
-                    'absolute left-[2px] top-[3px] z-[1] flex h-4 w-4 items-center justify-center rounded-[4px] bg-[#2A2928] text-[#EDEDEF] opacity-0 shadow-[0_0_0_1px_#3A3938] hover:bg-[#363534] group-hover/row:opacity-100 cursor-pointer'
+                    'absolute left-[2px] top-[3px] z-[1] flex h-4 w-4 items-center justify-center rounded-[4px] bg-[#2A2928] text-[#EDEDEF] opacity-0 shadow-[0_0_0_1px_#3A3938] hover:bg-[#363534] active:bg-[#363534] group-hover/row:opacity-100 cursor-pointer'
                 )}
             >
                 <Plus className="h-3 w-3" strokeWidth={2.5} />
@@ -928,7 +929,7 @@ export const FileDiff: React.FC<FileDiffProps> = ({
             {file.lines.length === 0 ? (
                 <div className="py-2 pl-11 pr-4 text-[12px] text-[#8E8D8C] font-sans">
                     {file.omitted === 'folder'
-                        ? `${(file.folderFiles ?? 0).toLocaleString()} ${file.action === 'created' ? 'new files' : 'files'}, not shown.`
+                        ? `${formatCount(file.folderFiles ?? 0)} ${file.action === 'created' ? 'new files' : 'files'}, not shown.`
                         : file.binary
                           ? 'Binary file, not shown.'
                           : file.omitted === 'large'

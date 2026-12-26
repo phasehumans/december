@@ -229,7 +229,7 @@ const MiniButton: React.FC<{
                 event.stopPropagation()
                 onClick()
             }}
-            className="flex h-[22px] w-[22px] items-center justify-center rounded-[6px] border border-white/[0.08] bg-[#191919]/85 text-[#D6D5D4] backdrop-blur-sm transition-colors hover:bg-[#2A2A2A] hover:text-white outline-none focus-visible:bg-[#2A2A2A] focus-visible:text-white cursor-pointer"
+            className="flex h-[22px] w-[22px] items-center justify-center rounded-[6px] border border-white/[0.08] bg-[#191919]/85 text-[#D6D5D4] backdrop-blur-sm transition-colors hover:bg-[#2A2A2A] active:bg-[#2A2A2A] hover:text-white outline-none focus-visible:bg-[#2A2A2A] focus-visible:text-white cursor-pointer"
         >
             {children}
         </button>
@@ -369,7 +369,7 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, on
                 aria-label="Show the computer"
                 data-testid="computer-mini-pill"
                 onClick={() => fold(false)}
-                className="absolute z-[30] flex max-w-[260px] items-center gap-2 rounded-full border border-[#313131] bg-[#1F1F1F] py-1 pl-1 pr-3 text-[11.5px] text-[#D6D5D4] shadow-[0_6px_16px_rgba(0,0,0,0.35)] transition-colors hover:bg-[#262626] hover:text-[#EDEDEF] outline-none focus-visible:border-white/15 cursor-pointer font-sans"
+                className="absolute z-[30] flex max-w-[260px] items-center gap-2 rounded-full border border-[#313131] bg-[#1F1F1F] py-1 pl-1 pr-3 text-[11.5px] text-[#D6D5D4] shadow-[0_6px_16px_rgba(0,0,0,0.35)] transition-colors hover:bg-[#262626] active:bg-[#262626] hover:text-[#EDEDEF] outline-none focus-visible:border-white/15 cursor-pointer font-sans"
                 style={{ ...(isPhone && SAFE_BOTTOM_STYLE), ...placeStyle(place) }}
             >
                 {/* the screen's last picture; with none yet, a grey screen mark (not a black blot) */}

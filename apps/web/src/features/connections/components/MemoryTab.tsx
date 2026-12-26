@@ -24,7 +24,6 @@ import {
     MoreMenu,
     PrimaryButton,
     SearchInput,
-    SecondaryButton,
     Switch,
     fieldLabelClass,
     formatShortDate,
@@ -40,8 +39,10 @@ import {
     listHeaderClass,
     sectionGapClass,
 } from '@/features/profile/components/settingsStyles'
+import { SettingsLoadErrorRow } from '@/features/profile/components/SettingsUi'
 import { sessionPath } from '@/features/sessions/lib/sessionLinks'
 import { Modal } from '@/shared/components/ui/Modal'
+import { formatSize } from '@/shared/lib/format'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
@@ -51,10 +52,6 @@ const firstLine = (content: string) =>
         .split('\n')
         .map((line) => line.trim())
         .find(Boolean) ?? ''
-
-/** bytes below 1 KiB show as bytes, so a short memory does not read as 0.0 KiB */
-const formatSize = (bytes: number) =>
-    bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KiB`
 
 /**
  * Where a memory came from (M6): You, or the session that saved it, as a link to the session.
@@ -172,15 +169,11 @@ export const MemoryTab: React.FC = () => {
                         {isLoading ? (
                             <ListSkeleton />
                         ) : loadFailed ? (
-                            <EmptyRow
-                                action={
-                                    <SecondaryButton onClick={() => retry()}>
-                                        Try again
-                                    </SecondaryButton>
-                                }
-                            >
-                                Could not load memory
-                            </EmptyRow>
+                            // E7: a part of a page: one grey row with Try again
+                            <SettingsLoadErrorRow
+                                text="Could not load memory"
+                                onRetry={() => void retry()}
+                            />
                         ) : memories.length === 0 ? (
                             <EmptyRow art="memory">No memories yet</EmptyRow>
                         ) : filtered.length === 0 ? (
@@ -271,25 +264,22 @@ export const MemoryTab: React.FC = () => {
             )}
             <ConfirmModal
                 isOpen={deleting !== null}
-                title="Delete this memory?"
+                title="Delete this memory"
                 body={deleting ? firstLine(deleting.content) : undefined}
                 confirmLabel="Delete"
+                errorFallback="Could not delete the memory"
                 onClose={() => setDeleting(null)}
-                onConfirm={() => {
-                    if (deleting) run(deleteMemory(deleting.id), 'Could not delete the memory')
-                    setDeleting(null)
-                }}
+                // the dialog waits for the server and shows a refusal inside (E8)
+                onConfirm={() => (deleting ? deleteMemory(deleting.id) : undefined)}
             />
             <ConfirmModal
                 isOpen={isDeletingAll}
-                title={`Delete all ${memories.length} memories?`}
+                title={`Delete all ${memories.length} memories`}
                 body="Yours and December's. You cannot undo this."
                 confirmLabel="Delete all"
+                errorFallback="Could not delete the memories"
                 onClose={() => setIsDeletingAll(false)}
-                onConfirm={() => {
-                    run(deleteAll(), 'Could not delete the memories')
-                    setIsDeletingAll(false)
-                }}
+                onConfirm={() => deleteAll()}
             />
         </div>
     )
@@ -297,7 +287,7 @@ export const MemoryTab: React.FC = () => {
 
 /**
  * The Add and Edit memory dialog (M11): a tall text box for long text. A memory the user
- * writes is up to 16 KiB; one December saved stays at 500 characters (M7).
+ * writes is up to 16 KB; one December saved stays at 500 characters (M7).
  */
 const MemoryForm: React.FC<{
     existing: ApiMemory | null
@@ -315,7 +305,7 @@ const MemoryForm: React.FC<{
     const isOver = isAgentMemory ? size > MEMORY_MAX_CHARS : size > USER_MEMORY_MAX_BYTES
     const counter = isAgentMemory
         ? `${size} / ${MEMORY_MAX_CHARS}`
-        : `${formatSize(size)} / ${USER_MEMORY_MAX_BYTES / 1024} KiB`
+        : `${formatSize(size)} / ${USER_MEMORY_MAX_BYTES / 1024} KB`
     const unchanged = Boolean(existing && text === existing.content)
     const blockedFull = !existing && isFull
 

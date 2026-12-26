@@ -301,7 +301,7 @@ describe('memory tab', () => {
         await waitFor(() => expect(isDialogOpen()).toBe(false))
     })
 
-    test('the dialog takes long text from you, up to 16 KiB, in a tall box (M7, M11)', async () => {
+    test('the dialog takes long text from you, up to 16 KB, in a tall box (M7, M11)', async () => {
         renderAt('/settings/connections/memory?add=1')
         const field = (await screen.findByLabelText('Memory')) as HTMLTextAreaElement
         expect(Number(field.getAttribute('rows'))).toBeGreaterThanOrEqual(10)
@@ -310,7 +310,7 @@ describe('memory tab', () => {
         }) as HTMLButtonElement
         typeInto(field, 'x'.repeat(2000))
         expect(submit.disabled).toBe(false)
-        expect(within(dialog()).getByText('2.0 KiB / 16 KiB')).toBeDefined()
+        expect(within(dialog()).getByText('2 KB / 16 KB')).toBeDefined()
         typeInto(field, 'x'.repeat(16 * 1024 + 1))
         expect(submit.disabled).toBe(true)
         // no helper line under the title
@@ -384,11 +384,29 @@ describe('memory tab', () => {
         await screen.findByText('prefers bun over npm')
         fireEvent.click(screen.getAllByRole('button', { name: 'Memory row options' })[0]!)
         fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
-        expect(screen.getByText('Delete this memory?')).toBeDefined()
+        expect(screen.getByText('Delete this memory')).toBeDefined()
         fireEvent.click(within(dialog()).getByRole('button', { name: 'Delete' }))
         await waitFor(() => expect(writes()[0]?.method).toBe('DELETE'))
         expect(writes()[0]?.path).toBe('/connections/memory/00000000-0000-4000-8000-000000000001')
         await waitFor(() => expect(shows('prefers bun over npm')).toBe(false))
+    })
+
+    test('E8: a delete the server refuses stays in the dialog and says why', async () => {
+        failNext = {
+            match: '/connections/memory/',
+            method: 'DELETE',
+            status: 500,
+            message: 'Try later.',
+        }
+        renderAt('/settings/connections/memory')
+        await screen.findByText('prefers bun over npm')
+        fireEvent.click(screen.getAllByRole('button', { name: 'Memory row options' })[0]!)
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
+        fireEvent.click(within(dialog()).getByRole('button', { name: 'Delete' }))
+        expect((await within(dialog()).findByRole('alert')).textContent).toBe('Try later.')
+        expect(shows('Delete this memory')).toBe(true)
+        // the row is still in the list (the dialog names the memory too)
+        expect(screen.getAllByText('prefers bun over npm').length).toBe(2)
     })
 
     test('delete all stays in the ⋯ menu of the heading, asks first, then empties the list', async () => {
@@ -397,7 +415,7 @@ describe('memory tab', () => {
         const section = screen.getByRole('region', { name: 'Memories' })
         fireEvent.click(within(section).getByRole('button', { name: 'Memory options' }))
         fireEvent.click(screen.getByRole('menuitem', { name: 'Delete all' }))
-        expect(screen.getByText('Delete all 3 memories?')).toBeDefined()
+        expect(screen.getByText('Delete all 3 memories')).toBeDefined()
         fireEvent.click(within(dialog()).getByRole('button', { name: 'Delete all' }))
         await waitFor(() =>
             expect(writes()).toEqual([

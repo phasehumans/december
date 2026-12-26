@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 
 import type { useSessionActions } from '@/features/sessions/hooks/useSessionActions'
 
+import { useExitGhost } from '@/shared/lib/exitGhost'
 import { cn } from '@/shared/lib/utils'
 
 /**
@@ -28,9 +29,13 @@ export const ActionToast: React.FC<{
           : undo
             ? { text: 'Archived', onUndo: undoArchive }
             : null
-    if (!line || typeof document === 'undefined') return null
+    const isShown = Boolean(line) && typeof document !== 'undefined'
+    // A4: the toast fades out in 120 ms
+    const exitRef = useExitGhost(isShown)
+    if (!line || !isShown) return null
     return createPortal(
         <div
+            ref={exitRef}
             className={cn(
                 'pointer-events-none fixed z-[210] flex font-sans',
                 isMobile
@@ -40,7 +45,8 @@ export const ActionToast: React.FC<{
         >
             <div
                 role="status"
-                className="pointer-events-auto flex items-center gap-4 rounded-xl border border-[#2E2D2C] bg-[#1E1E1E] px-3.5 py-2 text-[13px] shadow-2xl animate-popover-in"
+                data-exit="animate-toast-out"
+                className="pointer-events-auto flex items-center gap-4 rounded-xl border border-[#2E2D2C] bg-[#1E1E1E] px-3.5 py-2 text-[13px] shadow-2xl animate-toast-in"
             >
                 <span className={notice ? 'text-[#E5B567]' : 'text-[#8F8E8D]'}>{line.text}</span>
                 {line.onUndo && (

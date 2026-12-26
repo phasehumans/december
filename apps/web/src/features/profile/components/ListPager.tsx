@@ -9,7 +9,7 @@ import { cn } from '@/shared/lib/utils'
 const SMALLEST_PAGE_SIZE = 10
 
 const pageButtonClass =
-    'p-1.5 rounded-lg border border-[#383736] disabled:opacity-40 disabled:cursor-not-allowed hover:bg-[#191919] transition-colors bg-[#141414] text-[#D6D5C9] cursor-pointer'
+    'btn-press p-1.5 rounded-lg border border-[#383736] disabled:opacity-50 disabled:cursor-default hover:bg-[#191919] transition-colors bg-[#141414] text-[#D6D5C9] cursor-pointer'
 
 /**
  * The footer of a settings list that the server pages (Usage, Billing history): "Show 10"

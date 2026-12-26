@@ -26,6 +26,7 @@ import { sessionDetailKey } from '@/features/sessions/lib/sessionDetailCache'
 import { ApiError } from '@/shared/api/client'
 import { getWebUrl } from '@/shared/config/env'
 import { NEW_SESSION_REQUEST_EVENT, OPEN_SESSION_EVENT } from '@/shared/lib/appEvents'
+import { isInstalledApp } from '@/shared/lib/installApp'
 import { closePageSocket } from '@/shared/lib/pageSocket'
 import { resetUserQueryCache } from '@/shared/lib/query-cache'
 import {
@@ -195,7 +196,9 @@ export const useAppController = () => {
 
         if (location.pathname !== '/login' && location.pathname !== '/signup') {
             const redirectTarget = encodeURIComponent(location.pathname + location.search)
-            navigate(`/signup?redirect=${redirectTarget}`, { replace: true })
+            // a person in the installed app has an account: it opens on Sign in (S2-A)
+            const authPath = isInstalledApp() ? '/login' : '/signup'
+            navigate(`${authPath}?redirect=${redirectTarget}`, { replace: true })
         }
     }, [isAuthRestored, isAuthenticated, location.pathname, location.search, navigate])
 
@@ -612,7 +615,7 @@ export const useAppController = () => {
             } catch (error) {
                 if (isCancelled) return
                 setPreviewSessionError(
-                    error instanceof Error ? error.message : 'Failed to refresh preview'
+                    error instanceof Error ? error.message : 'Could not refresh the preview'
                 )
                 schedulePoll(3000)
             }
@@ -630,7 +633,7 @@ export const useAppController = () => {
             } catch (error) {
                 if (isCancelled) return
                 setPreviewSessionError(
-                    error instanceof Error ? error.message : 'Failed to start preview'
+                    error instanceof Error ? error.message : 'Could not start the preview'
                 )
             } finally {
                 schedulePoll(1500)

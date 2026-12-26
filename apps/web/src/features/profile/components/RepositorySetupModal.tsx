@@ -17,6 +17,7 @@ import {
 import { repositorySetupAPI, type RepositorySetup } from '@/features/profile/api/repositorySetup'
 import { repoKey } from '@/features/profile/hooks/useConnectedRepos'
 import { Modal } from '@/shared/components/ui/Modal'
+import { errorText } from '@/shared/lib/apiErrorMessage'
 import { cn } from '@/shared/lib/utils'
 
 const TOLD_COMMANDS = [
@@ -86,11 +87,7 @@ const SetupForm: React.FC<{
             onPendingChange(false)
             onClose()
         } catch (err) {
-            setError(
-                err instanceof Error && err.message
-                    ? err.message
-                    : 'The setup was not saved. Try again.'
-            )
+            setError(errorText(err, 'Could not save the setup'))
             setIsPending(false)
             onPendingChange(false)
         }

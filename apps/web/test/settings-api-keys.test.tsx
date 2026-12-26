@@ -194,9 +194,12 @@ describe('API keys page: the list', () => {
         mockList(() => pending.promise)
         renderPage()
         expect(screen.getByLabelText('Loading keys')).toBeDefined()
+        // E5: a grey toolbar holds the place of the search box and "Add key"
+        expect(screen.getByTestId('toolbar-skeleton')).toBeDefined()
         await act(async () => pending.resolve({ providers: PROVIDERS, credentials: [] }))
         expect(await screen.findByText('No keys yet')).toBeDefined()
         expect(screen.queryByLabelText('Loading keys')).toBeNull()
+        expect(screen.queryByTestId('toolbar-skeleton')).toBeNull()
     })
 
     it('shows the empty state with no keys', async () => {
@@ -211,8 +214,10 @@ describe('API keys page: the list', () => {
             throw new Error('December could not load your keys.')
         })
         renderPage()
+        // E7: the drawing and Try again, the one look of a page that did not load
         const alert = await screen.findByRole('alert')
-        expect(alert.textContent).toContain('December could not load your keys.')
+        expect(alert.textContent).toContain('Could not load the keys')
+        expect(screen.getByRole('button', { name: 'Try again' })).toBeDefined()
         expect(screen.queryByText('No keys yet')).toBeNull()
     })
 })

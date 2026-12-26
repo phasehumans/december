@@ -8,7 +8,7 @@ import {
     useArtifactContent,
     useArtifactPictureUrl,
 } from './artifacts/ArtifactViewer'
-import { WorkspaceEmptyState } from './WorkspaceEmptyState'
+import { WorkspaceEmptyState, WorkspaceLoadingLines } from './WorkspaceEmptyState'
 import { WorkspaceSubBar } from './WorkspaceSubBar'
 
 import type { PlanProgress } from '@/features/chat/lib/agentPlan'
@@ -58,7 +58,7 @@ interface ArtifactsWorkspaceProps {
 
 // the row look of the Sessions page, on the workspace tone
 const rowClass =
-    'group flex w-full min-w-0 items-center gap-3 rounded-lg px-2.5 py-2 text-left font-sans transition-colors duration-200 hover:bg-white/[0.04] focus-visible:bg-white/[0.04] cursor-pointer outline-none'
+    'group flex w-full min-w-0 items-center gap-3 rounded-lg px-2.5 py-2 text-left font-sans transition-colors hover:bg-white/[0.04] active:bg-white/[0.04] focus-visible:bg-white/[0.04] cursor-pointer outline-none'
 
 const thumbClass =
     'flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-md border border-[#2A2928] bg-[#202020] font-mono text-[10px] text-[#8E8D8C]'
@@ -141,7 +141,7 @@ const ArtifactRow: React.FC<{
                     'absolute right-2',
                     isPhone || isMenuOpen
                         ? 'opacity-100'
-                        : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity'
+                        : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity'
                 )}
             >
                 <ArtifactMenu isPhone={isPhone} onOpenChange={setIsMenuOpen} {...menuProps} />
@@ -219,7 +219,7 @@ const DeleteArtifactModal: React.FC<{
     <Modal
         isOpen={isOpen}
         onClose={onClose}
-        title="Delete this artifact?"
+        title="Delete this artifact"
         description="It leaves the Artifacts tab. You cannot undo this."
         variant="premium"
         showLogo={false}
@@ -278,8 +278,13 @@ const useArtifactActions = (data: {
         },
     })
 
+    // review R5: the file is on its way ("Downloading…"); a second click waits for it
+    const [isDownloading, setIsDownloading] = React.useState(false)
+    const downloadingRef = React.useRef(false)
     const handleDownload = React.useCallback(() => {
-        if (!sessionId) return
+        if (!sessionId || downloadingRef.current) return
+        downloadingRef.current = true
+        setIsDownloading(true)
         setActionError(null)
         queryClient
             .fetchQuery({
@@ -294,6 +299,10 @@ const useArtifactActions = (data: {
                     setActionError('Could not download')
                 }
             )
+            .finally(() => {
+                downloadingRef.current = false
+                setIsDownloading(false)
+            })
     }, [queryClient, sessionId, artifact.id, artifact.name])
 
     // the session link with the Artifacts tab open on this item
@@ -354,7 +363,7 @@ const useArtifactActions = (data: {
         />
     )
 
-    return { menuProps, deleteModal, actionError, handleDownload }
+    return { menuProps, deleteModal, actionError, handleDownload, isDownloading }
 }
 
 /** one artifact open in the tab: "← Artifacts", its name and the ⋯ menu over the viewer */
@@ -368,13 +377,14 @@ const OpenArtifact: React.FC<{
     // phones: the back gesture (or browser back) closes the item back to the list
     useBackToClose({ isOpen: isPhone, onClose: onBack })
     const machine = useSessionMachine(sessionId)
-    const { menuProps, deleteModal, actionError, handleDownload } = useArtifactActions({
-        sessionId,
-        artifact,
-        isComputerReady: machine.status === 'ready',
-        onAskAgent,
-        onDeleted: onBack,
-    })
+    const { menuProps, deleteModal, actionError, handleDownload, isDownloading } =
+        useArtifactActions({
+            sessionId,
+            artifact,
+            isComputerReady: machine.status === 'ready',
+            onAskAgent,
+            onDeleted: onBack,
+        })
 
     return (
         <div data-testid="artifact-open" className="flex flex-1 min-h-0 flex-col">
@@ -385,7 +395,7 @@ const OpenArtifact: React.FC<{
                     <button
                         type="button"
                         onClick={onBack}
-                        className="-ml-1.5 flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[12px] font-medium text-[#D6D5D4] hover:bg-white/[0.06] hover:text-white outline-none cursor-pointer"
+                        className="-ml-1.5 flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[12px] font-medium text-[#D6D5D4] hover:bg-white/[0.06] active:bg-white/[0.06] hover:text-white outline-none cursor-pointer"
                     >
                         <ChevronLeft className="h-3.5 w-3.5" />
                         Artifacts
@@ -402,7 +412,12 @@ const OpenArtifact: React.FC<{
                 )}
                 <ArtifactMenu isPhone={isPhone} {...menuProps} />
             </WorkspaceSubBar>
-            <ArtifactViewer sessionId={sessionId} artifact={artifact} onDownload={handleDownload} />
+            <ArtifactViewer
+                sessionId={sessionId}
+                artifact={artifact}
+                onDownload={handleDownload}
+                isDownloading={isDownloading}
+            />
             {deleteModal}
         </div>
     )
@@ -489,7 +504,8 @@ export const ArtifactsWorkspace: React.FC<ArtifactsWorkspaceProps> = ({
     // the tab always shows: with no plan and nothing shared yet, the drawing and one title
     if (!plan && artifacts.length === 0) {
         if (artifactsQuery.isLoading) {
-            return <div className="flex-1 min-h-0 bg-[var(--ws-bg,#191919)]" />
+            // review R7: grey lines while the list loads
+            return <WorkspaceLoadingLines label="Loading the artifacts" />
         }
         return <WorkspaceEmptyState art="artifacts" title="No artifacts yet" />
     }

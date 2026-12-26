@@ -26,7 +26,7 @@ export const CommitsView: React.FC<{
                     type="button"
                     onClick={() => onOpenCommit(commit.sha)}
                     className={
-                        'flex w-full items-start gap-2.5 px-3 py-2.5 text-left text-[13px] cursor-pointer hover:bg-white/[0.02]' +
+                        'flex w-full items-start gap-2.5 px-3 py-2.5 text-left text-[13px] cursor-pointer hover:bg-white/[0.02] active:bg-white/[0.02]' +
                         (index < commits.length - 1 ? ' border-b border-[#262626]' : '')
                     }
                 >

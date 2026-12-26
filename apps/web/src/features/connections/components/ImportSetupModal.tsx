@@ -1,4 +1,3 @@
-import { Check } from 'lucide-react'
 import React from 'react'
 
 import {
@@ -19,6 +18,7 @@ import type {
 
 import { RepoSideList } from '@/features/home/components/PromptMenus'
 import { quietLinkClass } from '@/features/profile/components/settingsStyles'
+import { CheckBoxMark } from '@/shared/components/ui/CheckBoxMark'
 import { Modal } from '@/shared/components/ui/Modal'
 import { cn } from '@/shared/lib/utils'
 
@@ -45,7 +45,7 @@ const FoundRow: React.FC<{
             importable ? 'cursor-pointer' : 'opacity-50'
         )}
     >
-        {/* M4: the dark box of the feedback dialog; the real checkbox stays for keys and readers */}
+        {/* M4, A10: the one box of every checkbox; the real checkbox stays for keys and readers */}
         <input
             type="checkbox"
             aria-label={label}
@@ -54,15 +54,7 @@ const FoundRow: React.FC<{
             onChange={(event) => onChange(event.target.checked)}
             className="peer sr-only"
         />
-        <span
-            aria-hidden="true"
-            className={cn(
-                'mt-[3px] grid h-3.5 w-3.5 shrink-0 place-items-center rounded-[4px] border transition-colors peer-focus-visible:border-[#8F8E8D]',
-                checked ? 'border-[#EDEDED] bg-[#EDEDED] text-[#141414]' : 'border-[#555555]'
-            )}
-        >
-            {checked && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
-        </span>
+        <CheckBoxMark checked={checked} className="mt-[3px] peer-focus-visible:border-[#8F8E8D]" />
         <span className="flex flex-col min-w-0 flex-1">
             <span className="flex items-center gap-2 min-w-0">
                 <span className="truncate text-[#D6D5C9]">{name}</span>

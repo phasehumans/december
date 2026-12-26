@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import { create } from 'zustand'
 
 import { SettingsPageHeader, SettingsSectionHeading } from './SettingsPageHeader'
-import { sectionBoxClass, sectionGapClass } from './settingsStyles'
+import { outlineButtonClass, sectionBoxClass, sectionGapClass } from './settingsStyles'
 
 export {
     blueButtonClass,
@@ -15,6 +15,7 @@ export {
 
 import { isConnectionsDemoActive } from '@/features/connections/lib/connectionsDemo'
 import { ListArt, ListEmptyState, type ListArtKind } from '@/features/sessions/components/ListParts'
+import { Skeleton } from '@/shared/components/ui/Skeleton'
 import { cssRect, viewportSize } from '@/shared/lib/pageZoom'
 import { cn } from '@/shared/lib/utils'
 
@@ -96,9 +97,11 @@ export const SettingsPage: React.FC<{
 export const SettingsRow: React.FC<{
     label: React.ReactNode
     hint?: React.ReactNode
+    /** E3: why the row's action failed. red like other errors, in the place of the hint */
+    error?: React.ReactNode
     stackOnPhone?: boolean
     children?: React.ReactNode
-}> = ({ label, hint, stackOnPhone, children }) => (
+}> = ({ label, hint, error, stackOnPhone, children }) => (
     <div
         className={cn(
             'flex gap-x-3 gap-y-2 min-h-8',
@@ -115,8 +118,15 @@ export const SettingsRow: React.FC<{
                     : 'flex-1 basis-0 min-w-[6.5rem]'
             )}
         >
-            <span className="text-[14px] text-[#D6D5C9]">{label}</span>
-            {hint && <span className="text-[13px] text-[#7B7A79]">{hint}</span>}
+            {/* A20: a label that wraps leaves no word alone on its last line */}
+            <span className="text-[14px] text-[#D6D5C9] text-balance">{label}</span>
+            {error ? (
+                <span role="alert" className="text-[13px] text-[#F87171]">
+                    {error}
+                </span>
+            ) : (
+                hint && <span className="text-[13px] text-[#7B7A79]">{hint}</span>
+            )}
         </div>
         {children && (
             <div
@@ -144,7 +154,7 @@ interface SelectOption<T extends string> {
 const panelClass =
     'fixed z-[10000] flex flex-col rounded-xl border border-[#2E2D2C] bg-[#1E1E1E] p-1 shadow-2xl font-sans text-left max-h-[280px] overflow-y-auto no-scrollbar select-none animate-popover-in'
 const optionClass =
-    'flex w-full items-center justify-between gap-2 rounded-md pl-2.5 pr-3 py-[5px] text-left text-[13px] text-[#D6D5C9] whitespace-nowrap transition-colors hover:bg-[#2A2A2A] hover:text-white focus-visible:bg-[#2A2A2A] focus-visible:text-white outline-none cursor-pointer'
+    'flex w-full items-center justify-between gap-2 rounded-md pl-2.5 pr-3 py-[5px] text-left text-[13px] text-[#D6D5C9] whitespace-nowrap transition-colors hover:bg-[#2A2A2A] active:bg-[#2A2A2A] hover:text-white focus-visible:bg-[#2A2A2A] focus-visible:text-white outline-none cursor-pointer'
 
 /**
  * The one dropdown of the settings pages: a button with the picked value, and a menu in the
@@ -278,7 +288,7 @@ export function SettingsSelect<T extends string>({
                     }
                 }}
                 className={cn(
-                    'flex w-full items-center justify-between gap-2 bg-[#1F1F1F] border border-[#2A2A2A] rounded-lg text-[#D6D5C9] hover:bg-[#242424] hover:border-[#383736] transition-colors outline-none focus-visible:border-[#7B7A79] cursor-pointer disabled:opacity-50 disabled:cursor-default',
+                    'flex w-full items-center justify-between gap-2 bg-[#1F1F1F] border border-[#2A2A2A] rounded-lg text-[#D6D5C9] hover:bg-[#242424] active:bg-[#242424] hover:border-[#383736] transition-colors outline-none focus-visible:border-[#5A5A5A] cursor-pointer disabled:opacity-50 disabled:cursor-default',
                     size === 'sm'
                         ? 'px-2.5 py-1 text-[12.5px] font-medium'
                         : 'pl-3 pr-2.5 py-1.5 text-[13px]',
@@ -372,6 +382,68 @@ export const SettingsEmptyArt: React.FC<{
             )}
         </div>
     )
+
+/**
+ * E5: grey bars in the place of words that are still loading. the bars have the width of
+ * the words, so the lines break and the row is as tall as it is with the real words
+ */
+export const SkeletonWords: React.FC<{ children: string }> = ({ children }) => (
+    // the words come from CSS, so they are not text of the page (search, screen readers)
+    <span
+        aria-hidden="true"
+        data-words={children}
+        className="rounded bg-white/[0.04] text-transparent select-none [box-decoration-break:clone] [-webkit-box-decoration-break:clone] before:content-[attr(data-words)]"
+    />
+)
+
+/** a grey block in the place of an outline button of a row */
+export const ButtonSkeleton: React.FC<{ className?: string }> = ({ className }) => (
+    <Skeleton className={cn('h-[33.5px] md:h-7 rounded-lg bg-white/[0.03] shrink-0', className)} />
+)
+
+/**
+ * E7: a page (or a tab that is one list) that did not load: the drawing of a failed load,
+ * one title and "Try again", as "Could not load repositories". one look for every page
+ */
+export const SettingsLoadError: React.FC<{ title: string; onRetry: () => void }> = ({
+    title,
+    onRetry,
+}) => (
+    // data-list-empty: inside a list box, the box and its header band do not show
+    <div data-list-empty role="alert">
+        <ListEmptyState art="loadError" title={title}>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+                <button type="button" onClick={onRetry} className={outlineButtonClass}>
+                    Try again
+                </button>
+            </div>
+        </ListEmptyState>
+    </div>
+)
+
+/**
+ * E7: a part of a page that did not load: one grey row in its box, with "Try again". the
+ * rest of the page stays
+ */
+export const SettingsLoadErrorRow: React.FC<{
+    text: string
+    onRetry: () => void
+    /** inside a section box, which has its own padding */
+    flush?: boolean
+}> = ({ text, onRetry, flush }) => (
+    <div
+        role="alert"
+        className={cn(
+            'flex items-center justify-between gap-3 text-[13px] text-[#7B7A79]',
+            flush ? 'min-h-8' : 'px-4 py-3'
+        )}
+    >
+        <span className="min-w-0">{text}</span>
+        <button type="button" onClick={onRetry} className={outlineButtonClass}>
+            Try again
+        </button>
+    </div>
+)
 
 export const PageSizeSelect: React.FC<{
     value: number

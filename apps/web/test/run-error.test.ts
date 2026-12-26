@@ -88,6 +88,12 @@ describe('the words of an error card', () => {
             title: 'Connection lost',
             actions: ['reload'],
         })
+        // W2: a run that gives up on its socket is a lost connection, not an unknown error
+        expect(describeRunError('Socket reconnection failed after multiple attempts')).toEqual({
+            title: 'Connection lost',
+            detail: 'The page lost the stream. Reload to see where the run is.',
+            actions: ['reload'],
+        })
         expect(describeRunError('Error: ECONNRESET')).toEqual({
             title: 'Something went wrong',
             actions: ['retry'],

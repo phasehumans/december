@@ -355,6 +355,63 @@ describe('SessionListView with the view menu', () => {
         expect(onClearFilters).toHaveBeenCalled()
     })
 
+    test('M1: the next page that loads shows two loading rows under the last row', () => {
+        const session = {
+            id: 's1',
+            title: 'Fix login',
+            createdAt: '2026-12-01T10:00:00.000Z',
+            updatedAt: '2026-12-01T10:00:00.000Z',
+        }
+        const props = {
+            ...baseProps,
+            projects: [session] as never,
+            view: DEFAULT_SESSIONS_VIEW,
+            hasUnfilteredProjects: true,
+        }
+        const { rerender } = render(<SessionListView {...props} />)
+        expect(screen.queryByTestId('list-more-rows')).toBeNull()
+        rerender(<SessionListView {...props} isLoadingMore />)
+        const more = screen.getByTestId('list-more-rows')
+        expect(more.querySelectorAll('[data-skeleton-row]').length).toBe(2)
+        // under the last real row, inside the list
+        expect(more.previousElementSibling?.textContent).toContain('Fix login')
+    })
+
+    test('M7: only Running on and nothing running says the words of the sidebar menu', () => {
+        const onClearFilters = mock()
+        render(
+            <SessionListView
+                {...baseProps}
+                projects={[]}
+                view={DEFAULT_SESSIONS_VIEW}
+                statusFilter="running"
+                filtersOn
+                onClearFilters={onClearFilters}
+                hasUnfilteredProjects
+            />
+        )
+        expect(screen.getByText('No running sessions')).not.toBeNull()
+        expect(screen.queryByText('No sessions match')).toBeNull()
+        fireEvent.click(screen.getByRole('button', { name: 'Show all' }))
+        expect(onClearFilters).toHaveBeenCalled()
+    })
+
+    test('M7: Running with one more filter keeps "No sessions match" and "Clear filters"', () => {
+        render(
+            <SessionListView
+                {...baseProps}
+                projects={[]}
+                view={{ ...DEFAULT_SESSIONS_VIEW, hasPr: true }}
+                statusFilter="running"
+                filtersOn
+                onClearFilters={() => {}}
+                hasUnfilteredProjects
+            />
+        )
+        expect(screen.getByText('No sessions match')).not.toBeNull()
+        expect(screen.getByRole('button', { name: 'Clear filters' })).not.toBeNull()
+    })
+
     test('no results from search alone has no Clear filters button', () => {
         render(
             <SessionListView

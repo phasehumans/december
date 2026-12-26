@@ -3,20 +3,28 @@ import React from 'react'
 
 import { ProfileDeleteAccountModal } from './ProfileDeleteAccountModal'
 import {
+    ButtonSkeleton,
+    SettingsLoadErrorRow,
     SettingsRow,
     SettingsSection,
+    SkeletonWords,
     dangerOutlineButtonClass,
     outlineButtonClass,
 } from './SettingsUi'
 
 import { profileAPI } from '@/features/profile/api/profile'
 import { sessionAPI } from '@/features/sessions/api/session'
+import { ApiError } from '@/shared/api/client'
 import { formatRelativeTime } from '@/shared/lib/relativeTime'
 
 const sessionsQueryKey = ['auth', 'sessions'] as const
 
+// the words of the error, but a failure inside the server (5xx) gives the fallback:
+// "Internal server error" is not for a person
 const errorMessage = (error: unknown, fallback: string) =>
-    error instanceof Error && error.message ? error.message : fallback
+    error instanceof Error && error.message && !(error instanceof ApiError && error.status >= 500)
+        ? error.message
+        : fallback
 
 interface AccountSectionsProps {
     onSignOut: () => void
@@ -34,7 +42,12 @@ export const AccountSections: React.FC<AccountSectionsProps> = ({
 }) => {
     const queryClient = useQueryClient()
 
-    const { data: sessions } = useQuery({
+    const {
+        data: sessions,
+        isLoading: isSessionsLoading,
+        isError: isSessionsError,
+        refetch: refetchSessions,
+    } = useQuery({
         queryKey: sessionsQueryKey,
         queryFn: profileAPI.listSignedInSessions,
     })
@@ -72,16 +85,36 @@ export const AccountSections: React.FC<AccountSectionsProps> = ({
                     </button>
                 }
             >
+                {/* E5: one grey row (this device is always in the list) while the list loads,
+                    so the box is not empty and does not grow */}
+                {isSessionsLoading && (
+                    <SettingsRow
+                        label={<SkeletonWords>Chrome on Windows</SkeletonWords>}
+                        hint={<SkeletonWords>This device</SkeletonWords>}
+                    >
+                        <ButtonSkeleton className="w-[91px] md:w-[74px]" />
+                    </SettingsRow>
+                )}
+                {isSessionsError && !sessions && (
+                    <SettingsLoadErrorRow
+                        flush
+                        text="Could not load the devices"
+                        onRetry={() => void refetchSessions()}
+                    />
+                )}
                 {(sessions ?? []).map((session) => (
                     <SettingsRow
                         key={session.id}
                         label={session.label}
-                        hint={
+                        error={
                             session.id === failedRevokeId
                                 ? errorMessage(revoke.error, 'Could not sign out this device')
-                                : session.isCurrent
-                                  ? 'This device'
-                                  : `Active ${formatRelativeTime(session.lastActiveAt)}`
+                                : undefined
+                        }
+                        hint={
+                            session.isCurrent
+                                ? 'This device'
+                                : `Active ${formatRelativeTime(session.lastActiveAt)}`
                         }
                     >
                         <button
@@ -146,11 +179,12 @@ export const AccountSections: React.FC<AccountSectionsProps> = ({
             <ProfileDeleteAccountModal
                 isOpen={confirmDeleteSessions}
                 isPending={deleteSessions.isPending}
-                title="Delete all sessions?"
-                description={
+                title="Delete all sessions"
+                description="Every session and its computer is deleted. You cannot undo this."
+                errorMessage={
                     deleteSessions.error
                         ? errorMessage(deleteSessions.error, 'Could not delete the sessions')
-                        : 'Every session and its computer is deleted. You cannot undo this.'
+                        : undefined
                 }
                 submitLabel="Delete"
                 onConfirm={() => deleteSessions.mutate()}

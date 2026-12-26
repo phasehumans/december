@@ -7,7 +7,7 @@ if (!globalThis.document) {
     GlobalRegistrator.register()
 }
 
-const { render, screen, fireEvent, cleanup, within } = await import('@testing-library/react')
+const { render, screen, fireEvent, cleanup, act, within } = await import('@testing-library/react')
 const { MemoryRouter, useLocation } = await import('react-router-dom')
 const { useAppStore } = await import('../src/app/store')
 const { billingQueryKeys } = await import('../src/features/billing/hooks/useBillingData')
@@ -186,7 +186,7 @@ const renderHome = (scenario: Scenario = {}, onOpenProject = mock((_id: string) 
             </MemoryRouter>
         </QueryClientProvider>
     )
-    return { ...view, onOpenProject, getSessions }
+    return { ...view, client, onOpenProject, getSessions }
 }
 
 beforeEach(() => {
@@ -258,12 +258,28 @@ describe('status strip under the Home prompt box', () => {
         }
     })
 
-    test('no credits: Add credits opens billing', () => {
+    test('no credits: Add credits opens its dialog here (F1-A)', () => {
         renderHome({ creditBalance: 0 })
         const strip = screen.getByTestId('home-status-strip')
         expect(within(strip).getByText('Credits: $0.00')).not.toBeNull()
+        const before = screen.getByTestId('location').textContent
         fireEvent.click(within(strip).getByText('Add credits'))
-        expect(screen.getByTestId('location').textContent).toBe('/settings/billing')
+        expect(screen.getByLabelText('Amount in US dollars')).not.toBeNull()
+        expect(screen.getByTestId('location').textContent).toBe(before)
+    })
+
+    test('a payment takes the line away, and the dialog stays to say what was added', async () => {
+        const { client } = renderHome({ creditBalance: 0 })
+        fireEvent.click(within(screen.getByTestId('home-status-strip')).getByText('Add credits'))
+        // the same box after the line is gone: a new one would have lost what was paid
+        const box = screen.getByLabelText('Amount in US dollars')
+        await act(async () => {
+            client.setQueryData(billingQueryKeys.overview, { creditBalance: 1000 })
+            // the cache tells its readers on the next tick
+            await new Promise((resolve) => setTimeout(resolve, 20))
+        })
+        expect(screen.queryByTestId('home-status-strip')).toBeNull()
+        expect(screen.queryByLabelText('Amount in US dollars') === box).toBe(true)
     })
 
     test('GitHub comes before credits, and only one line shows', () => {

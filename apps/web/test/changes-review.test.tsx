@@ -313,7 +313,7 @@ describe('comments in the Changes tab', () => {
         expect(useChangesState.getState().sessions[SESSION]?.drafts ?? []).toHaveLength(0)
     })
 
-    test('Edit and Delete change a draft', () => {
+    test('Edit and Discard change a draft', () => {
         renderTab()
         pickLines(3)
         fireEvent.change(screen.getByRole('textbox', { name: 'Comment' }), {
@@ -334,7 +334,7 @@ describe('comments in the Changes tab', () => {
         ).toBe('second')
         fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
         fireEvent.click(screen.getByRole('button', { name: 'More for comment' }))
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Discard' }))
         expect(screen.queryByTestId('review-draft')).toBeNull()
         expect(screen.queryByRole('button', { name: /^Review/ })).toBeNull()
     })
@@ -534,7 +534,9 @@ describe('comment section round 2 (5NgPzDaVfpEkD9d2u9jx98)', () => {
         const panel = screen.getByRole('dialog', { name: 'Review' })
         const buttons = within(panel).getAllByRole('button')
         expect(buttons.at(-1)!.textContent).toBe('Send to December')
-        fireEvent.click(within(panel).getByRole('button', { name: 'Delete comment on auth.ts:41' }))
+        fireEvent.click(
+            within(panel).getByRole('button', { name: 'Discard comment on auth.ts:41' })
+        )
         expect(screen.getAllByTestId('review-draft')).toHaveLength(1)
         expect(screen.getByRole('button', { name: /^Review/ }).textContent).toBe('Review1')
     })

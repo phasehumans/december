@@ -105,7 +105,7 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
                     </div>
                 </div>
                 {/* -mt-2 matches the 8px the box grew, so it grows upward and the strip and tabs stay put */}
-                <div className="w-full max-w-[638px] px-2 md:px-0 relative -top-[1px] -left-[4px] -mt-2">
+                <div className="w-full max-w-[638px] px-2 md:px-0 relative -top-[1px] md:-left-[4px] -mt-2">
                     <div className="absolute bottom-[calc(100%+10px)] left-2 md:left-0 right-2 md:right-0 z-10 flex justify-between items-end">
                         <div className="flex items-center gap-2 select-none mb-1 ml-1.5 md:ml-2 group cursor-default">
                             <Icons.DecemberLogo
@@ -159,7 +159,8 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
             <div
                 data-testid="home-sheet-handle"
                 aria-hidden="true"
-                className="md:hidden fixed bottom-1.5 left-1/2 -translate-x-1/2 z-10 h-1 w-9 rounded-full bg-[#333333] pointer-events-none"
+                // A22: above the place where an iPhone draws its own home bar
+                className="md:hidden fixed bottom-[calc(6px+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-10 h-1 w-9 rounded-full bg-[#333333] pointer-events-none"
             />
 
             <OutOfCreditsModal

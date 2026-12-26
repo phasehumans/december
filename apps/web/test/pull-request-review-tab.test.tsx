@@ -311,6 +311,27 @@ describe('PR tab: Conversation (M1)', () => {
         )
     })
 
+    test('R6: the method menu closes on a click outside and on Escape, and takes the arrow keys', async () => {
+        renderTab()
+        const trigger = await screen.findByRole('button', { name: 'Merge method' })
+        fireEvent.click(trigger)
+        expect(screen.getAllByRole('menuitemcheckbox')).toHaveLength(2)
+        fireEvent.mouseDown(document.body)
+        expect(screen.queryByRole('menuitemcheckbox')).toBeNull()
+
+        fireEvent.click(trigger)
+        // the chosen method has the focus; the arrows move it
+        const rows = screen.getAllByRole('menuitemcheckbox')
+        expect(document.activeElement).toBe(rows[0]!)
+        fireEvent.keyDown(document, { key: 'ArrowDown' })
+        expect(document.activeElement).toBe(rows[1]!)
+        fireEvent.keyDown(document, { key: 'ArrowUp' })
+        expect(document.activeElement).toBe(rows[0]!)
+        fireEvent.keyDown(document, { key: 'Escape' })
+        expect(screen.queryByRole('menuitemcheckbox')).toBeNull()
+        expect(document.activeElement).toBe(trigger)
+    })
+
     test('S6: conflicts turn merge off and offer Fix with December', async () => {
         detail = detailOf({ mergeable: false, mergeableState: 'dirty' })
         const onSend = mock(async (_text: string) => true)
@@ -339,6 +360,53 @@ describe('PR tab: Conversation (M1)', () => {
         await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1))
         expect(within(row).queryByRole('button', { name: 'Sent to chat' })).toBeNull()
         expect(within(row).getByRole('button', { name: 'Fix with December' })).not.toBeNull()
+    })
+
+    test('R4: two fast clicks on Fix with December send one message', async () => {
+        detail = detailOf({ mergeable: false, mergeableState: 'dirty' })
+        let done: (sent: boolean) => void = () => {}
+        const onSend = mock(
+            (_text: string) => new Promise<boolean>((resolve) => void (done = resolve))
+        )
+        renderTab(onSend)
+        const row = (await screen.findByText('Conflicts with main')).parentElement!
+        const button = within(row).getByRole('button', {
+            name: 'Fix with December',
+        }) as HTMLButtonElement
+        // the two clicks come before the page draws again
+        act(() => {
+            button.click()
+            button.click()
+        })
+        expect(onSend).toHaveBeenCalledTimes(1)
+        // off while it sends
+        expect(button.disabled).toBe(true)
+        await act(async () => done(true))
+        expect(await within(row).findByRole('button', { name: 'Sent to chat' })).not.toBeNull()
+        expect(onSend).toHaveBeenCalledTimes(1)
+    })
+
+    test('R4: a send that fails shows a red line and the button works again', async () => {
+        detail = detailOf({ mergeable: false, mergeableState: 'dirty' })
+        let fail = true
+        const onSend = mock(async (_text: string) => {
+            if (fail) throw new Error('socket down')
+            return true
+        })
+        renderTab(onSend)
+        const row = (await screen.findByText('Conflicts with main')).parentElement!
+        fireEvent.click(within(row).getByRole('button', { name: 'Fix with December' }))
+        expect((await within(row).findByRole('alert')).textContent).toBe(
+            'Could not send to the chat. Try again.'
+        )
+        const button = within(row).getByRole('button', {
+            name: 'Fix with December',
+        }) as HTMLButtonElement
+        expect(button.disabled).toBe(false)
+        fail = false
+        fireEvent.click(button)
+        expect(await within(row).findByRole('button', { name: 'Sent to chat' })).not.toBeNull()
+        expect(within(row).queryByRole('alert')).toBeNull()
     })
 
     test('S8: read only, the actions are off with one line', async () => {
@@ -524,7 +592,7 @@ describe('PR tab: Commits, Checks, Files changed', () => {
         // kept for a reload
         expect(sessionStorage.getItem(pendingCommentsKey(SESSION, 482))).toContain('Rename b')
 
-        fireEvent.click(screen.getByRole('button', { name: 'Review · 1' }))
+        fireEvent.click(screen.getByRole('button', { name: /^Review ?1$/ }))
         fireEvent.click(screen.getByRole('button', { name: 'Submit review' }))
         await waitFor(() =>
             expect(api.review).toHaveBeenCalledWith(SESSION, {
@@ -535,6 +603,54 @@ describe('PR tab: Commits, Checks, Files changed', () => {
         )
         await waitFor(() => expect(screen.queryByTestId('pending-comment')).toBeNull())
         expect(sessionStorage.getItem(pendingCommentsKey(SESSION, 482))).toBeNull()
+    })
+
+    test('R11: a zero count of a file is not shown, as in Changes', async () => {
+        renderTab()
+        await openTab(/^Files changed/)
+        // src/a.ts: 2 lines added, none removed
+        const file = await screen.findByTestId('pr-file-src/a.ts')
+        expect(within(file).getByText('+2')).not.toBeNull()
+        expect(within(file).queryByText('-0')).toBeNull()
+    })
+
+    test('R3: the line comment box has the keys and the question of the Changes box', async () => {
+        renderTab()
+        await openTab(/^Files changed/)
+        const file = await screen.findByTestId('pr-file-src/a.ts')
+        fireEvent.click(within(file).getByRole('button', { name: 'Comment on line 2' }))
+        const box = () => screen.getByLabelText('Line comment') as HTMLTextAreaElement
+
+        // Cancel with typed text asks first, and Keep goes back to the text
+        fireEvent.change(box(), { target: { value: 'Rename b' } })
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+        expect(screen.getByText('Discard this comment?')).not.toBeNull()
+        fireEvent.click(screen.getByRole('button', { name: 'Keep' }))
+        expect(box().value).toBe('Rename b')
+        expect(screen.queryByText('Discard this comment?')).toBeNull()
+
+        // Esc asks too; a second Esc keeps; Discard closes the box
+        fireEvent.keyDown(box(), { key: 'Escape' })
+        expect(screen.getByText('Discard this comment?')).not.toBeNull()
+        fireEvent.keyDown(box(), { key: 'Escape' })
+        expect(screen.queryByText('Discard this comment?')).toBeNull()
+        fireEvent.keyDown(box(), { key: 'Escape' })
+        fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+        expect(screen.queryByLabelText('Line comment')).toBeNull()
+
+        // an empty box closes with no question
+        fireEvent.click(within(file).getByRole('button', { name: 'Comment on line 2' }))
+        fireEvent.keyDown(box(), { key: 'Escape' })
+        expect(screen.queryByLabelText('Line comment')).toBeNull()
+
+        // Shift+Enter is a new line; Enter adds the comment to the review
+        fireEvent.click(within(file).getByRole('button', { name: 'Comment on line 2' }))
+        fireEvent.change(box(), { target: { value: 'Rename b' } })
+        fireEvent.keyDown(box(), { key: 'Enter', shiftKey: true })
+        expect(screen.queryByTestId('pending-comment')).toBeNull()
+        fireEvent.keyDown(box(), { key: 'Enter' })
+        expect(screen.getByTestId('pending-comment').textContent).toContain('Rename b')
+        expect(screen.queryByLabelText('Line comment')).toBeNull()
     })
 
     test('shift-click a second + makes a range; Comment now posts one comment', async () => {
@@ -617,7 +733,7 @@ describe('PR tab: Commits, Checks, Files changed', () => {
         renderTab(onSend)
         await openTab(/^Files changed/)
         expect(await screen.findByTestId('pending-comment')).not.toBeNull()
-        fireEvent.click(screen.getByRole('button', { name: 'Review · 1' }))
+        fireEvent.click(screen.getByRole('button', { name: /^Review ?1$/ }))
         fireEvent.click(screen.getByRole('button', { name: 'Send to December' }))
         expect(onSend).toHaveBeenCalledWith(
             buildFixPrompt({
@@ -647,7 +763,7 @@ describe('PR tab: Commits, Checks, Files changed', () => {
         renderTab(onSend)
         await openTab(/^Files changed/)
         expect(await screen.findByTestId('pending-comment')).not.toBeNull()
-        fireEvent.click(screen.getByRole('button', { name: 'Review · 1' }))
+        fireEvent.click(screen.getByRole('button', { name: /^Review ?1$/ }))
         fireEvent.click(screen.getByRole('button', { name: 'Send to December' }))
         await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1))
         await act(async () => {})
@@ -743,7 +859,7 @@ describe('PR tab: live, states, GitLab', () => {
             },
         } as any)
         renderTab()
-        expect(await screen.findByRole('link', { name: /view on gitlab/i })).not.toBeNull()
+        expect(await screen.findByRole('link', { name: /open on gitlab/i })).not.toBeNull()
         expect(api.getDetail).toHaveBeenCalledTimes(0)
         expect(screen.queryByRole('tab')).toBeNull()
     })
@@ -782,7 +898,7 @@ describe('PR tab on a phone (P1, P2)', () => {
         expect(screen.getByRole('tab', { name: /^Files/ })).not.toBeNull()
     })
 
-    test('Files shows Review · n in the bar, and the review in a sheet', async () => {
+    test('Files shows Review n in the bar, and the review in a sheet', async () => {
         sessionStorage.setItem(
             pendingCommentsKey(SESSION, 482),
             JSON.stringify([{ id: 'p1', path: 'src/a.ts', line: 3, side: 'RIGHT', body: 'x' }])
@@ -790,7 +906,7 @@ describe('PR tab on a phone (P1, P2)', () => {
         renderTab()
         await openTab(/^Files/)
         const bar = await screen.findByTestId('pr-bottom-bar')
-        fireEvent.click(within(bar).getByRole('button', { name: 'Review · 1' }))
+        fireEvent.click(within(bar).getByRole('button', { name: /^Review ?1$/ }))
         expect(await screen.findByTestId('review-panel')).not.toBeNull()
     })
 })

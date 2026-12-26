@@ -157,7 +157,7 @@ describe('Editor tab', () => {
 
     test('no computer: says so', () => {
         renderEditor({ machineStatus: 'none' })
-        expect(screen.getByText('No computer running')).toBeTruthy()
+        expect(screen.getByText('No computer yet')).toBeTruthy()
     })
 
     test('a requested file opens as a kept tab, its path on the tab (S1-B)', async () => {

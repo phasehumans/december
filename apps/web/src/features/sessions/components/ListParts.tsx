@@ -4,6 +4,7 @@ import { sessionRunState } from '../lib/runState'
 
 import { Icons } from '@/shared/components/ui/Icons'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
+import { SlidingMark, useSlidingMark } from '@/shared/components/ui/SlidingMark'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
 import { formatRelativeTime } from '@/shared/lib/relativeTime'
 import { cn } from '@/shared/lib/utils'
@@ -11,9 +12,12 @@ import { cn } from '@/shared/lib/utils'
 // parts the Sessions and Pull requests pages share, so both lists look the same:
 // search box, toolbar, row, status, time, empty, error and loading states.
 
+/** phones: a row goes 10px past the column on each side, so its text and its dots start on
+ * the edge of the page title and the search box (A30) */
+export const listRowEdgeClass = 'max-md:-mx-2.5'
+
 /** one list row: no box, rounded hover, the same on both pages */
-export const listRowClass =
-    'rounded-lg px-2.5 py-2 transition-colors duration-200 hover:bg-[#191919] cursor-pointer outline-none focus-visible:bg-[#191919]'
+export const listRowClass = `rounded-lg px-2.5 ${listRowEdgeClass} py-2 transition-colors hover:bg-[#191919] active:bg-[#191919] cursor-pointer outline-none focus-visible:bg-[#191919]`
 
 export const ListSearchInput: React.FC<{
     value: string
@@ -35,7 +39,7 @@ export const ListSearchInput: React.FC<{
             onKeyDown={(e) => {
                 if (e.key === 'Escape') e.currentTarget.blur()
             }}
-            className="w-full rounded-lg border border-[#282828] bg-[#202020] py-1.5 pl-9 pr-4 text-[13px] text-[#D6D5C9] transition-colors placeholder:text-[#949494] hover:bg-[#282828] focus:border-[#7B7A79] focus:bg-[#202020] focus:outline-none"
+            className="w-full rounded-lg border border-[#282828] bg-[#202020] py-1.5 pl-9 pr-4 text-[13px] max-md:text-[16px] text-[#D6D5C9] transition-colors placeholder:text-[#949494] hover:bg-[#282828] focus:border-[#5A5A5A] focus:bg-[#202020] focus:outline-none"
         />
     </div>
 )
@@ -53,13 +57,21 @@ export const ListToolbar: React.FC<{ search: React.ReactNode; children: React.Re
 
 /** the tray of the one segment control (K2): Sessions, Pull requests, settings, Connections */
 export const switchTrayClass =
-    'flex items-center gap-1 bg-[#1a1a1a] p-0.5 rounded-lg border border-[#282828] shrink-0'
+    'relative flex items-center gap-1 bg-[#1a1a1a] p-0.5 rounded-lg border border-[#282828] shrink-0 select-none'
 
-/** one side of the one segment control (K2), inside switchTrayClass */
-export const switchSideClass = (active: boolean) =>
+/** the grey of the chosen side. the sliding mark of the control has the same look (A5) */
+const switchMarkClass = 'rounded-md bg-[#282828] shadow-sm'
+
+/**
+ * one side of the one segment control (K2), inside switchTrayClass. `hasMark`: a sliding
+ * mark carries the grey, so the chosen side has none of its own
+ */
+export const switchSideClass = (active: boolean, hasMark = false) =>
     cn(
-        'flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium rounded-md transition-colors cursor-pointer',
-        active ? 'bg-[#282828] text-white shadow-sm' : 'text-[#8F8E8D] hover:text-[#D6D5C9]'
+        'relative flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium rounded-md transition-colors cursor-pointer',
+        active
+            ? cn('text-white', !hasMark && 'bg-[#282828] shadow-sm')
+            : 'text-[#8F8E8D] hover:text-[#D6D5C9]'
     )
 
 /** the All | Running and All | Open switch next to search: a green dot, a word and a count */
@@ -69,37 +81,46 @@ export const ListSwitch: React.FC<{
     isOn: boolean
     onChange: (isOn: boolean) => void
     count?: number
-}> = ({ onLabel, isOn, onChange, count }) => (
-    <div className={switchTrayClass}>
-        <button
-            type="button"
-            aria-pressed={!isOn}
-            onClick={() => onChange(false)}
-            className={switchSideClass(!isOn)}
-        >
-            All
-        </button>
-        <button
-            type="button"
-            aria-pressed={isOn}
-            onClick={() => onChange(true)}
-            className={switchSideClass(isOn)}
-        >
-            <span className="w-1.5 h-1.5 rounded-full bg-[#4ADE80]" />
-            <span>{onLabel}</span>
-            {count !== undefined && count > 0 && (
-                <span
-                    className={cn(
-                        'text-[11.5px] tabular-nums',
-                        isOn ? 'text-[#949494]' : 'text-[#6B6A69]'
-                    )}
-                >
-                    {count}
-                </span>
-            )}
-        </button>
-    </div>
-)
+}> = ({ onLabel, isOn, onChange, count }) => {
+    // A5: the grey mark slides between the two sides
+    const trayRef = React.useRef<HTMLDivElement | null>(null)
+    const mark = useSlidingMark(trayRef)
+    const hasMark = mark.mark !== null
+    return (
+        <div ref={trayRef} className={switchTrayClass}>
+            <SlidingMark {...mark} className={switchMarkClass} />
+            <button
+                type="button"
+                aria-pressed={!isOn}
+                data-mark-on={!isOn ? '' : undefined}
+                onClick={() => onChange(false)}
+                className={switchSideClass(!isOn, hasMark)}
+            >
+                All
+            </button>
+            <button
+                type="button"
+                aria-pressed={isOn}
+                data-mark-on={isOn ? '' : undefined}
+                onClick={() => onChange(true)}
+                className={switchSideClass(isOn, hasMark)}
+            >
+                <span className="w-1.5 h-1.5 rounded-full bg-[#4ADE80]" />
+                <span>{onLabel}</span>
+                {count !== undefined && count > 0 && (
+                    <span
+                        className={cn(
+                            'text-[11.5px] tabular-nums',
+                            isOn ? 'text-[#949494]' : 'text-[#6B6A69]'
+                        )}
+                    >
+                        {count}
+                    </span>
+                )}
+            </button>
+        </div>
+    )
+}
 
 const RUN_MARKS = {
     running: { dot: 'bg-[#4ADE80]', label: 'Running' },
@@ -526,14 +547,18 @@ export const ListEmptyState: React.FC<{
         <div className="mb-5 h-[140px] w-40 max-w-full text-[#8A8987]">
             <ListArt kind={art} />
         </div>
-        <h2 className="text-[17px] font-medium text-[#D6D5C9]">{title}</h2>
-        {children && <div className="mt-4 flex flex-col items-center gap-3">{children}</div>}
+        {/* A20: a title that wraps leaves no word alone on its last line */}
+        <h2 className="text-[17px] font-medium text-[#D6D5C9] text-balance">{title}</h2>
+        {/* A37: the place of the button is kept when there is none (28px, the height of the
+        button), so the drawing and the title of every empty list are at one height */}
+        <div className="mt-4 flex min-h-7 flex-col items-center gap-3">{children}</div>
     </div>
 )
 
-/** the small outline button under an empty or error state */
+/** the small outline button under an empty or error state. 28px high (an 18px line), the
+ * same as the outline buttons of Settings and Connections (A45) */
 export const listActionButtonClass =
-    'rounded-lg border border-[#383736] px-3 py-1 text-[12.5px] font-medium text-[#D6D5C9] transition-colors hover:bg-[#242323] cursor-pointer'
+    'btn-press rounded-lg border border-[#383736] px-3 py-1 text-[12.5px] leading-[18px] font-medium text-[#D6D5C9] transition-colors hover:bg-[#242323] cursor-pointer'
 
 /** the list could not load: the same box as the empty list, with Try again */
 export const ListErrorState: React.FC<{
@@ -578,18 +603,26 @@ const skeletonPill = <Skeleton className="h-[18.5px] w-11 shrink-0 bg-white/[0.0
  *   with the pill), 8px apart, like the real phone rows
  * the rows fade in after 200ms: a list that loads faster never shows them, so they do not
  * flash for a frame or two before the real rows
+ * `more` (review M1): the rows under the last real row while the next page loads. the list
+ * around them has the bottom space
  */
-export const ListRowsSkeleton: React.FC<{ rows?: number; pill?: boolean }> = ({
+export const ListRowsSkeleton: React.FC<{ rows?: number; pill?: boolean; more?: boolean }> = ({
     rows = 7,
     pill = false,
+    more = false,
 }) => (
     <div
-        className="flex flex-col gap-2 md:gap-1 pb-4 animate-skeleton-in"
+        data-testid={more ? 'list-more-rows' : undefined}
+        className={cn('flex flex-col gap-2 md:gap-1 animate-skeleton-in', !more && 'pb-4')}
         aria-busy="true"
-        aria-label="Loading"
+        aria-label={more ? 'Loading more' : 'Loading'}
     >
         {Array.from({ length: rows }, (_, index) => (
-            <div key={index} data-skeleton-row className="rounded-lg px-2.5">
+            <div
+                key={index}
+                data-skeleton-row
+                className={cn('rounded-lg px-2.5', listRowEdgeClass)}
+            >
                 {/* phones */}
                 <div className="md:hidden flex flex-col gap-1 py-2">
                     <div className="flex h-7 items-center">{skeletonTitleBar(index)}</div>

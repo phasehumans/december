@@ -28,6 +28,8 @@ interface UseVoiceToTextOptions {
     onTranscript: (text: string) => void
     /** language for recognition, defaults to 'en-us' */
     lang?: string
+    /** called with the error code when the browser turns the mic off ("not-allowed", ...) */
+    onError?: (error: string) => void
 }
 
 interface UseVoiceToTextReturn {
@@ -53,6 +55,7 @@ function getSpeechRecognitionConstructor(): (new () => SpeechRecognitionInstance
 export function useVoiceToText({
     onTranscript,
     lang = 'en-US',
+    onError,
 }: UseVoiceToTextOptions): UseVoiceToTextReturn {
     const [isListening, setIsListening] = useState(false)
     const [volume, setVolume] = useState(0)
@@ -65,11 +68,15 @@ export function useVoiceToText({
     const sessionFinalRef = useRef('')
     const sessionInterimRef = useRef('')
     const onTranscriptRef = useRef(onTranscript)
+    const onErrorRef = useRef(onError)
 
     // keep the callback ref fresh so we don't re-create recognition on every render
     useEffect(() => {
         onTranscriptRef.current = onTranscript
     }, [onTranscript])
+    useEffect(() => {
+        onErrorRef.current = onError
+    }, [onError])
 
     const isSupported = typeof window !== 'undefined' && !!getSpeechRecognitionConstructor()
 
@@ -207,6 +214,8 @@ export function useVoiceToText({
                 if (criticalErrors.includes(event.error)) {
                     console.error('[VoiceToText] Critical error, turning off mic.')
                     stopListening()
+                    // review C5: the box says why the mic went off
+                    onErrorRef.current?.(event.error)
                 }
             }
 

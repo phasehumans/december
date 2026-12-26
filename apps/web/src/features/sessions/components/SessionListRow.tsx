@@ -25,7 +25,7 @@ import {
     sessionPath,
 } from '@/features/sessions/lib/sessionLinks'
 import { canStopSession } from '@/features/sessions/lib/stopSessions'
-import { BottomSheet } from '@/shared/components/ui/BottomSheet'
+import { BottomSheet, sheetListTitleClass } from '@/shared/components/ui/BottomSheet'
 import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
 import { Icons } from '@/shared/components/ui/Icons'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
@@ -218,7 +218,7 @@ export const SessionListRow: React.FC<SessionListRowProps> = ({
             aria-expanded={isMenuOpen}
             className={cn(
                 iconButtonClass,
-                'p-1.5 text-[#7B7A79] hover:text-[#D6D5C9] shrink-0',
+                'relative tap-area p-1.5 text-[#7B7A79] hover:text-[#D6D5C9] shrink-0',
                 isMenuOpen && 'bg-white/[0.06] text-[#D6D5C9]',
                 extra
             )}
@@ -273,11 +273,7 @@ export const SessionListRow: React.FC<SessionListRowProps> = ({
                         isOpen={isMenuOpen}
                         onClose={onCloseMenu}
                         ariaLabel="Session options"
-                        header={
-                            <div className="px-3.5 pb-1.5 text-[12px] text-[#7B7A79] truncate">
-                                {title}
-                            </div>
-                        }
+                        header={<div className={sheetListTitleClass}>{title}</div>}
                     >
                         <SessionSheetItems {...sheetMenuProps} />
                     </BottomSheet>
@@ -353,18 +349,20 @@ export const SessionListRow: React.FC<SessionListRowProps> = ({
                         'relative flex justify-center',
                         isMenuOpen
                             ? 'opacity-100'
-                            : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity'
+                            : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity'
                     )}
                     onClick={(e) => e.stopPropagation()}
                 >
-                    {menuButton('p-2', desktopTriggerRef)}
+                    {menuButton('p-2 [--tap:6px]', desktopTriggerRef)}
                     {isMenuOpen && !isPhone && !menuPoint && (
                         <div
                             ref={desktopMenuRef}
                             role="menu"
                             className={cn(
                                 'absolute right-0',
-                                menuDirection === 'up' ? 'bottom-9' : 'top-9',
+                                menuDirection === 'up'
+                                    ? 'bottom-9 origin-bottom-right'
+                                    : 'top-9 origin-top-right',
                                 sessionMenuPanelClass,
                                 sessionMenuFitClass,
                                 'z-50'
@@ -382,6 +380,7 @@ export const SessionListRow: React.FC<SessionListRowProps> = ({
                         role="menu"
                         className={cn(
                             'absolute',
+                            'bottom' in menuPoint ? 'origin-bottom-left' : 'origin-top-left',
                             sessionMenuPanelClass,
                             sessionMenuFitClass,
                             'z-50'

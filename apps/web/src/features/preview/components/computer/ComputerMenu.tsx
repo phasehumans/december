@@ -19,6 +19,7 @@ import {
 import { BottomSheet, SheetHeader, SheetRow } from '@/shared/components/ui/BottomSheet'
 import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
+import { formatSize } from '@/shared/lib/format'
 import { cn } from '@/shared/lib/utils'
 
 /** one row of the Computer ⋯ menu (DT12-A) */
@@ -42,12 +43,8 @@ export interface ComputerMenuRow {
     pressed?: boolean
 }
 
-const formatSize = (bytes: number) => {
-    if (!Number.isFinite(bytes) || bytes < 0) return ''
-    if (bytes < 1024) return `${bytes} B`
-    if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
+/** the one size format of the app; an unknown size shows nothing */
+const fileSize = (bytes: number) => (Number.isFinite(bytes) && bytes >= 0 ? formatSize(bytes) : '')
 
 interface DownloadsState {
     files: ScreenDownload[] | null
@@ -98,14 +95,14 @@ const DownloadsList: React.FC<{
                         {file.name}
                     </span>
                     <span className="shrink-0 text-[11.5px] text-[#8E8D8C]">
-                        {formatSize(file.sizeBytes)}
+                        {fileSize(file.sizeBytes)}
                     </span>
                     <a
                         role="menuitem"
                         href={downloadUrl(file.name)}
                         download={file.name}
                         onClick={onDone}
-                        className="shrink-0 rounded-md border border-[#383736] px-2 py-0.5 text-[12px] font-medium text-[#D6D5D4] hover:bg-[#2A2A2A] outline-none focus-visible:bg-[#2A2A2A]"
+                        className="btn-press shrink-0 rounded-md border border-[#383736] px-2 py-0.5 text-[12px] font-medium text-[#D6D5D4] hover:bg-[#2A2A2A] outline-none focus-visible:bg-[#2A2A2A]"
                     >
                         Download
                     </a>
@@ -229,7 +226,7 @@ export const ComputerMenu: React.FC<{
             className={cn(
                 menuRowClass,
                 row.disabled &&
-                    'text-[#6E6D6C] cursor-default hover:bg-transparent hover:text-[#6E6D6C]'
+                    'text-[#6E6D6C] cursor-default hover:bg-transparent active:bg-transparent hover:text-[#6E6D6C]'
             )}
         >
             <span className="truncate">{labelOf(row)}</span>
@@ -261,8 +258,8 @@ export const ComputerMenu: React.FC<{
                     role="menu"
                     className={cn(
                         placement === 'up'
-                            ? 'absolute right-0 bottom-8 max-h-[calc(min(100dvh,100dvw)_-_64px)] overflow-y-auto chat-scrollbar'
-                            : 'absolute right-0 top-8',
+                            ? 'absolute right-0 bottom-8 origin-bottom-right max-h-[calc(min(100dvh,100dvw)_-_64px)] overflow-y-auto chat-scrollbar'
+                            : 'absolute right-0 top-8 origin-top-right',
                         sessionMenuPanelClass,
                         'z-50 w-[260px]'
                     )}
@@ -351,7 +348,7 @@ export const ComputerMenu: React.FC<{
 
 /** LH1-B: the look of a chip in the Computer bar */
 const portChipClass =
-    'inline-flex h-6 shrink-0 items-center gap-1.5 rounded-[6px] border border-[#383736] px-[9px] font-mono text-[11.5px] text-[#EDEDEF] whitespace-nowrap hover:bg-[#2A2A2A] transition-colors cursor-pointer outline-none focus-visible:bg-[#2A2A2A]'
+    'btn-press inline-flex h-6 shrink-0 items-center gap-1.5 rounded-[6px] border border-[#383736] px-[9px] font-mono text-[11.5px] text-[#EDEDEF] whitespace-nowrap hover:bg-[#2A2A2A] transition-colors cursor-pointer outline-none focus-visible:bg-[#2A2A2A]'
 
 /**
  * LH1-B: the apps that run on a port, as chips in the Computer bar: "Port: 3000" and an
@@ -422,7 +419,11 @@ export const ComputerPortChips: React.FC<{
                     ref={menuRef}
                     role="menu"
                     aria-label="Ports"
-                    className={cn('absolute right-0 top-8', sessionMenuPanelClass, 'z-50')}
+                    className={cn(
+                        'absolute right-0 top-8 origin-top-right',
+                        sessionMenuPanelClass,
+                        'z-50'
+                    )}
                 >
                     {ports.map((port) => (
                         <button

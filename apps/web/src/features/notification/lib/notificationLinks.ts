@@ -1,3 +1,4 @@
+import { formatClock, formatListDate } from '@/shared/lib/format'
 import { formatRelativeTime } from '@/shared/lib/relativeTime'
 
 /** an app path (same tab) or a link to another site (new tab) */
@@ -35,3 +36,17 @@ export const shortTime = (iso?: string | null) => {
  */
 export const isWaitingItem = (n: { type: string; link: string | null }) =>
     n.type === 'WARNING' && !!n.link && /^\/sessions?\//.test(n.link)
+
+/** exact time for an open notification (M1-a, N6): "Today, 2:14 PM", "Yesterday, 6:40 PM", "Nov 20, 9:02 AM" */
+export const exactTime = (iso?: string | null) => {
+    if (!iso) return ''
+    const date = new Date(iso)
+    if (isNaN(date.getTime())) return ''
+    const time = formatClock(date)
+    const startOfToday = new Date()
+    startOfToday.setHours(0, 0, 0, 0)
+    const days = Math.floor((startOfToday.getTime() - date.getTime()) / 86400000) + 1
+    if (date >= startOfToday) return `Today, ${time}`
+    if (days === 1) return `Yesterday, ${time}`
+    return `${formatListDate(iso, startOfToday)}, ${time}`
+}

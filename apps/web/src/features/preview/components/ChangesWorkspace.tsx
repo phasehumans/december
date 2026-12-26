@@ -1,5 +1,5 @@
 import { QueryClientContext } from '@tanstack/react-query'
-import { Check, ChevronDown, ChevronRight, MessageSquare } from 'lucide-react'
+import { ChevronDown, ChevronRight, MessageSquare } from 'lucide-react'
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { WorkspaceEmptyState } from './WorkspaceEmptyState'
@@ -40,6 +40,7 @@ import { fileLinks } from '@/features/preview/utils/diffView'
 import { sessionAPI } from '@/features/sessions/api/session'
 import { listActionButtonClass } from '@/features/sessions/components/ListParts'
 import { primaryButtonClass } from '@/shared/components/ui/buttonStyles'
+import { CheckBoxMark } from '@/shared/components/ui/CheckBoxMark'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
@@ -135,14 +136,7 @@ const ViewedBox: React.FC<{
         onClick={onToggle}
         className="flex shrink-0 items-center gap-1.5 font-sans text-[12px] text-[#8E8D8C] hover:text-[#EDEDEF] cursor-pointer outline-none focus-visible:text-[#EDEDEF]"
     >
-        <span
-            className={cn(
-                'flex h-3.5 w-3.5 items-center justify-center rounded-[4px] border',
-                checked ? 'border-[#EDEDEF] bg-[#EDEDEF]' : 'border-[#4A4948]'
-            )}
-        >
-            {checked && <Check className="h-2.5 w-2.5 text-[#141414]" strokeWidth={3} />}
-        </span>
+        <CheckBoxMark checked={checked} />
         {showLabel && <span>Viewed</span>}
     </button>
 )

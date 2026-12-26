@@ -10,9 +10,9 @@
  * "december" in blue corner brackets on top (Geist Pixel Square, with the repo's playwright)
  * for 1024x768 and 1280x800, and keeps the wordmark alone (wordmark-dark.png, transparent,
  * 1024 wide) for the desktop to draw on any size: centred, its top at 26% of the height (in
- * the clear sky above the waves). apps/web/assets has a copy of both for the Computer tab:
- * computer-wallpaper.png (day.png) behind its cards, and computer-wordmark.png on its start
- * screen.
+ * the clear sky above the waves). apps/web/assets has two files for the Computer tab:
+ * computer-wallpaper.png (the sea of day.png with no wordmark, so no word shows behind a
+ * card) and computer-wordmark.png for its start screen.
  */
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -98,7 +98,8 @@ try {
         await tab.screenshot({ path: file })
         console.log('wrote', path.relative(repoRoot, file))
         if (size.suffix === '') {
-            copyFileSync(file, WEB_WALLPAPER)
+            // the web app shows it behind a card: the sea alone, no word behind the card
+            copyFileSync(background, WEB_WALLPAPER)
             console.log('wrote', path.relative(repoRoot, WEB_WALLPAPER))
         }
         await context.close()

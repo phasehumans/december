@@ -20,6 +20,8 @@ interface Props {
   showFooterRider?: boolean;
   /** Hide the custom scroll indicator, for short pages that never scroll */
   hideScrollbar?: boolean;
+  /** The colour a phone browser gives its own bar: the background of the page. Default: white */
+  themeColor?: string;
   /** Preload Geist Pixel Square, for pages whose headings use font-pixel (landing page) */
   pixelFont?: boolean;
   /** The plain Markdown copy of the page (docs pages) */
@@ -31,7 +33,7 @@ interface Props {
 }
 
 const {
-  title = 'December | A Coding Agent With Its Own Computer',
+  title = 'December | A coding agent with its own computer',
   description = SITE_DESCRIPTION,
   canonicalUrl,
   noindex = false,
@@ -40,6 +42,7 @@ const {
   hideFooter = false,
   showFooterRider = false,
   hideScrollbar = false,
+  themeColor = '#ffffff',
   pixelFont = false,
   markdownUrl,
   publishedOn,
@@ -58,11 +61,12 @@ const canonical = canonicalUrl ?? `https://trydecember.com${Astro.url.pathname.r
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content={themeColor} />
     <!-- Scripts a page needs before anything draws, e.g. the home page's signed-in redirect -->
     <slot name="head" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="alternate icon" href="/favicon.ico" />
-    <link rel="apple-touch-icon" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="generator" content={Astro.generator} />
 
     <!-- Primary Meta Tags -->

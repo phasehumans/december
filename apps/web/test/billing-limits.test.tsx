@@ -187,6 +187,50 @@ describe('the limits section on billing', () => {
         expect(limitChanges()).toEqual([{ dayLimitCents: 1000 }])
     })
 
+    test('E6: a switch moves at once and no switch dims while the server has not answered', async () => {
+        let answer: () => void = () => {}
+        const held = new Promise<void>((resolve) => (answer = resolve))
+        globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+            if (init?.method === 'PATCH') await held
+            return fakeServer(input, init)
+        }) as typeof fetch
+        const view = renderBilling()
+        await view.findByLabelText('Pause a session at, in dollars')
+        const switches = () => view.getAllByRole('switch') as HTMLButtonElement[]
+        const daySwitch = switches().find(
+            (item) => item.getAttribute('aria-label') === 'Pause all at a day total of'
+        )!
+        expect(daySwitch.getAttribute('aria-checked')).toBe('false')
+
+        fireEvent.click(daySwitch)
+
+        // the server has not answered: the switch is on already, and all three can be used
+        await waitFor(() => expect(daySwitch.getAttribute('aria-checked')).toBe('true'))
+        expect(limitChanges()).toEqual([])
+        expect(switches().map((item) => item.disabled)).toEqual([false, false, false])
+
+        answer()
+        await waitFor(() => expect(limitChanges()).toEqual([{ dayLimitCents: 1000 }]))
+        expect(daySwitch.getAttribute('aria-checked')).toBe('true')
+    })
+
+    test('E5: the Limits section holds its place with grey rows while it loads', async () => {
+        let answer: () => void = () => {}
+        const held = new Promise<void>((resolve) => (answer = resolve))
+        globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+            if (String(input).includes('/billing/limits')) await held
+            return fakeServer(input, init)
+        }) as typeof fetch
+        const view = renderBilling()
+        await view.findByTestId('credit-balance')
+        // the heading is there before the rows are
+        expect(view.getByText('Limits')).not.toBeNull()
+        expect(view.queryByRole('switch')).toBeNull()
+        answer()
+        await view.findByLabelText('Pause a session at, in dollars')
+        expect(view.getAllByRole('switch')).toHaveLength(3)
+    })
+
     test('the limits section has no Demo pill: it is saved on the server', async () => {
         const view = renderBilling()
         await view.findByText('Limits')

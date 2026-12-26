@@ -364,9 +364,52 @@ describe('mobile inbox message', () => {
         expect(all).toHaveBeenCalledTimes(1)
         fireEvent.click(screen.getByRole('button', { name: 'Inbox options' }))
         await act(async () => {
-            fireEvent.click(screen.getByRole('menuitem', { name: 'Clear read' }))
+            fireEvent.click(screen.getByRole('menuitem', { name: 'Delete all read' }))
         })
         expect(clear).toHaveBeenCalledTimes(1)
+    })
+
+    test('N1 on phones: a failed load says so and has Try again', async () => {
+        const list = spyOn(notificationAPI, 'getNotifications').mockRejectedValue(
+            new Error('server error')
+        )
+        spies.push(
+            list,
+            spyOn(notificationAPI, 'getUnreadCount').mockResolvedValue({ count: 0 } as never)
+        )
+        useAppStore.setState({ isMobileSidebarOpen: true, mobileSheetStart: 'inbox' })
+        wrap(<MobileMenuSheet {...props} />)
+        // N5: the grey rows of the desktop inbox while it loads
+        expect(screen.getByTestId('inbox-skeleton')).toBeDefined()
+        expect(await screen.findByText('Could not load the inbox')).toBeDefined()
+        expect(screen.queryByText('No notifications')).toBeNull()
+        list.mockResolvedValue({
+            notifications: [note({})],
+            pagination: { total: 1, page: 1, limit: 20, totalPages: 1 },
+        } as never)
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+        })
+        expect(await screen.findByText('Session finished')).toBeDefined()
+    })
+
+    test('N4 on phones: delete all read that fails says why', async () => {
+        spies.push(
+            spyOn(notificationAPI, 'deleteAllRead').mockRejectedValue(new Error('no')),
+            spyOn(notificationAPI, 'getNotifications').mockResolvedValue({
+                notifications: [note({})],
+                pagination: { total: 1, page: 1, limit: 20, totalPages: 1 },
+            } as never),
+            spyOn(notificationAPI, 'getUnreadCount').mockResolvedValue({ count: 1 } as never)
+        )
+        useAppStore.setState({ isMobileSidebarOpen: true, mobileSheetStart: 'inbox' })
+        wrap(<MobileMenuSheet {...props} />)
+        await screen.findByText('Session finished')
+        fireEvent.click(screen.getByRole('button', { name: 'Inbox options' }))
+        await act(async () => {
+            fireEvent.click(screen.getByRole('menuitem', { name: 'Delete all read' }))
+        })
+        expect(await screen.findByText('Could not delete the read notifications')).toBeDefined()
     })
 
     test('M3-B: swipe left deletes, swipe right marks read, a short swipe does nothing', async () => {

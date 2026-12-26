@@ -57,7 +57,7 @@ describe('error cards of the repo flow (S3, R6)', () => {
         )
         expect(screen.getByText('Could not clone acme/web')).toBeTruthy()
         expect(screen.getByText('Branch "release-2" does not exist.')).toBeTruthy()
-        fireEvent.click(screen.getByRole('button', { name: 'Start without repo' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Start without repository' }))
         await waitFor(() => expect(calls).toEqual([`remove ${SESSION_ID}`, 'retry']))
     })
 
@@ -73,7 +73,7 @@ describe('error cards of the repo flow (S3, R6)', () => {
                 onRetry={onRetry}
             />
         )
-        fireEvent.click(screen.getByRole('button', { name: 'Start without repo' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Start without repository' }))
         await waitFor(() =>
             expect(screen.getByText('This session already has a pull request.')).toBeTruthy()
         )
@@ -94,7 +94,7 @@ describe('error cards of the repo flow (S3, R6)', () => {
         expect(buttons.slice(0, 2)).toEqual(['Reconnect GitHub', 'Push again'])
         fireEvent.click(screen.getByRole('button', { name: 'Push again' }))
         await waitFor(() => expect(sessionAPI.retryPush).toHaveBeenCalledWith(SESSION_ID))
-        await waitFor(() => expect(screen.getByText('Pushing again')).toBeTruthy())
+        await waitFor(() => expect(screen.getByText('Pushing again…')).toBeTruthy())
     })
 
     test('Reconnect GitHub opens the GitHub App install page', () => {
@@ -455,7 +455,7 @@ describe('no repo at the end of a run (S8)', () => {
     test('a local result for a session with no repo is one grey line', async () => {
         const { notPushedLineOf } = await import('../src/features/preview/lib/pullRequestState')
         expect(notPushedLineOf({ state: 'local', reason: 'no_repo' })).toBe(
-            'Not pushed: this session has no repo.'
+            'Not pushed: this session has no repository.'
         )
         // lost access comes with its own error card
         expect(notPushedLineOf({ state: 'local', reason: 'no_access' })).toBeNull()
@@ -467,7 +467,7 @@ describe('no repo at the end of a run (S8)', () => {
         const { NotPushedLine } = await import('../src/features/chat/components/PullRequestCard')
         useAppStore.setState({ pullRequest: { state: 'local', reason: 'no_repo' } })
         render(<NotPushedLine />)
-        expect(screen.getByText('Not pushed: this session has no repo.')).toBeTruthy()
+        expect(screen.getByText('Not pushed: this session has no repository.')).toBeTruthy()
         useAppStore.setState({ pullRequest: null })
     })
 })

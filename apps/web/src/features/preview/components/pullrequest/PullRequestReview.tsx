@@ -387,12 +387,13 @@ export const PullRequestReview: React.FC<PullRequestReviewProps> = ({
                 <button
                     type="button"
                     onClick={() => setSheet('review')}
-                    className={cn(primaryButtonClass, 'flex-1 py-1.5')}
+                    className={cn(
+                        primaryButtonClass,
+                        'flex flex-1 items-center justify-center gap-1.5 py-1.5'
+                    )}
                 >
                     Review
-                    {pending.comments.length > 0 && (
-                        <span className="font-mono"> · {pending.comments.length}</span>
-                    )}
+                    {pending.comments.length > 0 && <span>{pending.comments.length}</span>}
                 </button>
             ) : null
         ) : null
@@ -426,7 +427,7 @@ export const PullRequestReview: React.FC<PullRequestReviewProps> = ({
                                     'shrink-0 rounded-md px-2.5 py-1 text-[13px] font-medium cursor-pointer transition-colors',
                                     isActive
                                         ? 'bg-[#262626] text-white'
-                                        : 'text-[#91908F] hover:text-[#EDEDED] hover:bg-white/[0.04]'
+                                        : 'text-[#91908F] hover:text-[#EDEDED] hover:bg-white/[0.04] active:bg-white/[0.04]'
                                 )}
                             >
                                 {label}

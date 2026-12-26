@@ -2,13 +2,14 @@ import { useQuery } from '@tanstack/react-query'
 import { Inbox, Copy, Check } from 'lucide-react'
 import React, { useState, useRef } from 'react'
 
+import cliCardDither from '../../../../assets/cli-card-dither.png'
+
 import { NotificationsPopover } from './NotificationsPopover'
 
 import type { SidebarFooterProps } from '@/features/navigation/types'
 
 import { useBillingOverview } from '@/features/billing/hooks/useBillingData'
 import { notificationAPI } from '@/features/notification/api/notification'
-import { OnboardingTerminalMock } from '@/features/onboarding/components/OnboardingTerminalMock'
 import { profileAPI } from '@/features/profile/api/profile'
 import { LetterAvatar } from '@/features/profile/components/ProfileSettingsContent'
 import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
@@ -18,8 +19,10 @@ import { CLI_INSTALL_COMMAND } from '@/shared/lib/cliInstallCommand'
 import { unreadRefetchInterval } from '@/shared/lib/liveSocket'
 import { cn } from '@/shared/lib/utils'
 
-// the fade of the Super Crew card picture (SuperCrewCard.tsx FADE_MASK)
-const CLI_FADE_MASK = 'radial-gradient(125% 105% at 50% 38%, #000 58%, transparent 99%)'
+// the recording loads when the card first opens
+const CliCardTerminal = React.lazy(() =>
+    import('./CliCardTerminal').then((m) => ({ default: m.CliCardTerminal }))
+)
 
 export const SidebarFooter: React.FC<
     SidebarFooterProps & { user?: { name?: string }; onSignOut?: () => void }
@@ -112,7 +115,7 @@ export const SidebarFooter: React.FC<
         e.stopPropagation()
         navigator.clipboard.writeText(CLI_INSTALL_COMMAND)
         setIsCopied(true)
-        setTimeout(() => setIsCopied(false), 2000)
+        setTimeout(() => setIsCopied(false), 1500)
     }
 
     return (
@@ -129,8 +132,12 @@ export const SidebarFooter: React.FC<
                     id="try-cli-btn"
                     onClick={() => setShowCliCard(!showCliCard)}
                     className={cn(
-                        'upgrade-plan-btn flex items-center justify-center gap-1 rounded-full bg-transparent hover:bg-white/5 transition-colors duration-300 text-[#CBCACA] hover:text-white font-medium outline-none mx-auto cursor-pointer overflow-hidden whitespace-nowrap',
-                        isCollapsed ? 'w-[32px] h-[32px] px-0' : 'px-2.5 py-[3px] w-fit text-[11px]'
+                        'upgrade-plan-btn flex items-center justify-center gap-1 rounded-full bg-transparent hover:bg-white/5 active:bg-white/5 transition-colors duration-300 text-[#CBCACA] hover:text-white font-medium outline-none mx-auto cursor-pointer overflow-hidden whitespace-nowrap',
+                        // closed: no gap before the hidden label, so the star is on the centre
+                        // line of the nav icons
+                        isCollapsed
+                            ? 'w-[32px] h-[32px] px-0 gap-0'
+                            : 'px-2.5 py-[3px] w-fit text-[11px]'
                     )}
                     style={{
                         border: isCollapsed ? 'none' : '1px solid #383735',
@@ -150,36 +157,39 @@ export const SidebarFooter: React.FC<
                 </button>
 
                 {showCliCard && (
-                    // same shape as the Super Crew card: picture on top that fades into the card,
-                    // then one 28px control. no title or text
+                    // framed picture like the announcement cards, then one 28px control. no title or
+                    // text. 370px is the width at which the whole install command fits on one line
                     <div
                         id="cli-popover-card"
-                        className="absolute bottom-11 left-3 w-[286px] z-[100] bg-[#1E1E1E] border border-[#2A2928] rounded-2xl shadow-lg shadow-black/40 overflow-hidden flex flex-col animate-popover-in"
+                        className="absolute bottom-11 left-3 w-[370px] p-[5px] z-[100] bg-[#1E1E1E] border border-[#2A2928] rounded-2xl shadow-lg shadow-black/40 flex flex-col animate-popover-in"
                     >
                         <a
                             href="https://www.npmjs.com/package/@trydecember/cli"
                             target="_blank"
                             rel="noopener noreferrer"
                             aria-label="December CLI on npm"
-                            className="@container relative block w-full h-[158px] overflow-hidden cursor-pointer bg-gradient-to-b from-[#dcdcdc] to-[#cdcdcd]"
-                            style={{ WebkitMaskImage: CLI_FADE_MASK, maskImage: CLI_FADE_MASK }}
+                            className="@container relative block w-full h-[218px] rounded-[11px] overflow-hidden cursor-pointer bg-white"
                         >
-                            {/* the same terminal mock as the onboarding CLI card, on a neutral grey ground */}
-                            {/* the window runs off the right edge, like the landing pictures: no fade there */}
-                            <OnboardingTerminalMock
-                                stage={500}
-                                marginLeft={0.056}
-                                marginTop={0.09}
+                            {/* the blue dither of the landing pictures (DitherPanel.astro, seed 4241):
+                                one image pixel is one 2px dot */}
+                            <img
+                                src={cliCardDither}
+                                alt=""
+                                draggable={false}
+                                className="absolute left-0 top-0 w-[358px] h-[218px] max-w-none [image-rendering:pixelated]"
                             />
+                            <React.Suspense fallback={null}>
+                                <CliCardTerminal />
+                            </React.Suspense>
                         </a>
-                        <div className="flex flex-col px-2.5 pt-2 pb-2.5">
+                        <div className="flex flex-col px-[3px] pt-[7px] pb-[3px]">
                             {/* Command box with copy button */}
                             <div className="flex items-center justify-between h-[28px] pl-2 pr-[3px] border border-[#2A2928] rounded-[8px]">
-                                <div className="flex items-center truncate mr-1">
-                                    <span className="text-[#7B7A79] mr-1.5 text-[10.5px] font-mono select-none">
+                                <div className="flex items-center truncate">
+                                    <span className="text-[#7B7A79] mr-1.5 text-[10px] font-mono select-none">
                                         $
                                     </span>
-                                    <span className="text-[#D6D5C9] text-[10.5px] font-mono truncate tracking-tight">
+                                    <span className="text-[#D6D5C9] text-[10px] font-mono truncate tracking-tight">
                                         {CLI_INSTALL_COMMAND}
                                     </span>
                                 </div>
@@ -209,8 +219,10 @@ export const SidebarFooter: React.FC<
             )}
             <div
                 className={cn(
-                    'pr-[6px] pb-1.5',
-                    isCollapsed ? 'pl-[8px] pt-[2px]' : 'pl-[6px] pt-1'
+                    'pb-1.5',
+                    // closed: the same side padding as the nav icons above, so the inbox and
+                    // the avatar are on their centre line
+                    isCollapsed ? 'px-2 pt-[2px]' : 'px-[6px] pt-1'
                 )}
             >
                 {isAuthenticated && (
@@ -229,7 +241,7 @@ export const SidebarFooter: React.FC<
                                         if (onProfile) onProfile()
                                     }}
                                     className={cn(
-                                        'flex items-center justify-center rounded-[10px] hover:bg-[#252525] transition-colors group outline-none min-w-0 relative',
+                                        'flex items-center justify-center rounded-[10px] hover:bg-[#252525] active:bg-[#252525] transition-colors group outline-none min-w-0 relative',
                                         isCollapsed ? 'w-[32px] h-[32px]' : 'gap-2 px-1.5 py-[7px]'
                                     )}
                                     style={isCollapsed ? {} : { maxWidth: 'calc(100% - 28px)' }}
@@ -278,12 +290,9 @@ export const SidebarFooter: React.FC<
                                         isCollapsed ? 'w-[32px] h-[32px]' : 'w-7 h-7 -ml-1'
                                     )}
                                 >
-                                    <Inbox
-                                        className={cn(
-                                            isCollapsed ? 'w-[15px] h-[15px]' : 'w-[13px] h-[13px]'
-                                        )}
-                                        strokeWidth={2}
-                                    />
+                                    {/* 15px in the open and the closed sidebar: not smaller
+                                    than its 14px count */}
+                                    <Inbox className="w-[15px] h-[15px]" strokeWidth={2} />
                                     {waitingCount > 0 ? (
                                         <span
                                             data-testid="inbox-count"

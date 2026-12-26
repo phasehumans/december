@@ -25,12 +25,10 @@ import { profileAPI } from '@/features/profile/api/profile'
 import { useConnectedRepos } from '@/features/profile/hooks/useConnectedRepos'
 import { listActionButtonClass } from '@/features/sessions/components/ListParts'
 import { ErrorAlert } from '@/shared/components/ui/ErrorAlert'
+import { errorText } from '@/shared/lib/apiErrorMessage'
 import { isSkeletonPreviewActive } from '@/shared/lib/skeletonPreview'
 
-const COPIED_MS = 2000
-
-const errorText = (error: unknown, fallback: string) =>
-    error instanceof Error && error.message ? error.message : fallback
+const COPIED_MS = 1500
 
 export const ProfileSecretsSettings: React.FC = () => {
     const queryClient = useQueryClient()
@@ -152,7 +150,7 @@ export const ProfileSecretsSettings: React.FC = () => {
             await navigator.clipboard.writeText(value)
         } catch (err) {
             // no clipboard (an http page, or the browser said no)
-            setError(errorText(err, 'The value was not copied.'))
+            setError(errorText(err, 'Could not copy the value'))
             return
         }
         setCopiedId(secret.id)

@@ -1,8 +1,8 @@
-import React from 'react'
-import { useNavigate } from 'react-router-dom'
+import React, { useState } from 'react'
 
 import { useBillingOverview } from '@/features/billing/hooks/useBillingData'
 import { useModelSelection } from '@/features/home/model-selection'
+import { AddCreditsModal } from '@/features/profile/components/AddCreditsModal'
 import { useByokList } from '@/features/profile/hooks/useByokData'
 import { useGithubConnection } from '@/features/profile/hooks/useGithubConnection'
 import { useGitlabConnection } from '@/features/profile/hooks/useGitlabConnection'
@@ -25,7 +25,7 @@ interface HomeStatus {
  * Order: no git host connected (it asks for GitHub), then no credits.
  */
 export const HomeStatusStrip: React.FC = () => {
-    const navigate = useNavigate()
+    const [isCreditsOpen, setIsCreditsOpen] = useState(false)
     const github = useGithubConnection(true)
     const gitlab = useGitlabConnection(true)
     const { data: overview } = useBillingOverview(true)
@@ -68,41 +68,48 @@ export const HomeStatusStrip: React.FC = () => {
                 ...((byokData?.credentials.length ?? 0) > 0
                     ? [{ label: 'Use your key', onClick: switchToOwnKey }]
                     : []),
-                { label: 'Add credits', onClick: () => navigate('/settings/billing') },
+                { label: 'Add credits', onClick: () => setIsCreditsOpen(true) },
             ],
         }
     }
 
-    if (!status) return null
-
+    // A25: a 16px line to look at; on a touch screen it takes taps from the prompt box above
+    // down to the tabs under the line
     const actionClass =
-        'shrink-0 text-[#D6D5D4] hover:text-white transition-colors outline-none cursor-pointer'
+        'relative tap-area [--tap-t:12px] [--tap-b:18px] [--tap-l:8px] [--tap-r:8px] shrink-0 text-[#D6D5D4] hover:text-white transition-colors outline-none cursor-pointer'
 
     return (
-        <div
-            data-testid="home-status-strip"
-            // R3: a menu of the box opens over this line, so the line steps aside for it
-            className="[*:has([data-prompt-box]_[data-prompt-menu])>&]:invisible -mt-[18px] flex items-center justify-between gap-3 rounded-b-[17px] border border-[#262626] bg-[#171717] px-5 pt-[23px] pb-[5px] text-[12px] leading-4 font-medium text-[#7B7A79]"
-        >
-            <span className="truncate">{status.text}</span>
-            <span className="flex shrink-0 items-center gap-4">
-                {status.actions.map((action) =>
-                    action.href ? (
-                        <a key={action.label} href={action.href} className={actionClass}>
-                            {action.label}
-                        </a>
-                    ) : (
-                        <button
-                            key={action.label}
-                            type="button"
-                            onClick={action.onClick}
-                            className={actionClass}
-                        >
-                            {action.label}
-                        </button>
-                    )
-                )}
-            </span>
-        </div>
+        <>
+            {status && (
+                <div
+                    data-testid="home-status-strip"
+                    // R3: a menu of the box opens over this line, so the line steps aside for it
+                    className="[*:has([data-prompt-box]_[data-prompt-menu])>&]:invisible -mt-[18px] flex items-center justify-between gap-3 rounded-b-[17px] border border-[#262626] bg-[#171717] px-5 pt-[23px] pb-[5px] text-[12px] leading-4 font-medium text-[#7B7A79]"
+                >
+                    <span className="truncate">{status.text}</span>
+                    <span className="flex shrink-0 items-center gap-4">
+                        {status.actions.map((action) =>
+                            action.href ? (
+                                <a key={action.label} href={action.href} className={actionClass}>
+                                    {action.label}
+                                </a>
+                            ) : (
+                                <button
+                                    key={action.label}
+                                    type="button"
+                                    onClick={action.onClick}
+                                    className={actionClass}
+                                >
+                                    {action.label}
+                                </button>
+                            )
+                        )}
+                    </span>
+                </div>
+            )}
+            {/* apart from the line, in one fixed place: a payment takes the line away while the
+                dialog still shows what was added */}
+            {isCreditsOpen && <AddCreditsModal onClose={() => setIsCreditsOpen(false)} />}
+        </>
     )
 }

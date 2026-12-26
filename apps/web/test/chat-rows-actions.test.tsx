@@ -326,17 +326,21 @@ describe('runs of the same command in the chat (CP2-B)', () => {
 describe('the copy button (MO4)', () => {
     test('clockTime and fullTime: the clock of a message, or nothing for a bad time', () => {
         const at = new Date(2026, 11, 5, 14, 2).toISOString()
-        expect(clockTime(at)).toBe(
-            new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        // T17, X2: one format in every browser language, with no zero in front
+        expect(clockTime(at)).toBe('2:02 PM')
+        expect(clockTime(new Date(2026, 11, 5, 9, 5).toISOString())).toBe('9:05 AM')
+        const year = new Date().getFullYear()
+        expect(fullTime(new Date(year, 11, 5, 14, 2).toISOString())).toBe('Dec 5, 2:02 PM')
+        expect(fullTime(new Date(year - 1, 11, 5, 14, 2).toISOString())).toBe(
+            `Dec 5, ${year - 1}, 2:02 PM`
         )
-        expect(fullTime(at)).toBe(new Date(at).toLocaleString())
         for (const bad of [undefined, null, '', 'not a date']) {
             expect(clockTime(bad)).toBe('')
             expect(fullTime(bad)).toBeUndefined()
         }
     })
 
-    test('a click copies the text as it is at the click; the mark is a white check for 1.2 s', async () => {
+    test('a click copies the text as it is at the click; the mark is a white check for 1.5 s', async () => {
         const copied = setClipboard()
         let text = 'first'
         render(<CopyButton getText={() => text} label="Copy reply" />)
@@ -353,13 +357,13 @@ describe('the copy button (MO4)', () => {
         // no toast
         expect(document.body.textContent).toBe('')
 
-        await wait(700)
+        await wait(900)
         expect(button.getAttribute('data-copied')).toBe('true')
-        // a second click starts the 1.2 s again
+        // a second click starts the 1.5 s again
         fireEvent.click(button)
-        await wait(700)
+        await wait(900)
         expect(button.getAttribute('data-copied')).toBe('true')
-        await wait(650)
+        await wait(750)
         expect(button.getAttribute('data-copied')).toBeNull()
         expect(button.getAttribute('aria-label')).toBe('Copy reply')
         expect(copied).toEqual(['second', 'second'])
@@ -393,7 +397,7 @@ describe('the copy button (MO4)', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
         await waitFor(() => expect(screen.getByRole('button', { name: 'Copied' })).not.toBeNull())
         unmount()
-        await wait(1300)
+        await wait(1600)
         expect(warnings).toEqual([])
     })
 })
@@ -539,7 +543,7 @@ describe('buttons give under a press (MO5)', () => {
                 }}
             />
         )
-        pressed(screen.getByText('View on GitHub'))
+        pressed(screen.getByText('Open on GitHub'))
         const openTab = screen.getByRole('button', { name: 'Open tab' })
         pressed(openTab)
         fireEvent.click(openTab)

@@ -31,6 +31,7 @@ import {
 } from '@/features/sessions/lib/sessionsView'
 import { STOP_REFRESH_MS, stopSessions } from '@/features/sessions/lib/stopSessions'
 import { isSkeletonPreviewActive } from '@/shared/lib/skeletonPreview'
+import { useTimedMessage } from '@/shared/lib/useTimedMessage'
 
 /** ms after the last key before the search goes to the server */
 const SEARCH_DELAY_MS = 250
@@ -148,7 +149,8 @@ export const SessionList: React.FC<{
         isOpen: false,
         project: null,
     })
-    const [actionError, setActionError] = useState<string | null>(null)
+    // review M6: the line of a failed action goes after 5 seconds, as in the sidebar
+    const [actionError, setActionError] = useTimedMessage()
     const isInitialLoading = (isLoading && sessions.length === 0) || isSkeletonPreviewActive()
 
     useEffect(() => {
@@ -340,7 +342,8 @@ export const SessionList: React.FC<{
         >
             {/* the page heading below says Sessions, so the bar only holds the menu */}
             <MobileTopBar />
-            <div className="relative z-10 mx-auto max-w-6xl px-3.5 sm:px-6 pb-8 pt-4 md:p-16">
+            {/* W7-3: on an iPhone the list ends above the home bar */}
+            <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-4 md:px-6 md:py-16 lg:px-16">
                 <SessionListView
                     projects={shownSessions}
                     onOpenProject={handleOpenProjectClick}
@@ -366,6 +369,7 @@ export const SessionList: React.FC<{
                     tagOptions={tagOptions}
                     filtersOn={filtersOn}
                     onClearFilters={clearFilters}
+                    isLoadingMore={isFetchingNextPage}
                     onShowArchived={
                         hasOnlyArchived ? () => changeView({ archived: true }) : undefined
                     }

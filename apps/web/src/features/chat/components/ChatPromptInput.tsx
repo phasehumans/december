@@ -4,7 +4,7 @@ import React, { useRef, useEffect } from 'react'
 
 import type { ChatPromptInputProps } from '@/features/chat/types'
 
-import { attachmentLabel } from '@/features/chat/lib/promptRequest'
+import { attachmentKey, attachmentLabel } from '@/features/chat/lib/promptRequest'
 import { SessionMentionMenu } from '@/features/home/components/SessionMentionMenu'
 import { usePromptInputController } from '@/features/home/hooks/usePromptInputController'
 import { saveSessionSwitches, usePromptConfig } from '@/features/home/promptConfig'
@@ -13,6 +13,7 @@ import { sessionAPI } from '@/features/sessions/api/session'
 import { menuRowClass, sessionMenuPanelClass } from '@/features/sessions/components/SessionMenu'
 import { Icons } from '@/shared/components/ui/Icons'
 import { PromptFooter } from '@/shared/components/ui/PromptFooter'
+import { useFileDrop } from '@/shared/lib/useFileDrop'
 import { cn } from '@/shared/lib/utils'
 
 export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<string, any>> = (
@@ -56,6 +57,7 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
         handleKeyDown,
         handleVoiceTranscript,
         handleVoiceStateChange,
+        handleVoiceError,
         selectedModel,
         selectedProvider,
         selectedSource,
@@ -67,6 +69,7 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
         attachments,
         attachmentNote,
         refusedAttachment,
+        isUploading,
         handlePaste,
         handleDrop,
         handleDragOver,
@@ -138,12 +141,19 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
     }
 
     const placeholderText = props.placeholder || 'Ask a follow-up…'
+    // review C4: the box shows a file that is over it, and a drop beside it does nothing
+    const fileDrop = useFileDrop()
 
     return (
         <div
             data-prompt-box
-            onDrop={handleDrop}
+            data-file-over={fileDrop.isFileOver ? 'true' : undefined}
+            onDrop={(event) => {
+                fileDrop.reset()
+                handleDrop(event)
+            }}
             onDragOver={handleDragOver}
+            {...fileDrop.dropProps}
             className="relative w-full shrink-0 z-30"
         >
             {(attachmentNote || slash.note) && (
@@ -160,19 +170,24 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
             <SlashHelpPanel menu={slash} />
             <div
                 onClick={handleContainerClick}
-                className="relative group rounded-[17px] bg-[#1F1F1F] border border-[#313131] focus-within:border-white/10 transition-colors duration-300 ease-out flex flex-col cursor-text"
+                className={cn(
+                    'relative group rounded-[17px] bg-[#1F1F1F] border transition-colors duration-150 ease-out flex flex-col cursor-text',
+                    fileDrop.isFileOver
+                        ? 'border-[#5A5A5E]'
+                        : 'border-[#313131] focus-within:border-[#454443]'
+                )}
             >
                 <div className="pt-[12px] pl-5 pr-5 pb-1 min-h-[64px] relative">
                     {(slash.chips.length > 0 || attachments.length > 0) && (
                         <div className="flex flex-wrap items-center gap-1.5 mb-1">
                             {attachments.map((file, index) => (
                                 <div
-                                    key={`${file.name}-${index}`}
+                                    key={attachmentKey(file)}
                                     // the file the server refused shows in the error colour
                                     {...(file === refusedAttachment
                                         ? { 'data-refused': 'true' }
                                         : {})}
-                                    className={`flex items-center gap-1.5 font-sans font-medium bg-[#2A2928] px-2 py-0.5 rounded-[6px] max-w-full ${file === refusedAttachment ? 'text-[#F87171]' : 'text-[#E8E8E8]'}`}
+                                    className={`flex items-center gap-1.5 font-sans font-medium bg-[#2A2928] px-2 py-0.5 rounded-[6px] max-w-full animate-chat-row-in ${file === refusedAttachment ? 'text-[#F87171]' : 'text-[#E8E8E8]'}`}
                                 >
                                     <span className="text-[12.5px] leading-relaxed truncate max-w-[180px]">
                                         {attachmentLabel(file.name)}
@@ -180,7 +195,7 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
                                     <button
                                         type="button"
                                         onClick={() => removeAttachment(index)}
-                                        className="text-[#8F8E8D] hover:text-white transition-colors ml-0.5"
+                                        className="relative tap-area text-[#8F8E8D] hover:text-white transition-colors ml-0.5"
                                         aria-label={`Remove ${attachmentLabel(file.name)}`}
                                     >
                                         <Icons.X className="w-3 h-3" />
@@ -190,7 +205,7 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
                             {slash.chips.map((chip) => (
                                 <div
                                     key={chip.id}
-                                    className="flex items-center gap-1.5 text-[#E8E8E8] font-sans font-medium bg-[#2A2928] px-2 py-0.5 rounded-[6px]"
+                                    className="flex items-center gap-1.5 text-[#E8E8E8] font-sans font-medium bg-[#2A2928] px-2 py-0.5 rounded-[6px] animate-chat-row-in"
                                 >
                                     <span className="text-[12.5px] leading-relaxed">
                                         {chip.label}
@@ -198,7 +213,7 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
                                     <button
                                         type="button"
                                         onClick={() => slash.removeChip(chip.id)}
-                                        className="text-[#8F8E8D] hover:text-white transition-colors ml-0.5"
+                                        className="relative tap-area text-[#8F8E8D] hover:text-white transition-colors ml-0.5"
                                         aria-label={`Remove ${chip.label}`}
                                     >
                                         <Icons.X className="w-3 h-3" />
@@ -222,7 +237,7 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
                         onClick={handleSelect}
                         placeholder={placeholderText}
                         autoFocus={props.autoFocus !== false}
-                        className="w-full bg-transparent text-[#D6D5D4] placeholder-[#949494] caret-white resize-none focus:outline-none z-10 font-sans leading-relaxed p-0 m-0 border-none text-[14px] [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+                        className="w-full bg-transparent text-[#D6D5D4] placeholder-[#949494] caret-white resize-none focus:outline-none z-10 font-sans leading-relaxed p-0 m-0 border-none text-[14px] max-md:text-[16px] [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
                         rows={1}
                     />
 
@@ -264,7 +279,7 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
                                     ))
                                 ) : (
                                     <div className="px-2.5 py-[5px] text-[13px] text-[#8E8D8C]">
-                                        No options match
+                                        No results
                                     </div>
                                 )}
                             </div>
@@ -352,8 +367,10 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
                     sendWhileLoading
                     onStop={props.onStop}
                     isStopping={props.isStopping}
+                    isUploading={isUploading}
                     onVoiceTranscript={handleVoiceTranscript}
                     onVoiceStateChange={handleVoiceStateChange}
+                    onVoiceError={handleVoiceError}
                     isAuthenticated={isAuthenticated}
                     onOpenAuth={onOpenAuth}
                     mode={props.mode || 'chat'}

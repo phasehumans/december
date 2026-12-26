@@ -6,6 +6,7 @@
 // The loop: the track holds the list two times, and moves from 0 to -50% of its width, so the
 // second copy is at the start point when the animation starts again. Each copy ends with the
 // same space as the gap between two logos, so the join does not show. Both edges fade out.
+// The row moves at the one speed of all logo rows of the page (lib/logo-marquee.ts).
 // With prefers-reduced-motion the row does not move: it is a row you can scroll by hand, with
 // one copy of the list.
 //
@@ -15,11 +16,15 @@
 // Screen readers get the names one time: the first copy has the name of each provider, the
 // second copy is aria-hidden.
 import { landingProviders } from '../lib/byok-providers';
+import { marqueeSeconds } from '../lib/logo-marquee';
 import ProviderMark from './ProviderMark.astro';
+
+// a logo is 16px (w-4) and the gap after it is 16px (gap-4)
+const LOGO_PITCH = 32;
 ---
 
 <div class="provider-marquee sm:hidden min-w-0 flex-1 overflow-hidden" data-provider-marquee>
-  <div class="provider-marquee-track flex w-max">
+  <div class="provider-marquee-track flex w-max" style={`animation-duration: ${marqueeSeconds(landingProviders.length, LOGO_PITCH)}s`}>
     {[0, 1].map((copy) => (
       <ul
         class="provider-marquee-copy flex shrink-0 items-center gap-4 pr-4"
@@ -46,8 +51,9 @@ import ProviderMark from './ProviderMark.astro';
     mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
   }
 
+  /* The time of one loop is set on the track, from the length of the row */
   .provider-marquee-track {
-    animation: provider-marquee 50s linear infinite;
+    animation: provider-marquee 58s linear infinite;
   }
 
   @keyframes provider-marquee {

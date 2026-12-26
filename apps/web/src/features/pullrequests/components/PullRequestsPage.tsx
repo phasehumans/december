@@ -53,6 +53,7 @@ import {
 import { STOP_REFRESH_MS, stopSessions } from '@/features/sessions/lib/stopSessions'
 import { ErrorAlert } from '@/shared/components/ui/ErrorAlert'
 import { isSkeletonPreviewActive } from '@/shared/lib/skeletonPreview'
+import { useTimedMessage } from '@/shared/lib/useTimedMessage'
 import { cn } from '@/shared/lib/utils'
 
 /** ms after the last key before the search goes to the server */
@@ -168,7 +169,8 @@ export const PullRequestsPage: React.FC<PullRequestsPageProps> = ({ onOpenProjec
         event.stopPropagation()
         setMenuOpenId((open) => (open === sessionId ? null : sessionId))
     }
-    const [actionError, setActionError] = React.useState<string | null>(null)
+    // review M6: the line of a failed action goes after 5 seconds, as in the sidebar
+    const [actionError, setActionError] = useTimedMessage()
     const [deleteRow, setDeleteRow] = React.useState<PullRequestRow | null>(null)
     const [tagsRow, setTagsRow] = React.useState<PullRequestRow | null>(null)
     const { confirmArchive, archiveModal } = useArchiveConfirm(ARCHIVE_LINE)
@@ -259,6 +261,10 @@ export const PullRequestsPage: React.FC<PullRequestsPageProps> = ({ onOpenProjec
         ? rows.filter((row) => row.sessionId !== archivedUndo.row.sessionId)
         : rows
     const undoAt = archivedUndo ? Math.min(archivedUndo.index, shownRows.length) : -1
+    // A7: the rows fade in when they take the place of the loading rows. rows that are
+    // there when the page opens do not fade
+    const [sawLoading, setSawLoading] = React.useState(isLoading)
+    if (isLoading && !sawLoading) setSawLoading(true)
     const undoLine = <ArchivedUndoLine onUndo={undoArchive} />
 
     // a user with GitLab connected has a host: only a user with neither is asked to connect.
@@ -303,7 +309,8 @@ export const PullRequestsPage: React.FC<PullRequestsPageProps> = ({ onOpenProjec
             {/* the page heading below says Pull requests, so the bar only holds the menu */}
             <MobileTopBar />
 
-            <div className="relative z-10 mx-auto max-w-6xl px-3.5 sm:px-6 pb-8 pt-4 md:p-16 flex flex-col">
+            {/* W7-3: on an iPhone the list ends above the home bar */}
+            <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-4 md:px-6 md:py-16 lg:px-16 flex flex-col">
                 <div className={cn('flex items-start justify-between gap-4', sectionSpaceClass)}>
                     <div className="flex flex-col">
                         <h1 className={pageTitleClass}>Pull requests</h1>
@@ -431,6 +438,7 @@ export const PullRequestsPage: React.FC<PullRequestsPageProps> = ({ onOpenProjec
                         aria-busy={isSwitching || undefined}
                         className={cn(
                             'flex flex-col gap-1 pb-4 transition-opacity',
+                            sawLoading && 'animate-rows-in',
                             // dims only when the rows take a moment, like the Sessions page
                             isSwitching
                                 ? 'opacity-50 duration-200 delay-200'
@@ -456,6 +464,8 @@ export const PullRequestsPage: React.FC<PullRequestsPageProps> = ({ onOpenProjec
                             </React.Fragment>
                         ))}
                         {undoAt >= shownRows.length && undoLine}
+                        {/* review M1: the next page loads */}
+                        {isFetchingNextPage && <ListRowsSkeleton rows={2} pill more />}
                     </div>
                 )}
             </div>
@@ -465,7 +475,7 @@ export const PullRequestsPage: React.FC<PullRequestsPageProps> = ({ onOpenProjec
                 isPending={deleteMutation.isPending}
                 description={
                     deleteRow
-                        ? `Its sandbox stops. The pull request on ${GIT_HOST_LABELS[deleteRow.gitProvider]} stays. You cannot undo this.`
+                        ? `Its computer stops. The pull request on ${GIT_HOST_LABELS[deleteRow.gitProvider]} stays. You cannot undo this.`
                         : undefined
                 }
                 onClose={() => setDeleteRow(null)}

@@ -8,6 +8,7 @@ import {
     WriteError,
     buttonClass,
     cardClass,
+    isSendKey,
     smallButtonClass,
     textAreaClass,
 } from './PullRequestParts'
@@ -243,7 +244,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                     {detail.body.trim() ? (
                         <ReplyMarkdown content={detail.body} />
                     ) : (
-                        <span className="text-[13px] text-[#8E8D8C]">No description.</span>
+                        <span className="text-[13px] text-[#8E8D8C]">No description</span>
                     )}
                 </div>
             </div>
@@ -316,6 +317,14 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                     disabled={!viewer.canWrite}
                     value={comment}
                     onChange={(event) => setComment(event.target.value)}
+                    onKeyDown={(event) => {
+                        // review R3: this comment goes to the host at once, so plain Enter
+                        // stays a new line; Ctrl or Cmd with Enter sends
+                        if (isSendKey(event)) {
+                            event.preventDefault()
+                            if (!commentWrite.isPending) sendComment()
+                        }
+                    }}
                     className={cn(textAreaClass, 'border-0 px-1 py-1 focus:border-0')}
                 />
                 <div className="flex flex-wrap items-center justify-end gap-1.5">

@@ -85,6 +85,73 @@
         <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
         <link rel="alternate icon" href="/assets/favicon.ico" />
         <link rel="apple-touch-icon" href="/assets/app-icon-apple-180.png" />
+        <!-- iPhone launch pictures: the loader of this page (dark ground, grey mark), so the
+             launch and the loader look the same. one picture for each screen size -->
+        <link
+            rel="apple-touch-startup-image"
+            media="(device-width: 320px) and (device-height: 568px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)"
+            href="/assets/launch/launch-640x1136.png"
+        />
+        <link
+            rel="apple-touch-startup-image"
+            media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)"
+            href="/assets/launch/launch-750x1334.png"
+        />
+        <link
+            rel="apple-touch-startup-image"
+            media="(device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+            href="/assets/launch/launch-1242x2208.png"
+        />
+        <link
+            rel="apple-touch-startup-image"
+            media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+            href="/assets/launch/launch-1125x2436.png"
+        />
+        <link
+            rel="apple-touch-startup-image"
+            media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)"
+            href="/assets/launch/launch-828x1792.png"
+        />
+        <link
+            rel="apple-touch-startup-image"
+            media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+            href="/assets/launch/launch-1242x2688.png"
+        />
+        <link
+            rel="apple-touch-startup-image"
+            media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+            href="/assets/launch/launch-1170x2532.png"
+        />
+        <link
+            rel="apple-touch-startup-image"
+            media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+            href="/assets/launch/launch-1284x2778.png"
+        />
+        <link
+            rel="apple-touch-startup-image"
+            media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+            href="/assets/launch/launch-1179x2556.png"
+        />
+        <link
+            rel="apple-touch-startup-image"
+            media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+            href="/assets/launch/launch-1290x2796.png"
+        />
+        <link
+            rel="apple-touch-startup-image"
+            media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+            href="/assets/launch/launch-1206x2622.png"
+        />
+        <link
+            rel="apple-touch-startup-image"
+            media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+            href="/assets/launch/launch-1320x2868.png"
+        />
+        <link
+            rel="apple-touch-startup-image"
+            media="(device-width: 420px) and (device-height: 912px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+            href="/assets/launch/launch-1260x2736.png"
+        />
         <link rel="stylesheet" href="./index.css" />
         <script>
             window.process = window.process || { env: {} }
@@ -171,6 +238,7 @@
                 }
             }
             .initial-loader {
+                position: relative;
                 display: flex;
                 height: 100%;
                 width: 100%;
@@ -184,6 +252,29 @@
                 height: 48px;
                 color: #3a3a3a;
                 animation: pulse-loader 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+            }
+            /* W4: under the logo, which stays in the centre (the app's small outline button) */
+            .initial-loader-retry {
+                position: absolute;
+                top: calc(50% + 46px);
+                left: 50%;
+                transform: translateX(-50%);
+                border: 1px solid #383736;
+                border-radius: 8px;
+                padding: 4px 12px;
+                background: none;
+                color: #d6d5c9;
+                font:
+                    500 12.5px/1.5 'Geist',
+                    system-ui,
+                    sans-serif;
+                cursor: pointer;
+            }
+            .initial-loader-retry[hidden] {
+                display: none;
+            }
+            .initial-loader-retry:hover {
+                background: #242323;
             }
         </style>
     </head>
@@ -225,8 +316,22 @@
                     <line x1="8.1" y1="9.75" x2="8.1" y2="7.55" />
                     <line x1="8.1" y1="9.75" x2="6.2" y2="10.85" />
                 </svg>
+                <button type="button" class="initial-loader-retry" hidden>Try again</button>
             </div>
         </div>
+        <script data-start-retry>
+            // W4: on a bad network the script of the app may never arrive, and the logo would
+            // pulse with no end. after 20 seconds a button to load the page again shows.
+            // the app replaces the loader when it draws, so then there is no button to show
+            setTimeout(function () {
+                var retry = document.querySelector('.initial-loader-retry')
+                if (!retry) return
+                retry.onclick = function () {
+                    window.location.reload()
+                }
+                retry.hidden = false
+            }, 20000)
+        </script>
         <script>
             // pin the pulse to the page's time origin; LogoLoader does the same, so the
             // handoff to it keeps one continuous pulse

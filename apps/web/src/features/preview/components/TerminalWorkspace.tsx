@@ -2,10 +2,11 @@ import { Check, ChevronDown, Plus, RotateCw, TerminalSquare } from 'lucide-react
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 
 import { AgentCommands, useAgentCommands } from './AgentCommands'
+import { StartComputerButton } from './StartComputerButton'
 import { ProcessLogPane } from './terminal/ProcessLogPane'
 import { ShellMenu } from './terminal/ShellMenu'
 import { ShellPane, type ShellPaneHandle } from './terminal/ShellPane'
-import { WorkspaceCoverState, WorkspaceEmptyState } from './WorkspaceEmptyState'
+import { WorkspaceCoverState, WorkspaceEmptyState, underSubBarClass } from './WorkspaceEmptyState'
 import { WorkspaceSubBar, type SubBarStatus } from './WorkspaceSubBar'
 
 import type { MachineStatus } from '@/features/preview/api/workspace'
@@ -83,7 +84,7 @@ const chipClass = (active: boolean) =>
     )
 
 const textButtonClass =
-    'inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[12px] text-[#8E8D8C] hover:bg-white/5 hover:text-white transition-colors cursor-pointer outline-none whitespace-nowrap'
+    'inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[12px] text-[#8E8D8C] hover:bg-white/5 active:bg-white/5 hover:text-white transition-colors cursor-pointer outline-none whitespace-nowrap'
 
 // review F6: a + that brought no shell in this long is forgotten
 const NEW_SHELL_WAIT_MS = 10_000
@@ -127,7 +128,10 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
         : 'none'
     const hasShell = Boolean(previewSessionId)
     const coverShell = shown === 'none' || shown === 'starting' || shown === 'paused'
-    const { chips, tasks, stop } = useProcessChips(previewSessionId, isVisible && shown === 'ready')
+    const { chips, tasks, stop, stoppingPid } = useProcessChips(
+        previewSessionId,
+        isVisible && shown === 'ready'
+    )
 
     // a new session: its own views
     useEffect(() => {
@@ -205,20 +209,39 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
     const canAddShell = hasShell && !coverShell && shells.length < MAX_SHELLS
     // review V4-B: on a phone, Agent and one pill for the shells, which opens a sheet
     const pillShell = shownShell ?? activeShell
-    const phoneShells = (
-        <button
-            type="button"
-            aria-pressed={view.kind === 'shell'}
-            aria-haspopup="dialog"
-            aria-label={`${pillShell.name}, all shells`}
-            data-testid="terminal-shell-pill"
-            onClick={() => setIsShellSheetOpen(true)}
-            className={cn(segClass(view.kind === 'shell'), 'inline-flex items-center gap-1')}
-        >
-            {pillShell.name}
-            <ChevronDown className="w-3 h-3 opacity-70" />
-        </button>
-    )
+    // review R1: Rename on a phone shows the name field in the place of the pill. 16px, so
+    // Safari does not zoom
+    const phoneShells =
+        renamingId === pillShell.id ? (
+            <input
+                autoFocus
+                aria-label="Shell name"
+                value={renameText}
+                maxLength={32}
+                onChange={(event) => setRenameText(event.target.value)}
+                onFocus={(event) => event.currentTarget.select()}
+                onKeyDown={(event) => {
+                    if (event.key === 'Enter') finishRename(true)
+                    else if (event.key === 'Escape') finishRename(false)
+                }}
+                onBlur={() => finishRename(true)}
+                enterKeyHint="done"
+                className="h-[22px] w-[112px] px-2 rounded-[6px] bg-[#2A2928] text-white text-[16px] font-medium outline-none shadow-[0_0_0_1px_#5A5A5E]"
+            />
+        ) : (
+            <button
+                type="button"
+                aria-pressed={view.kind === 'shell'}
+                aria-haspopup="dialog"
+                aria-label={`${pillShell.name}, all shells`}
+                data-testid="terminal-shell-pill"
+                onClick={() => setIsShellSheetOpen(true)}
+                className={cn(segClass(view.kind === 'shell'), 'inline-flex items-center gap-1')}
+            >
+                {pillShell.name}
+                <ChevronDown className="w-3 h-3 opacity-70" />
+            </button>
+        )
 
     const switcher = (
         <div className="flex items-center gap-2 min-w-0 overflow-x-auto no-scrollbar">
@@ -342,9 +365,13 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
                                 <button
                                     type="button"
                                     onClick={() => void stop(openChip.pid)}
-                                    className={textButtonClass}
+                                    disabled={stoppingPid === openChip.pid}
+                                    className={cn(
+                                        textButtonClass,
+                                        'disabled:opacity-50 disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-[#8E8D8C]'
+                                    )}
                                 >
-                                    Stop
+                                    {stoppingPid === openChip.pid ? 'Stopping…' : 'Stop'}
                                 </button>
                             )}
                         </>
@@ -433,18 +460,32 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
                 {view.kind !== 'agent' && shown === 'none' && (
                     <div className="absolute inset-0 flex">
                         {/* no sandbox: the terminal drawing and one title (review D2-A) */}
-                        <WorkspaceEmptyState art="terminal" title="No computer running" />
+                        <WorkspaceEmptyState
+                            art="terminal"
+                            title="No computer yet"
+                            className={underSubBarClass}
+                        >
+                            <StartComputerButton sessionId={previewSessionId} />
+                        </WorkspaceEmptyState>
                     </div>
                 )}
                 {view.kind !== 'agent' && shown === 'starting' && (
                     <div className="absolute inset-0 flex">
                         {/* it ends by itself: a spinner, no drawing (review W2-A) */}
-                        <WorkspaceCoverState title="Starting the computer…" isBusy />
+                        <WorkspaceCoverState
+                            title="Starting the computer…"
+                            isBusy
+                            className={underSubBarClass}
+                        />
                     </div>
                 )}
                 {view.kind !== 'agent' && shown === 'paused' && (
                     <div className="absolute inset-0 flex">
-                        <WorkspaceCoverState art="paused" title="The computer is paused">
+                        <WorkspaceCoverState
+                            art="paused"
+                            title="The computer is paused"
+                            className={underSubBarClass}
+                        >
                             {onResume && (
                                 <button
                                     type="button"
@@ -452,7 +493,7 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
                                     disabled={isResuming}
                                     className={cn(
                                         listActionButtonClass,
-                                        'disabled:opacity-60 disabled:cursor-default'
+                                        'disabled:opacity-50 disabled:cursor-default'
                                     )}
                                 >
                                     {isResuming ? 'Resuming…' : 'Resume'}

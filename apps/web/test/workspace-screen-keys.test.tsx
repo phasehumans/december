@@ -7,7 +7,7 @@ if (!globalThis.document) {
 }
 
 // load react-dom and the app only after the dom exists
-const { render, renderHook, screen, cleanup, fireEvent, act } =
+const { render, renderHook, screen, cleanup, fireEvent, act, waitFor } =
     await import('@testing-library/react')
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
 const { MemoryRouter } = await import('react-router-dom')
@@ -763,4 +763,28 @@ describe('a session at $0 on December credits (W1-A, M2-A)', () => {
         expect(useAppStore.getState().showOutOfCreditsModal).toBe(false)
         expect(left).toBe(false)
     })
+
+    // W1: the same grey line says "No connection", before low credits
+    test('the browser goes offline: after 3 seconds the line says No connection', async () => {
+        let isOnline = true
+        Object.defineProperty(navigator, 'onLine', { get: () => isOnline, configurable: true })
+        try {
+            renderBroke(() => {})
+            act(() => {
+                isOnline = false
+                window.dispatchEvent(new Event('offline'))
+            })
+            expect(screen.queryByTestId('no-connection-line')).toBeNull()
+            await waitFor(() => expect(screen.getByTestId('no-connection-line')).not.toBeNull(), {
+                timeout: 4000,
+            })
+            const line = screen.getByTestId('no-connection-line')
+            expect(line.textContent).toBe('No connectionTry again')
+            // a reload with the browser offline gives an empty page: the action waits
+            expect(line.querySelector('button')?.disabled).toBe(true)
+            expect(screen.queryByTestId('low-credits-line')).toBeNull()
+        } finally {
+            Object.defineProperty(navigator, 'onLine', { get: () => true, configurable: true })
+        }
+    }, 8000)
 })

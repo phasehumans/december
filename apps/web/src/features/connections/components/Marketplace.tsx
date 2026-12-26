@@ -5,6 +5,7 @@ import { secretStateLabel, secretStateOf } from '../hooks/usePluginSecrets'
 import { logoForCatalogName } from '../lib/brandLogos'
 
 import {
+    EmptyRow,
     FormError,
     ListBox,
     LogoTile,
@@ -42,7 +43,7 @@ export const CatalogLink: React.FC = () => (
         rel="noopener noreferrer"
         className="text-[13px] text-[#87B2F4] hover:underline whitespace-nowrap"
     >
-        View on GitHub ↗
+        Open on GitHub ↗
     </a>
 )
 
@@ -85,7 +86,7 @@ export const FlatRow: React.FC<{
                 onOpen()
             }
         }}
-        className="group flex items-center gap-3 -mx-2.5 px-2.5 py-2 rounded-[10px] cursor-pointer outline-none transition-colors hover:bg-[#1D1D1D] focus-visible:bg-[#1D1D1D] min-w-0"
+        className="group flex items-center gap-3 -mx-2.5 px-2.5 py-2 rounded-[10px] cursor-pointer outline-none transition-colors hover:bg-[#1D1D1D] active:bg-[#1D1D1D] focus-visible:bg-[#1D1D1D] min-w-0"
     >
         <span className={cn('shrink-0', dimmed && 'opacity-50')}>{logo}</span>
         <span className="flex-1 min-w-0 flex flex-col">
@@ -116,12 +117,15 @@ export const FlatRow: React.FC<{
     </div>
 )
 
-/** the two columns of flat rows (one on phones) */
+/**
+ * the two columns of flat rows. one column on phones and on tablets (under 1024 wide), where
+ * a half row is too narrow for its line of text
+ */
 export const FlatGrid: React.FC<{ children: React.ReactNode; oneColumn?: boolean }> = ({
     children,
     oneColumn,
 }) => (
-    <div className={cn('grid grid-cols-1 gap-y-0.5', !oneColumn && 'md:grid-cols-2 md:gap-x-6')}>
+    <div className={cn('grid grid-cols-1 gap-y-0.5', !oneColumn && 'lg:grid-cols-2 lg:gap-x-6')}>
         {children}
     </div>
 )
@@ -165,13 +169,14 @@ export const MarketplaceSection: React.FC<{
             />
             {sorted.length === 0 ? (
                 <ListBox>
-                    <div className={listEmptyClass}>
-                        {searching
-                            ? 'No plugins match'
-                            : catalogEmpty
-                              ? 'The marketplace is empty'
-                              : 'Nothing left to install'}
-                    </div>
+                    {searching ? (
+                        // A17: an empty search is a drawing and a title with no box
+                        <EmptyRow art="noResults">No plugins match</EmptyRow>
+                    ) : (
+                        <div className={listEmptyClass}>
+                            {catalogEmpty ? 'The marketplace is empty' : 'Nothing left to install'}
+                        </div>
+                    )}
                 </ListBox>
             ) : (
                 <FlatGrid>
@@ -199,7 +204,7 @@ export const MarketplaceSection: React.FC<{
                                     {busy === entry.name ? (
                                         <>
                                             <Spinner />
-                                            Installing
+                                            Installing…
                                         </>
                                     ) : (
                                         'Install'
@@ -226,15 +231,22 @@ export const NameRows: React.FC<{
                 key={row.key}
                 className="flex items-center gap-3 px-3.5 py-2.5 text-[12.5px] min-w-0"
             >
+                {/* a short word label keeps its width and a long value is cut (A14); a code
+                    name keeps at least 40% of the row */}
                 <span
                     className={cn(
-                        'flex-1 min-w-0 truncate text-[#D6D5C9]',
-                        !plain && 'font-mono text-[12px]'
+                        'text-[#D6D5C9]',
+                        plain ? 'shrink-0' : 'flex-1 min-w-[40%] truncate font-mono text-[12px]'
                     )}
                 >
                     {row.name}
                 </span>
-                <span className="shrink-0 flex items-center gap-2.5 text-[#7B7A79] min-w-0">
+                <span
+                    className={cn(
+                        'flex items-center justify-end gap-2.5 text-[#7B7A79] min-w-0',
+                        plain && 'flex-1'
+                    )}
+                >
                     {row.right}
                 </span>
             </div>
@@ -317,7 +329,6 @@ export const PluginDetailsModal: React.FC<{
             isOpen={entry !== null}
             onClose={onClose}
             title={shown?.title ?? ''}
-            description={shown ? [shown.author, shown.version].filter(Boolean).join(' · ') : ''}
             variant="premium"
             showLogo={false}
             maxWidth="max-w-[460px]"
@@ -336,7 +347,7 @@ export const PluginDetailsModal: React.FC<{
                             if (busy === null) onInstall(shown)
                         }}
                     >
-                        {busy === shown.name ? 'Installing' : 'Install'}
+                        {busy === shown.name ? 'Installing…' : 'Install'}
                     </PrimaryButton>
                     {shown.servers.length + shown.skills.length > 0 && (
                         <div>
@@ -442,7 +453,7 @@ export const InstallPluginModal: React.FC<{
         <Modal
             isOpen={entry !== null}
             onClose={onClose}
-            title={`Install ${shown?.title ?? ''}?`}
+            title={`Install ${shown?.title ?? ''}`}
             description={RUNS_COMMANDS}
             variant="premium"
             showLogo={false}

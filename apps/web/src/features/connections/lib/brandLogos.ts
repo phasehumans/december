@@ -2,6 +2,22 @@
 // (review I-A). sources: simple-icons (CC0) for the one-colour marks, playwright.dev for
 // the Playwright mask, the MCP project for its mark, and context7.com for the Context7 tile.
 
+import {
+    AppWindow,
+    BookOpen,
+    FileText,
+    FileType2,
+    GitPullRequest,
+    Hammer,
+    Layers,
+    ListChecks,
+    Presentation,
+    ShieldCheck,
+    Table,
+    Zap,
+    type LucideIcon,
+} from 'lucide-react'
+
 import toolLogos from './toolLogos.json'
 
 /** the marks of the marketplace tools: Simple Icons 16.40.0 (CC0), @lobehub/icons-static-svg
@@ -38,6 +54,8 @@ export type LogoArt =
     | { kind: 'strokes'; viewBox: string; hex: string; strokeWidth: number; strokes: string[] }
     /** a small picture */
     | { kind: 'image'; src: string }
+    /** a line icon of the app's icon set, for a plugin that has no logo */
+    | { kind: 'icon'; hex: string; icon: LucideIcon }
 
 export const BRAND_LOGOS: Record<BrandKey, LogoArt> = {
     github: {
@@ -164,13 +182,36 @@ export const BRAND_LOGOS: Record<BrandKey, LogoArt> = {
     },
 }
 
-export type LogoKey = BrandKey | ToolLogoKey
+/** the grey of a skill pack's icon: quiet next to the real logos (S1) */
+const PACK_ICON_HEX = '#D6D5D4'
+
+/**
+ * the marketplace plugins that are not a company, so they have no logo of their own: a line
+ * icon each. the four file types have the colour people know them by (D1)
+ */
+export const PLUGIN_ICONS = {
+    docx: { kind: 'icon', hex: '#5B9BF0', icon: FileText },
+    pptx: { kind: 'icon', hex: '#F0804F', icon: Presentation },
+    xlsx: { kind: 'icon', hex: '#4CB97A', icon: Table },
+    pdf: { kind: 'icon', hex: '#F0655C', icon: FileType2 },
+    architecture: { kind: 'icon', hex: PACK_ICON_HEX, icon: Layers },
+    builders: { kind: 'icon', hex: PACK_ICON_HEX, icon: Hammer },
+    'code-quality': { kind: 'icon', hex: PACK_ICON_HEX, icon: ShieldCheck },
+    frontend: { kind: 'icon', hex: PACK_ICON_HEX, icon: AppWindow },
+    planning: { kind: 'icon', hex: PACK_ICON_HEX, icon: ListChecks },
+    productivity: { kind: 'icon', hex: PACK_ICON_HEX, icon: Zap },
+    'pull-requests': { kind: 'icon', hex: PACK_ICON_HEX, icon: GitPullRequest },
+    'mattpocock-skills': { kind: 'icon', hex: PACK_ICON_HEX, icon: BookOpen },
+} satisfies Record<string, LogoArt>
+
+export type LogoKey = BrandKey | ToolLogoKey | keyof typeof PLUGIN_ICONS
 
 /** every logo by its key: the app's own marks win over a tool mark of the same name */
 export const LOGOS: Record<LogoKey, LogoArt> = {
     ...(Object.fromEntries(
         Object.entries(toolLogos).map(([key, value]) => [key, value.art as LogoArt])
     ) as Record<ToolLogoKey, LogoArt>),
+    ...PLUGIN_ICONS,
     ...BRAND_LOGOS,
 }
 

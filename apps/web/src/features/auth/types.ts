@@ -6,7 +6,8 @@ export type AuthStep = 'auth' | 'otp' | 'forgot-email' | 'forgot-otp' | 'forgot-
 
 export interface AuthModalProps {
     isOpen: boolean
-    onClose: () => void
+    /** none: the page has no × and Back leaves it as the browser does */
+    onClose?: () => void
     initialMode?: AuthMode
     onAuthSuccess: () => void
 }
@@ -20,6 +21,8 @@ export interface AuthModalAuthStepProps {
     errorMessage: string | null
     isAuthPending: boolean
     isGooglePending: boolean
+    /** the Google window is open and has not answered yet */
+    isGoogleOpening?: boolean
     isGithubPending: boolean
     onEmailChange: (value: string) => void
     onPasswordChange: (value: string) => void
@@ -36,11 +39,13 @@ export interface AuthModalOtpStepProps {
     title: string
     otp: string[]
     errorMessage: string | null
+    /** a grey line under the boxes, such as "Code sent" after a resend */
+    notice?: string | null
     isPending: boolean
     isResendPending: boolean
     onChangeOtp: (index: number, value: string) => void
     onKeyDown: (index: number, event: KeyboardEvent<HTMLInputElement>) => void
-    onPaste: (event: ClipboardEvent) => void
+    onPaste: (event: ClipboardEvent, index?: number) => void
     onSubmit: (event: FormEvent) => void
     onResend: () => void
     onBack: () => void

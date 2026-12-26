@@ -466,7 +466,7 @@ export const AdminUserCard: React.FC<{
                         type="button"
                         aria-label="Close"
                         onClick={onClose}
-                        className="shrink-0 p-1.5 -mr-1.5 -mt-1 rounded-md text-[#7B7A79] hover:text-white hover:bg-[#262625] cursor-pointer"
+                        className="shrink-0 p-1.5 -mr-1.5 -mt-1 rounded-md text-[#7B7A79] hover:text-white hover:bg-[#262625] active:bg-[#262625] cursor-pointer"
                     >
                         <X className="w-4 h-4" strokeWidth={1.75} />
                     </button>

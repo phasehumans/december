@@ -1,6 +1,7 @@
 import type { SessionArtifactView } from '@december/shared/attachments'
 
 import { sessionPath } from '@/features/sessions/lib/sessionLinks'
+import { formatSize } from '@/shared/lib/format'
 
 /**
  * How the Artifacts tab shows one artifact. HTML runs only in a sandboxed frame with an
@@ -95,12 +96,8 @@ export const artifactExtensionLabel = (name: string): string => {
     return ext && ext.length <= 4 ? ext : 'file'
 }
 
-export const formatArtifactSize = (bytes: number): string =>
-    bytes < 1024
-        ? `${bytes} B`
-        : bytes < 1024 * 1024
-          ? `${(bytes / 1024).toFixed(1)} KB`
-          : `${(bytes / 1024 / 1024).toFixed(1)} MB`
+/** the one size format of the app (T19) */
+export const formatArtifactSize = formatSize
 
 /** the grey kind under a row's name: "Screenshot", "Recording · 2.1 MB", "File · 1.2 KB" */
 export const artifactKindText = (

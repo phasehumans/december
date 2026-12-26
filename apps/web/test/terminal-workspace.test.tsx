@@ -151,7 +151,7 @@ describe('Terminal tab', () => {
         )
         expect(screen.queryByText('Off')).toBeNull()
         expect(screen.queryByTestId('sub-bar-dot')).toBeNull()
-        expect(screen.getByText('No computer running')).toBeDefined()
+        expect(screen.getByText('No computer yet')).toBeDefined()
         // no shell to add to
         expect(screen.queryByRole('button', { name: 'New shell' })).toBeNull()
     })
@@ -159,7 +159,7 @@ describe('Terminal tab', () => {
     it('a session with no computer shows the same, not "Connecting"', () => {
         render(<TerminalWorkspace previewSessionId="s1" machineStatus="none" />)
         fireEvent.click(screen.getByRole('button', { name: 'Shell 1' }))
-        expect(screen.getByText('No computer running')).toBeDefined()
+        expect(screen.getByText('No computer yet')).toBeDefined()
         expect(screen.queryByText('Connecting')).toBeNull()
     })
 
@@ -425,8 +425,21 @@ describe('TM3-B: background processes', () => {
         expect(takeComputerPortRequest()).toBe(3000)
         expect(peekWorkspaceTabRequest()).toBe('desktop')
 
+        // review R5: the button says "Stopping…" and is off while the stop is on its way
+        let release: () => void = () => {}
+        stopSpy.mockImplementation(
+            () =>
+                new Promise((resolve) => {
+                    release = () => resolve({ stopped: true })
+                })
+        )
         fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
         await waitFor(() => expect(stopSpy).toHaveBeenCalledWith('s1', 340))
+        const stopping = screen.getByRole('button', { name: 'Stopping…' }) as HTMLButtonElement
+        expect(stopping.disabled).toBe(true)
+        expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull()
+        await act(async () => release())
+        await waitFor(() => expect(screen.queryByRole('button', { name: 'Stopping…' })).toBeNull())
     })
 
     it('reads nothing while the computer is paused or the tab is hidden', async () => {
@@ -837,5 +850,25 @@ describe('terminal review round 2', () => {
         await waitFor(() =>
             expect(socket.sent('TERMINAL_SHELL')).toEqual([{ sessionId: 's1', action: 'create' }])
         )
+    })
+
+    it('R1: on a phone, Rename shows the name field in the place of the pill', async () => {
+        window.matchMedia = mediaList((query) => query.includes('max-width'))
+        const socket = await openReadyTerminal()
+        fireEvent.click(screen.getByRole('button', { name: 'More for Shell 1' }))
+        await waitFor(() => expect(screen.getByText('Rename')).toBeDefined())
+        fireEvent.click(screen.getByText('Rename'))
+        const field = await waitFor(() => screen.getByRole('textbox', { name: 'Shell name' }))
+        expect(screen.queryByTestId('terminal-shell-pill')).toBeNull()
+        fireEvent.change(field, { target: { value: 'logs' } })
+        fireEvent.keyDown(field, { key: 'Enter' })
+        expect(socket.sent('TERMINAL_SHELL').at(-1)).toEqual({
+            sessionId: 's1',
+            action: 'rename',
+            shellId: 's1',
+            name: 'logs',
+        })
+        // the pill is back when the field closes
+        expect(screen.getByTestId('terminal-shell-pill')).toBeDefined()
     })
 })

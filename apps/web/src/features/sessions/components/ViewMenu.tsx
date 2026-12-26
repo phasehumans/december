@@ -206,7 +206,7 @@ export function ViewMenu<T extends string>({
                                 placeholder={`Search ${list.label.toLowerCase()}`}
                                 aria-label={`Search ${list.label.toLowerCase()}`}
                                 autoFocus
-                                className="mb-1 h-8 w-full shrink-0 rounded-md border border-[#2E2D2C] bg-[#181818] px-2.5 text-[13px] text-[#EDEDEF] placeholder:text-[#6B6A69] outline-none focus:border-[#3A3A3A]"
+                                className="mb-1 h-8 w-full shrink-0 rounded-md border border-[#2E2D2C] bg-[#181818] px-2.5 text-[13px] text-[#EDEDEF] placeholder:text-[#6B6A69] outline-none focus:border-[#5A5A5A]"
                             />
                         )}
                         <div className="flex flex-col overflow-y-auto no-scrollbar">
@@ -229,7 +229,7 @@ export function ViewMenu<T extends string>({
                             ))}
                             {search.isSearching && search.options.length === 0 && (
                                 <div className="px-2.5 py-[5px] text-[13px] text-[#6B6A69]">
-                                    No matches
+                                    No results
                                 </div>
                             )}
                         </div>
@@ -296,7 +296,10 @@ export function ViewMenu<T extends string>({
                     ref={menuRef}
                     role="menu"
                     aria-label="Sort and filter"
-                    className={cn(sessionMenuPanelClass, 'absolute right-0 top-full z-50 mt-2')}
+                    className={cn(
+                        sessionMenuPanelClass,
+                        'absolute right-0 top-full z-50 mt-2 origin-top-right'
+                    )}
                 >
                     {listRow(sortList)}
                     {toggles.map((toggle) => (
@@ -370,7 +373,7 @@ export function ViewMenu<T extends string>({
                             ))}
                             {search.isSearching && search.options.length === 0 && (
                                 <div className="px-2.5 py-2.5 text-[14px] text-[#6B6A69]">
-                                    No matches
+                                    No results
                                 </div>
                             )}
                         </>

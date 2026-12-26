@@ -50,7 +50,7 @@ const ArrowButton: React.FC<{ label: string; disabled: boolean; onClick: () => v
                 'flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors outline-none focus-visible:ring-1 focus-visible:ring-[#8E8D8C] max-md:h-8 max-md:w-8',
                 disabled
                     ? 'bg-[#2C2C2E] text-[#4A4A4A] cursor-default'
-                    : 'bg-[#D6D5D4] text-black hover:bg-white cursor-pointer'
+                    : 'btn-press bg-[#D6D5D4] text-black hover:bg-white cursor-pointer'
             )}
         >
             <Icons.ArrowRight className="h-3.5 w-3.5 stroke-[2px]" />
@@ -194,7 +194,7 @@ export const CommentBox: React.FC<{
                                 disabled={!hasText}
                                 className={cn(
                                     textButtonClass,
-                                    'disabled:cursor-default disabled:opacity-40 disabled:hover:text-[#8E8D8C]'
+                                    'disabled:cursor-default disabled:opacity-50 disabled:hover:text-[#8E8D8C]'
                                 )}
                             >
                                 Send now
@@ -210,7 +210,7 @@ export const CommentBox: React.FC<{
 
 const MENU_WIDTH = 128
 
-/** the ⋯ of a saved comment: Edit and Delete in a small menu kept in view (not cut by the code pane) */
+/** the ⋯ of a saved comment: Edit and Discard in a small menu kept in view (not cut by the code pane) */
 const DraftMenu: React.FC<{ onEdit: () => void; onDelete: () => void }> = ({
     onEdit,
     onDelete,
@@ -268,7 +268,7 @@ const DraftMenu: React.FC<{ onEdit: () => void; onDelete: () => void }> = ({
                 aria-expanded={isOpen}
                 onClick={toggle}
                 className={cn(
-                    'flex h-6 w-6 items-center justify-center rounded-[6px] text-[#8E8D8C] opacity-0 transition-opacity hover:bg-white/10 hover:text-[#EDEDEF] group-hover/draft:opacity-100 focus-visible:opacity-100 focus-visible:bg-white/10 outline-none cursor-pointer [@media(hover:none)]:opacity-100 max-md:h-8 max-md:w-8',
+                    'flex h-6 w-6 items-center justify-center rounded-[6px] text-[#8E8D8C] opacity-0 transition-opacity hover:bg-white/10 active:bg-white/10 hover:text-[#EDEDEF] group-hover/draft:opacity-100 focus-visible:opacity-100 focus-visible:bg-white/10 outline-none cursor-pointer [@media(hover:none)]:opacity-100 max-md:h-8 max-md:w-8',
                     isOpen && 'bg-white/10 text-[#EDEDEF] opacity-100'
                 )}
             >
@@ -299,7 +299,7 @@ const DraftMenu: React.FC<{ onEdit: () => void; onDelete: () => void }> = ({
                             className={cn(menuRowClass, 'text-[#F87171]')}
                         >
                             <Trash2 className={menuIconClass} />
-                            Delete
+                            Discard
                         </button>
                     </div>,
                     document.body
@@ -316,7 +316,7 @@ export const savedCardClass =
  * A saved comment (review CaB4w3o48ULcjs1vjC6vMb): the box it was typed in stays where it
  * was and turns read only (CM1-B). The grey line under the text says its state, "Pending"
  * until the review goes, and the lines only when they changed or for a whole file (CM2-B).
- * A click on the text edits it, the ⋯ has Edit and Delete. A comment of the last review sent
+ * A click on the text edits it, the ⋯ has Edit and Discard. A comment of the last review sent
  * says "Sent · View in chat", which opens its review card in the chat (CM4-B).
  */
 export const DraftCard: React.FC<{

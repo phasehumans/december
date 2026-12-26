@@ -158,4 +158,98 @@ describe('inbox popover', () => {
         expect(all).toHaveBeenCalled()
         expect(screen.queryByRole('menu')).toBeNull()
     })
+
+    test('N1: a failed load says so and has Try again, not the empty inbox', async () => {
+        const list = spyOn(notificationAPI, 'getNotifications').mockRejectedValue(
+            new Error('server error')
+        )
+        spies.push(
+            list,
+            spyOn(notificationAPI, 'getUnreadCount').mockResolvedValue({ count: 0 } as never)
+        )
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        render(
+            <QueryClientProvider client={client}>
+                <MemoryRouter initialEntries={['/']}>
+                    <Harness onClose={() => undefined} />
+                </MemoryRouter>
+            </QueryClientProvider>
+        )
+        expect(await screen.findByText('Could not load the inbox')).toBeDefined()
+        expect(screen.queryByText('No notifications')).toBeNull()
+        list.mockResolvedValue({
+            notifications: [item({})],
+            pagination: { total: 1, page: 1, limit: 20, totalPages: 1 },
+        } as never)
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+        })
+        expect(await screen.findByText('Fix login')).toBeDefined()
+        expect(screen.queryByText('Could not load the inbox')).toBeNull()
+    })
+
+    test('N2: the unread dot is not in the part that hides under the mouse', async () => {
+        await show([item({})])
+        await screen.findByText('Fix login')
+        const dot = screen.getByLabelText('Unread')
+        let node: HTMLElement | null = dot
+        while (node && node.getAttribute('data-testid') !== 'inbox-row') {
+            expect(node.className).not.toContain('group-hover/notif:hidden')
+            node = node.parentElement
+        }
+        // the dot comes before the × in the same group
+        const close = screen.getByRole('button', { name: 'Delete notification' })
+        expect(dot.parentElement).toBe(close.parentElement)
+        expect(dot.compareDocumentPosition(close) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    test('N4: a delete that fails says why at the top of the list', async () => {
+        spies.push(spyOn(notificationAPI, 'deleteNotification').mockRejectedValue(new Error('no')))
+        await show([item({})])
+        await screen.findByText('Fix login')
+        expect(screen.queryByRole('status')).toBeNull()
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Delete notification' }))
+        })
+        expect((await screen.findByRole('status')).textContent).toBe(
+            'Could not delete the notification'
+        )
+    })
+
+    test('N4: mark all read and delete all read that fail say why', async () => {
+        spies.push(
+            spyOn(notificationAPI, 'markAllAsRead').mockRejectedValue(new Error('no')),
+            spyOn(notificationAPI, 'deleteAllRead').mockRejectedValue(new Error('no'))
+        )
+        await show([item({})])
+        await screen.findByText('Fix login')
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'More options' }))
+        })
+        await act(async () => {
+            fireEvent.click(screen.getByRole('menuitem', { name: 'Mark all read' }))
+        })
+        expect((await screen.findByRole('status')).textContent).toBe('Could not mark all as read')
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'More options' }))
+        })
+        await act(async () => {
+            fireEvent.click(screen.getByRole('menuitem', { name: 'Delete all read' }))
+        })
+        expect(await screen.findByText('Could not delete the read notifications')).toBeDefined()
+    })
+
+    test('N6: an open notification shows "Today, <time>" like the phone', async () => {
+        spies.push(spyOn(notificationAPI, 'markAsRead').mockResolvedValue({} as never))
+        const at = new Date()
+        await show([
+            item({ title: 'Your credits are low', link: null, createdAt: at.toISOString() }),
+        ])
+        const title = await screen.findByText('Your credits are low')
+        await act(async () => {
+            fireEvent.click(title)
+        })
+        const time = at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+        expect(screen.getByText(`Today, ${time}`)).toBeDefined()
+    })
 })

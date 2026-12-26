@@ -247,6 +247,23 @@ describe('the model menu on desktop', () => {
         expect(box.queryByRole('menu', { name: 'Models' })).toBeNull()
     })
 
+    test('Escape closes the menu and picks nothing', () => {
+        const onSelectModel = mock((_m: string, _p?: string, _s?: string) => {})
+        const onSelectLevel = mock((_level: string) => {})
+        const { container } = footer({ onSelectModel, onSelectLevel })
+        const box = within(container)
+        fireEvent.click(box.getByRole('button', { name: 'Select model' }))
+        expect(box.queryByRole('menu', { name: 'Models' })).not.toBeNull()
+        fireEvent.keyDown(document.body, { key: 'Escape' })
+        expect(box.queryByRole('menu', { name: 'Models' })).toBeNull()
+        expect(onSelectModel).not.toHaveBeenCalled()
+        expect(onSelectLevel).not.toHaveBeenCalled()
+        // another key does not close it
+        fireEvent.click(box.getByRole('button', { name: 'Select model' }))
+        fireEvent.keyDown(document.body, { key: 'a' })
+        expect(box.queryByRole('menu', { name: 'Models' })).not.toBeNull()
+    })
+
     test('a pick of a level calls onSelectLevel once, picks no model and closes the menu', () => {
         const onSelectLevel = mock((_level: string) => {})
         const onSelectModel = mock((_m: string, _p?: string, _s?: string) => {})

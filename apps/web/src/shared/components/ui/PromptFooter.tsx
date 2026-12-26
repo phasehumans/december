@@ -57,8 +57,12 @@ interface PromptFooterProps {
     onStop?: () => void
     /** the stop was sent and the run has not ended yet: the button waits */
     isStopping?: boolean
+    /** the files of a send are stored now: Send waits with its spinner (review C1) */
+    isUploading?: boolean
     onVoiceTranscript?: (text: string) => void
     onVoiceStateChange?: (isListening: boolean) => void
+    /** the browser turned the microphone off, with its error code (review C5) */
+    onVoiceError?: (error: string) => void
     isAuthenticated?: boolean
     onOpenAuth?: () => void
     /** types "@repos:" and so on into the box. used when a row has no pick handler */
@@ -87,9 +91,9 @@ interface PromptFooterProps {
 }
 
 const iconButtonClass =
-    'flex items-center justify-center w-8 h-8 rounded-full text-[#8F8E8D] transition-colors hover:bg-white/[0.06] hover:text-white outline-none cursor-pointer touch-manipulation'
+    'flex items-center justify-center w-8 h-8 rounded-full text-[#8F8E8D] transition-colors hover:bg-white/[0.06] active:bg-white/[0.06] hover:text-white outline-none cursor-pointer touch-manipulation'
 const tooltipClass =
-    'absolute bottom-[calc(100%+6px)] z-50 hidden group-hover/btn:flex items-center gap-1.5 bg-[#1F1F1F] border border-[#282828] px-2 py-0.5 rounded-[6px] shadow-none whitespace-nowrap animate-popover-in pointer-events-none'
+    'absolute bottom-[calc(100%+6px)] z-50 hidden group-hover/btn:flex items-center gap-1.5 bg-[#1F1F1F] border border-[#282828] px-2 py-0.5 rounded-[6px] shadow-none whitespace-nowrap animate-tooltip-in pointer-events-none'
 const plusIconClass = 'w-4 h-4 text-[#8F8E8D]'
 /** the filled circle of + and /: smaller than the 32px tap area */
 const circleClass =
@@ -119,8 +123,10 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
     sendWhileLoading,
     onStop,
     isStopping = false,
+    isUploading = false,
     onVoiceTranscript,
     onVoiceStateChange,
+    onVoiceError,
     isAuthenticated,
     onOpenAuth,
     onOptionSelect,
@@ -141,8 +147,9 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
     onPickSecret,
     onPickSkill,
 }) => {
-    // during a run the send button is off, but not in a session that takes new messages
-    const sendBlocked = isLoading && !sendWhileLoading
+    // during a run the send button is off, but not in a session that takes new messages.
+    // review C1: it also waits, with its spinner, while the files of a send are stored
+    const sendBlocked = (isLoading && !sendWhileLoading) || isUploading
     const navigate = useNavigate()
     const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false)
     const [plusMenuPosition, setPlusMenuPosition] = useState<'top' | 'bottom'>('bottom')
@@ -166,6 +173,7 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
         onTranscript: (text) => {
             onVoiceTranscript?.(text)
         },
+        onError: onVoiceError,
     })
 
     useEffect(() => {
@@ -364,7 +372,9 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
         return () => document.removeEventListener('mousedown', handleClickOutside)
     }, [])
 
-    const buttonSize = 'w-8 h-8'
+    // 32px to see. on a touch screen the tap area is 44px tall (A8). the buttons are 2px
+    // apart, so each takes 1px of that gap and no part of its neighbour
+    const buttonSize = 'relative tap-area [--tap:6px] [--tap-l:1px] w-8 h-8'
     const micButton = (
         <div className="relative group/btn">
             <button
@@ -378,37 +388,46 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                     toggleListening()
                 }}
                 className={cn(
-                    'flex items-center justify-center rounded-full transition-colors outline-none touch-manipulation',
+                    'flex items-center justify-center rounded-full transition-colors outline-none touch-manipulation cursor-pointer [--tap-r:1px]',
                     buttonSize,
                     isListening
                         ? 'bg-white/10 text-white'
-                        : 'text-[#8F8E8D] hover:bg-white/[0.06] hover:text-white'
+                        : 'text-[#8F8E8D] hover:bg-white/[0.06] active:bg-white/[0.06] hover:text-white'
                 )}
             >
                 <Icons.Microphone className="w-[14px] h-[14px] stroke-[2.5px] relative z-10" />
             </button>
-            <div className="absolute bottom-[calc(100%+6px)] right-0 z-50 hidden group-hover/btn:flex items-center gap-1.5 bg-[#1F1F1F] border border-[#282828] px-2 py-0.5 rounded-[6px] shadow-none whitespace-nowrap animate-popover-in pointer-events-none">
+            <div className="absolute bottom-[calc(100%+6px)] right-0 z-50 hidden group-hover/btn:flex items-center gap-1.5 bg-[#1F1F1F] border border-[#282828] px-2 py-0.5 rounded-[6px] shadow-none whitespace-nowrap animate-tooltip-in pointer-events-none">
                 <span className="text-[12px] font-medium text-[#EDEDEF]">
                     {isListening ? 'Stop listening' : 'Record voice prompt'}
                 </span>
             </div>
         </div>
     )
+    // review C6: the tooltip of the app, as on the microphone, not the one of the browser
     const stopButton = (
-        <button
-            type="button"
-            aria-label={isStopping ? 'Stopping' : 'Stop'}
-            title={isStopping ? 'Stopping' : 'Stop'}
-            onClick={onStop}
-            disabled={isStopping}
-            className={cn(
-                'flex items-center justify-center rounded-full bg-[#2A2928] text-[#D6D5D4] transition-colors duration-200 outline-none touch-manipulation',
-                isStopping ? 'opacity-50 cursor-default' : 'hover:bg-[#333231]',
-                buttonSize
-            )}
-        >
-            <span className="block w-2.5 h-2.5 rounded-[2px] bg-current" />
-        </button>
+        <div className="relative group/btn">
+            <button
+                type="button"
+                aria-label={isStopping ? 'Stopping' : 'Stop'}
+                onClick={onStop}
+                disabled={isStopping}
+                className={cn(
+                    'flex items-center justify-center rounded-full bg-[#2A2928] text-[#D6D5D4] transition-colors duration-200 outline-none touch-manipulation',
+                    isStopping
+                        ? 'opacity-50 cursor-default'
+                        : 'btn-press hover:bg-[#333231] cursor-pointer',
+                    buttonSize
+                )}
+            >
+                <span className="block w-2.5 h-2.5 rounded-[2px] bg-current" />
+            </button>
+            <div className="absolute bottom-[calc(100%+6px)] right-0 z-50 hidden group-hover/btn:flex items-center gap-1.5 bg-[#1F1F1F] border border-[#282828] px-2 py-0.5 rounded-[6px] shadow-none whitespace-nowrap animate-tooltip-in pointer-events-none">
+                <span className="text-[12px] font-medium text-[#EDEDEF]">
+                    {isStopping ? 'Stopping' : 'Stop'}
+                </span>
+            </div>
+        </div>
     )
     const sendButton = (
         <div className="relative group/submitbtn">
@@ -420,8 +439,8 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                     'flex items-center justify-center rounded-full transition-colors duration-200 outline-none touch-manipulation',
                     buttonSize,
                     hasInput && !sendBlocked
-                        ? 'bg-[#D6D5D4] text-black hover:bg-white'
-                        : 'bg-[#2A2928] text-[#6E6D6C] cursor-not-allowed'
+                        ? 'btn-press bg-[#D6D5D4] text-black hover:bg-white cursor-pointer'
+                        : 'bg-[#2A2928] text-[#6E6D6C] cursor-default'
                 )}
             >
                 {sendBlocked ? (
@@ -430,9 +449,15 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                     <Icons.ArrowRight className="w-4 h-4 stroke-[2px]" />
                 )}
             </button>
-            <div className="absolute bottom-[calc(100%+6px)] right-0 z-50 hidden group-hover/submitbtn:flex items-center gap-1.5 bg-[#1F1F1F] border border-[#282828] px-2 py-0.5 rounded-[6px] shadow-none whitespace-nowrap animate-popover-in pointer-events-none">
+            <div className="absolute bottom-[calc(100%+6px)] right-0 z-50 hidden group-hover/submitbtn:flex items-center gap-1.5 bg-[#1F1F1F] border border-[#282828] px-2 py-0.5 rounded-[6px] shadow-none whitespace-nowrap animate-tooltip-in pointer-events-none">
                 <span className="text-[12px] font-medium text-[#EDEDEF]">
-                    {!hasInput ? 'Prompt required' : sendBlocked ? 'Generating…' : 'Enter to send'}
+                    {isUploading
+                        ? 'Uploading…'
+                        : !hasInput
+                          ? 'Prompt required'
+                          : sendBlocked
+                            ? 'Generating…'
+                            : 'Enter to send'}
                 </span>
             </div>
         </div>
@@ -480,11 +505,19 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                             }}
                             aria-label="Add"
                             aria-expanded={isPlusMenuOpen}
-                            className={cn(iconButtonClass, 'group/plus hover:bg-transparent')}
+                            className={cn(
+                                iconButtonClass,
+                                'group/plus hover:bg-transparent active:bg-transparent'
+                            )}
                         >
                             {/* the only filled button on the left. the circle is smaller than
                                 the 32px tap area, so it does not weigh more than the icons */}
-                            <span className={cn(circleClass, 'group-hover/plus:bg-white/10')}>
+                            <span
+                                className={cn(
+                                    circleClass,
+                                    'group-hover/plus:bg-white/10 group-active/plus:bg-white/10'
+                                )}
+                            >
                                 <Icons.Plus className="w-4 h-4 stroke-[2.5px]" />
                             </span>
                         </button>
@@ -516,7 +549,8 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                                 }}
                                 className={cn(
                                     iconButtonClass,
-                                    !isPhone && 'group/slash hover:bg-transparent'
+                                    !isPhone &&
+                                        'group/slash hover:bg-transparent active:bg-transparent'
                                 )}
                             >
                                 {isPhone ? (
@@ -525,7 +559,10 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                                 ) : (
                                     // desktop: the same circle, size and line weight as +
                                     <span
-                                        className={cn(circleClass, 'group-hover/slash:bg-white/10')}
+                                        className={cn(
+                                            circleClass,
+                                            'group-hover/slash:bg-white/10 group-active/slash:bg-white/10'
+                                        )}
                                     >
                                         <SlashGlyph className="w-4 h-4 stroke-[2.5px]" />
                                     </span>

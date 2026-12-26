@@ -773,7 +773,7 @@ describe('folders (FL3)', () => {
         await openedText(/export const util/)
         await openMenu('src/lib')
         fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
-        expect(screen.getByText('Delete lib?')).toBeTruthy()
+        expect(screen.getByText('Delete lib')).toBeTruthy()
         expect(screen.getByText(/everything in it/)).toBeTruthy()
         expect(callsOf('delete-folder')).toHaveLength(0)
         fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
@@ -1174,13 +1174,16 @@ describe('the Editor follows the machine (files not shown, 2026-12-14)', () => {
 
     test('a file that is not there says so, it is not shown empty', async () => {
         renderEditor({ request: { path: 'src/gone.ts', id: 1 } })
-        expect(
-            await screen.findByText(
-                'This file is not there. It was deleted, or it links outside the project.',
-                undefined,
-                { timeout: 3000 }
-            )
-        ).toBeTruthy()
+        // review R10: the title and "Try again" of the other tabs, and the reason of the
+        // server under the title
+        const reason = await screen.findByText(
+            'This file is not there. It was deleted, or it links outside the project.',
+            undefined,
+            { timeout: 3000 }
+        )
+        const state = reason.closest('[data-testid="workspace-empty-state"]') as HTMLElement
+        expect(within(state).getByText('Could not load the file')).toBeTruthy()
+        expect(within(state).getByRole('button', { name: 'Try again' })).toBeTruthy()
     })
 })
 

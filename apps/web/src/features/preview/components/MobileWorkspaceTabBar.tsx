@@ -27,8 +27,8 @@ const tabClass = (isActive: boolean) =>
     cn(
         'group inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[12px] font-normal transition-colors outline-none select-none relative cursor-pointer border-none shrink-0 w-auto',
         isActive
-            ? 'bg-[#202020] text-white shadow-none font-medium'
-            : 'bg-transparent text-[#91908F] hover:text-[#EDEDED] hover:bg-white/[0.04]'
+            ? 'bg-[#262626] text-white shadow-none font-medium'
+            : 'bg-transparent text-[#91908F] hover:text-[#EDEDED] hover:bg-white/[0.04] active:bg-white/[0.04]'
     )
 
 const AddRows: React.FC<{
@@ -77,10 +77,14 @@ export const MobileWorkspaceTabBar: React.FC<{
         tab?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
     }, [activeTab])
     return (
-        <div className="shrink-0 bg-[#141414] px-3 py-1.5 z-30">
+        <div className="shrink-0 bg-[#141414] px-3 z-30">
+            {/* the 6px above and under the tabs are inside the scrolling row: a row that
+                scrolls cuts the tap area of its tabs, and the x takes taps 36px tall (A8).
+                A25: 1px more on each side with no change of the layout, so a 26px tab takes
+                taps 40px tall */}
             <div
                 ref={rowRef}
-                className="flex items-center gap-1 overflow-x-auto no-scrollbar justify-start"
+                className="flex items-center gap-1 overflow-x-auto no-scrollbar justify-start py-[7px] -my-px"
             >
                 {tabs.map(({ id, count }) => {
                     const isActive = activeTab === id
@@ -93,8 +97,8 @@ export const MobileWorkspaceTabBar: React.FC<{
                                 data-testid={`mobile-tab-${id}`}
                                 onClick={() => onSelect(id)}
                                 className={cn(
-                                    'inline-flex items-center gap-1.5 py-1 pl-2.5 outline-none cursor-pointer',
-                                    removable ? 'pr-1' : 'pr-2.5'
+                                    'relative tap-area [--tap:7px] [--tap-l:2px] [--tap-r:2px] inline-flex items-center gap-1.5 py-1 pl-2.5 outline-none cursor-pointer',
+                                    removable ? 'pr-1 [--tap-r:0px]' : 'pr-2.5'
                                 )}
                             >
                                 <span className="truncate">{label}</span>
@@ -118,7 +122,7 @@ export const MobileWorkspaceTabBar: React.FC<{
                                     onClick={() => onRemove(id as AddableMobileTab)}
                                     className={cn(
                                         iconButtonClass,
-                                        'mr-1 h-5 w-5 text-[#8E8D8C] hover:text-white outline-none'
+                                        'relative tap-area mr-1 h-5 w-5 text-[#8E8D8C] hover:text-white outline-none'
                                     )}
                                 >
                                     <X className="h-3 w-3" />
@@ -135,7 +139,8 @@ export const MobileWorkspaceTabBar: React.FC<{
                         onClick={() => setIsAddOpen(true)}
                         className={cn(
                             iconButtonClass,
-                            'h-6 w-6 shrink-0 text-[#91908F] hover:text-[#EDEDED] outline-none'
+                            // A25: 24px to look at, 40px to tap; the last tab is 4px away
+                            'relative tap-area [--tap-l:2px] [--tap-r:14px] h-6 w-6 shrink-0 text-[#91908F] hover:text-[#EDEDED] outline-none'
                         )}
                     >
                         <Plus className="h-3.5 w-3.5" />

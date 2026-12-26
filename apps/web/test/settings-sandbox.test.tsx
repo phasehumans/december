@@ -178,7 +178,7 @@ describe('sandbox settings page (#637)', () => {
 
             // repository, time and cost are their own cells, on phones and on desktop
             const first = runRow('session-1')
-            for (const text of ['fix-login-redirect', 'acme/web', '38 min', '$0.21']) {
+            for (const text of ['fix-login-redirect', 'acme/web', '38m', '$0.21']) {
                 expect(within(first).getAllByText(text)).toHaveLength(2)
             }
             const second = runRow('session-2')
@@ -186,7 +186,7 @@ describe('sandbox settings page (#637)', () => {
                 expect(within(second).getAllByText(text)).toHaveLength(2)
             }
             // the old one-line detail is gone
-            expect(screen.queryByText('acme/web · 38 min · $0.21')).toBeNull()
+            expect(screen.queryByText('acme/web · 38m · $0.21')).toBeNull()
             expect(screen.queryByText(/ · \$/)).toBeNull()
         })
 
@@ -199,7 +199,7 @@ describe('sandbox settings page (#637)', () => {
             expect(Array.from(desktop.children).map((cell) => cell.textContent)).toEqual([
                 'fix-login-redirect',
                 'acme/web',
-                '38 min',
+                '38m',
                 '$0.21',
                 'Stop',
             ])
@@ -240,7 +240,7 @@ describe('sandbox settings page (#637)', () => {
             ])
             expect(Array.from(secondLine!.children).map((c) => c.textContent)).toEqual([
                 'acme/web',
-                '38 min',
+                '38m',
             ])
             expect(
                 within(phone).getByRole('button', { name: 'Stop fix-login-redirect' })
@@ -263,7 +263,7 @@ describe('sandbox settings page (#637)', () => {
             expect((await screen.findAllByText('Untitled session')).length).toBe(2)
             const row = runRow('session-3')
             expect(within(row).getAllByText('-')).toHaveLength(2)
-            expect(within(row).getAllByText('2 h 5 min')).toHaveLength(2)
+            expect(within(row).getAllByText('2h 05m')).toHaveLength(2)
             expect(within(row).getAllByText('$12.34')).toHaveLength(2)
             expect(stopButtons('Untitled session')).toHaveLength(2)
             expect(screen.getByTestId('section-count').textContent).toBe('1')
@@ -303,14 +303,14 @@ describe('sandbox settings page (#637)', () => {
             })
             wrap(<ProfileSandboxSettings />)
 
-            expect(await screen.findByText('Could not load the running computers.')).toBeDefined()
+            expect(await screen.findByText('Could not load the running computers')).toBeDefined()
             // the limits still load on their own
             expect(await screen.findByRole('radio', { name: '10 min' })).toBeDefined()
 
             fail = false
             fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
             expect((await screen.findAllByText('fix-login-redirect')).length).toBe(2)
-            expect(screen.queryByText('Could not load the running computers.')).toBeNull()
+            expect(screen.queryByText('Could not load the running computers')).toBeNull()
         })
 
         test('reads the list again when the window gets focus', async () => {
@@ -345,7 +345,7 @@ describe('sandbox settings page (#637)', () => {
             await waitFor(() => expect(sandboxAPI.getRunning).toHaveBeenCalledTimes(2))
 
             expect(countOf('fix-login-redirect')).toBe(2)
-            expect(screen.queryByText('Could not load the running computers.')).toBeNull()
+            expect(screen.queryByText('Could not load the running computers')).toBeNull()
         })
     })
 
@@ -448,8 +448,8 @@ describe('sandbox settings page (#637)', () => {
             expect(
                 stopButtons('fix-login-redirect').map((b) => [b.disabled, b.textContent])
             ).toEqual([
-                [true, 'Stopping'],
-                [true, 'Stopping'],
+                [true, 'Stopping…'],
+                [true, 'Stopping…'],
             ])
             for (const b of stopButtons('fix-login-redirect')) fireEvent.click(b)
             expect(stops).toEqual(['session-1'])
@@ -515,7 +515,7 @@ describe('sandbox settings page (#637)', () => {
             }
             // on phones the error replaces the repository and time line of that row only
             expect(within(rowPart('session-1', 'phone')).queryByText('acme/web')).toBeNull()
-            expect(within(rowPart('session-1', 'phone')).queryByText('38 min')).toBeNull()
+            expect(within(rowPart('session-1', 'phone')).queryByText('38m')).toBeNull()
             expect(within(rowPart('session-2', 'phone')).getByText('acme/api')).toBeDefined()
             // on desktop it shows under the title, and the cells stay
             expect(within(rowPart('session-1', 'desktop')).getByText('acme/web')).toBeDefined()
@@ -575,14 +575,14 @@ describe('sandbox settings page (#637)', () => {
             wrap(<ProfileSandboxSettings />)
             await screen.findAllByText('waiting-run')
             expect(within(runRow('session-1')).getAllByText('Working')).toHaveLength(2)
-            expect(within(runRow('session-3')).getAllByText('Stops in 6 min')).toHaveLength(2)
+            expect(within(runRow('session-3')).getAllByText('Stops in 6m')).toHaveLength(2)
         })
 
         test('Stop all asks first, then stops every sandbox with one request', async () => {
             wrap(<ProfileSandboxSettings />)
             await screen.findAllByText('fix-login-redirect')
             fireEvent.click(screen.getByRole('button', { name: 'Stop all' }))
-            expect(await screen.findByText('Stop all 2 computers?')).toBeDefined()
+            expect(await screen.findByText('Stop all 2 computers')).toBeDefined()
             expect(stopAllCalls).toBe(0)
 
             const confirm = screen
@@ -715,7 +715,7 @@ describe('sandbox settings page (#637)', () => {
             })
             wrap(<ProfileSandboxSettings />)
 
-            expect(await screen.findByText('Could not load the settings.')).toBeDefined()
+            expect(await screen.findByText('Could not load the settings')).toBeDefined()
             expect(screen.queryByRole('radio', { name: '10 min' })).toBeNull()
             // the running list still shows
             expect(countOf('fix-login-redirect')).toBe(2)
@@ -723,7 +723,7 @@ describe('sandbox settings page (#637)', () => {
             fail = false
             fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
             expect(await screen.findByRole('radio', { name: '10 min' })).toBeDefined()
-            expect(screen.queryByText('Could not load the settings.')).toBeNull()
+            expect(screen.queryByText('Could not load the settings')).toBeNull()
         })
 
         test('the skeleton preview flag shows both skeletons', async () => {
@@ -829,14 +829,14 @@ describe('formatRunTime', () => {
     const at = (minutes: number) => new Date(start).getTime() + minutes * MINUTE
 
     test('minutes under an hour, then hours and minutes', () => {
-        expect(formatRunTime(start, at(0))).toBe('0 min')
-        expect(formatRunTime(start, at(59))).toBe('59 min')
-        expect(formatRunTime(start, at(60))).toBe('1 h 0 min')
-        expect(formatRunTime(start, at(26 * 60 + 5))).toBe('26 h 5 min')
+        expect(formatRunTime(start, at(0))).toBe('0m')
+        expect(formatRunTime(start, at(59))).toBe('59m')
+        expect(formatRunTime(start, at(60))).toBe('1h 00m')
+        expect(formatRunTime(start, at(26 * 60 + 5))).toBe('26h 05m')
     })
 
-    test('a start in the future (a clock that is off) reads 0 min', () => {
-        expect(formatRunTime(start, at(-5))).toBe('0 min')
+    test('a start in the future (a clock that is off) reads 0m', () => {
+        expect(formatRunTime(start, at(-5))).toBe('0m')
     })
 })
 
@@ -855,13 +855,13 @@ describe('formatStopTime', () => {
     test('starting, working, then the minutes left', () => {
         expect(formatStopTime({ ...base, sandboxStatus: 'STARTING' }, now)).toBe('Starting')
         expect(formatStopTime({ ...base, working: true, stopsAt: null }, now)).toBe('Working')
-        expect(formatStopTime({ ...base, stopsAt: inMinutes(0.5) }, now)).toBe('Stops in 1 min')
-        expect(formatStopTime({ ...base, stopsAt: inMinutes(75) }, now)).toBe('Stops in 1 h 15 min')
+        expect(formatStopTime({ ...base, stopsAt: inMinutes(0.5) }, now)).toBe('Stops in 1m')
+        expect(formatStopTime({ ...base, stopsAt: inMinutes(75) }, now)).toBe('Stops in 1h 15m')
     })
 
     test('a time that is up reads Soon, and an old server gets the run time', () => {
         expect(formatStopTime({ ...base, stopsAt: inMinutes(-2) }, now)).toBe('Stops soon')
-        expect(formatStopTime(base, now)).toBe('10 min')
+        expect(formatStopTime(base, now)).toBe('10m')
     })
 })
 

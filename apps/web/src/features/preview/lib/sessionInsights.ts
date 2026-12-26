@@ -1,9 +1,9 @@
 import type { Message } from '@/features/chat/types'
 import type { SessionUsageTotals } from '@/features/sessions/api/session'
 
-import { formatElapsed } from '@/features/chat/lib/activity'
 import { summarizeFileChanges, type FilesSummary } from '@/features/chat/lib/toolSteps'
 import { groupChatRows, turnDurationMs } from '@/features/chat/lib/turnItems'
+import { formatSpan } from '@/shared/lib/format'
 
 /** a count of tokens, short: "512", "86.2k", "500k", "1.2M" */
 export const shortTokens = (tokens: number): string => {
@@ -14,11 +14,8 @@ export const shortTokens = (tokens: number): string => {
     return String(tokens)
 }
 
-/** the time worked, as the Worked row says it: "40s", "18m 40s"; "1h 15m" from an hour up */
-export const formatWorked = (ms: number): string => {
-    const minutes = Math.floor(ms / 60_000)
-    return minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : formatElapsed(ms)
-}
+/** the time worked, as the Worked row says it: "40s", "18m 40s"; "1h 05m" from an hour up */
+export const formatWorked = (ms: number): string => formatSpan(ms)
 
 /**
  * The time December worked in a chat: each turn's time (the same time its Worked row

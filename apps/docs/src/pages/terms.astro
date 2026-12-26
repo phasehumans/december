@@ -28,11 +28,11 @@ import BaseLayout from '../layouts/BaseLayout.astro';
     <!-- Article Layout: Spans full width matching landing page & docs structure -->
     <article class="w-full min-w-0">
       <!-- Document Header -->
-      <header class="mb-8 max-w-3xl min-w-0">
+      <header class="mb-8 max-w-[720px] min-w-0">
         <h1 class="text-2xl sm:text-3xl font-medium tracking-tight text-[#090a0f] leading-snug">
           Terms of service
         </h1>
-        <p class="mt-1.5 font-mono text-xs text-[#64748b]">Last updated 25 December 2026</p>
+        <p class="mt-1.5 font-mono text-xs text-[#64748b]">Last updated 26 December 2026</p>
         <p class="mt-2.5 text-sm sm:text-[15px] text-[#52525b] leading-relaxed">
           These Terms govern your use of the December CLI, web applications, and cloud workspaces. We believe in clear, fair rules without unnecessary legal jargon.
         </p>
@@ -83,15 +83,15 @@ import BaseLayout from '../layouts/BaseLayout.astro';
         </section>
 
         <section>
-          <h2>Cloud sandboxes & web previews</h2>
+          <h2>Cloud computers & web previews</h2>
           <p>
-            Cloud workspaces run in private Linux sandboxes from E2B, with automatic web previews. You are responsible for any public preview URLs you create and for keeping secrets or API keys out of public links.
+            Cloud workspaces run on private Linux computers from E2B, with automatic web previews. You are responsible for any public preview URLs you create and for keeping secrets or API keys out of public links.
           </p>
         </section>
 
         <section>
           <h2>Acceptable use</h2>
-          <p>You agree not to use December or its cloud sandboxes to:</p>
+          <p>You agree not to use December or its cloud computers to:</p>
           <ul>
             <li>Create or distribute malware, viruses, or security exploits.</li>
             <li>Perform unauthorized attacks or denial-of-service against systems.</li>
@@ -119,31 +119,25 @@ import BaseLayout from '../layouts/BaseLayout.astro';
       <!-- Navigation & Contact -->
       <div class="mt-14 flex flex-col sm:flex-row items-center justify-between gap-4 font-mono text-xs">
         <span class="text-[#64748b]">
-          Questions? <!--email_off--><a href="mailto:team@trydecember.com" class="text-[#87b2f4] hover:underline">team@trydecember.com</a><!--/email_off-->
+          Questions? <!--email_off--><a href="mailto:team@trydecember.com" class="text-[#0066f5] hover:text-[#090a0f] hover:underline transition-colors">team@trydecember.com</a><!--/email_off-->
         </span>
         <div class="flex flex-wrap items-center justify-center gap-2">
           <a
             href="/privacy/"
-            target="_blank"
-            rel="noopener noreferrer"
             class="group inline-flex items-center gap-1.5 p-2.5 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] text-[#090a0f] transition-all"
           >
-            <span>Privacy Policy</span>
+            <span>Privacy policy</span>
             <span class="text-[#94a3b8] group-hover:text-[#87b2f4] transition-colors">→</span>
           </a>
           <a
             href="/refund/"
-            target="_blank"
-            rel="noopener noreferrer"
             class="group inline-flex items-center gap-1.5 p-2.5 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] text-[#090a0f] transition-all"
           >
-            <span>Refund Policy</span>
+            <span>Refund policy</span>
             <span class="text-[#94a3b8] group-hover:text-[#87b2f4] transition-colors">→</span>
           </a>
           <a
             href="/contact/"
-            target="_blank"
-            rel="noopener noreferrer"
             class="group inline-flex items-center gap-1.5 p-2.5 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] text-[#090a0f] transition-all"
           >
             <span>Contact</span>

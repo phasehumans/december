@@ -18,6 +18,7 @@ import { ProblemsPanel } from './editor/ProblemsPanel'
 import { QuickOpen, type QuickOpenRow } from './editor/QuickOpen'
 import { StatusBar } from './editor/StatusBar'
 import { TabViewSwitch } from './editor/TabViewSwitch'
+import { StartComputerButton } from './StartComputerButton'
 import { WorkspaceCoverState, WorkspaceEmptyState } from './WorkspaceEmptyState'
 
 import type { MachineStatus } from '@/features/preview/api/workspace'
@@ -105,6 +106,7 @@ import {
 import { sessionAPI } from '@/features/sessions/api/session'
 import { listActionButtonClass } from '@/features/sessions/components/ListParts'
 import { menuIconClass } from '@/features/sessions/components/SessionMenu'
+import { errorText } from '@/shared/lib/apiErrorMessage'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
@@ -134,9 +136,6 @@ const DEFAULT_INDENT: EditorIndent = { tabs: false, size: 2 }
 export const AUTO_SAVE_MS = 1000
 // the diff is read again this long after a save, for the change bars (CA3)
 const DIFF_AFTER_SAVE_MS = 800
-
-const errorText = (error: unknown, fallback: string) =>
-    error instanceof Error && error.message ? error.message : fallback
 
 /** the smallest change from one text to another: same start and end are kept */
 const minimalChange = (from: string, to: string) => {
@@ -482,10 +481,16 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
         setActivePath(path)
     }
 
-    const copyPath = React.useCallback((path: string) => {
-        void navigator.clipboard?.writeText(path).catch((error: unknown) => {
+    // true when the path is on the clipboard: the menu row then says "Path copied" (R8)
+    const copyPath = React.useCallback(async (path: string): Promise<boolean> => {
+        try {
+            if (!navigator.clipboard) return false
+            await navigator.clipboard.writeText(path)
+            return true
+        } catch (error) {
             console.warn('[Editor] could not copy the path', error)
-        })
+            return false
+        }
     }, [])
 
     // ---------- the editor ----------
@@ -1337,12 +1342,22 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
     // ---------- the screen ----------
 
     if (!hasMachine) {
-        return <WorkspaceEmptyState art="editor" title="No computer running" />
+        return (
+            <WorkspaceEmptyState art="editor" title="No computer yet">
+                <StartComputerButton sessionId={sessionId} />
+            </WorkspaceEmptyState>
+        )
     }
 
     const isPicture = activeMode === 'picture'
     const isPreview = activeMode === 'preview'
     const isLoaded = Boolean(activePath && loadedPath === activePath)
+    // why the file did not load, in the words of the server ("This file is not there. ..."):
+    // shown under the title. Nothing when there is no more to say than the title
+    const loadReasonText = fileQuery.isError ? errorText(fileQuery.error, '') : ''
+    const loadReason = /^could not load the file\.?$/i.test(loadReasonText.trim())
+        ? ''
+        : loadReasonText
     const showEditor = isLoaded && activeMode === 'text'
     // a paused or starting computer covers the whole tab (P1-A), so only a file that can not be
     // typed in says so
@@ -1473,18 +1488,32 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
             {activePath && isPreview && isLoaded && (
                 <MarkdownPreview text={viewRef.current?.state.doc.toString() ?? ''} />
             )}
-            {activePath &&
-                !isPicture &&
-                !isLoaded &&
-                (fileQuery.isLoading || fileQuery.isError) && (
-                    <EditorLoading
-                        error={
-                            fileQuery.isError
-                                ? errorText(fileQuery.error, 'Could not load the file.')
-                                : null
-                        }
-                    />
-                )}
+            {activePath && !isPicture && !isLoaded && fileQuery.isLoading && <EditorLoading />}
+            {/* review R10: a file that did not load has the drawing, the title and "Try
+                again" of the other tabs. The reason of the server stays, under the title */}
+            {activePath && !isPicture && !isLoaded && fileQuery.isError && (
+                <WorkspaceEmptyState art="loadError" title="Could not load the file">
+                    {loadReason && (
+                        <p
+                            data-testid="editor-load-reason"
+                            className="max-w-[360px] text-[13px] leading-[1.5] text-[#8E8D8C] select-text"
+                        >
+                            {loadReason}
+                        </p>
+                    )}
+                    <button
+                        type="button"
+                        onClick={() => void fileQuery.refetch()}
+                        disabled={fileQuery.isFetching}
+                        className={cn(
+                            listActionButtonClass,
+                            'disabled:opacity-50 disabled:cursor-default'
+                        )}
+                    >
+                        Try again
+                    </button>
+                </WorkspaceEmptyState>
+            )}
             {showEditor && file?.binary && (
                 <div className="absolute inset-0 flex items-center justify-center bg-[var(--ws-bg,#191919)] text-[13px] text-[#8E8D8C]">
                     Binary file
@@ -1512,7 +1541,7 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
                 setPicked(null)
             }}
             style={{ top: picked.top, left: picked.left }}
-            className="absolute z-20 px-2.5 py-1 rounded-[7px] bg-[#262626] text-[12px] font-medium text-white shadow-[0_4px_14px_rgba(0,0,0,0.45)] hover:bg-[#2E2E2E] outline-none cursor-pointer"
+            className="absolute z-20 px-2.5 py-1 rounded-[7px] bg-[#262626] text-[12px] font-medium text-white shadow-[0_4px_14px_rgba(0,0,0,0.45)] hover:bg-[#2E2E2E] active:bg-[#2E2E2E] outline-none cursor-pointer"
         >
             Add to chat
         </button>
@@ -1538,7 +1567,7 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
             onPickedIndexChange={setPickedIndex}
             emptyText={
                 mode === 'commands'
-                    ? 'No matching commands'
+                    ? 'No commands match'
                     : mode === 'symbols'
                       ? 'No symbols'
                       : mode === 'line'
@@ -1547,7 +1576,7 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
                           ? 'Resume the computer to search files'
                           : listQuery.isLoading
                             ? 'Loading…'
-                            : 'No matching files'
+                            : 'No files match'
             }
             onPick={pickQuickRow}
             onClose={() => setIsQuickOpen(false)}
@@ -1584,7 +1613,7 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
                             disabled={isResuming}
                             className={cn(
                                 listActionButtonClass,
-                                'disabled:opacity-60 disabled:cursor-default'
+                                'disabled:opacity-50 disabled:cursor-default'
                             )}
                         >
                             {isResuming ? 'Resuming…' : 'Resume'}

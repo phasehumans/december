@@ -40,7 +40,7 @@ const SANDBOX_LABELS: Record<string, string> = {
 }
 
 /** how long "Copied" shows */
-const COPIED_MS = 2000
+const COPIED_MS = 1500
 /** the most pages of 100 messages read for a session that is not open */
 const MAX_MESSAGE_PAGES = 30
 
@@ -379,7 +379,8 @@ export const SessionInsightsModal: React.FC<SessionInsightsModalProps> = ({
                             onClick={copyId}
                             aria-label={copied ? 'Copied' : 'Copy session ID'}
                             title={copied ? 'Copied' : 'Copy session ID'}
-                            className="inline-flex items-center gap-1 text-[#7B7A79] hover:text-white cursor-pointer transition-colors"
+                            // A25: 14px to look at, 40px to tap on a touch screen
+                            className="relative tap-area [--tap:13px] inline-flex items-center gap-1 text-[#7B7A79] hover:text-white cursor-pointer transition-colors"
                         >
                             {copied ? (
                                 <>

@@ -252,11 +252,22 @@ describe('billing page: balance and states', () => {
         await waitFor(() => expect(view.getByTestId('credit-balance').textContent).toBe('$12.35'))
     })
 
-    test('says so when billing does not load', async () => {
+    test('E7: says so when billing does not load, with Try again and no raw server words', async () => {
         overviewReply = () => json({ success: false, message: 'server down' }, 500)
         const view = renderBilling()
-        await view.findByText('Billing did not load. Reload the page to try again.')
+        await view.findByText('Could not load billing')
         expect(view.queryByRole('button', { name: 'Add credits' })).toBeNull()
+        expect(view.queryByText('server down')).toBeNull()
+
+        overviewReply = () =>
+            json({
+                creditBalance: balance,
+                createdAt: '2026-01-01T00:00:00.000Z',
+                usdToInrRate: 90,
+            })
+        fireEvent.click(view.getByRole('button', { name: 'Try again' }))
+        await view.findByTestId('credit-balance')
+        expect(view.queryByText('Could not load billing')).toBeNull()
     })
 
     test('has no Demo pill: every section is real', async () => {
@@ -308,8 +319,10 @@ describe('billing page: history', () => {
     test('a history that did not load says so, and the balance still shows', async () => {
         transactionsReply = () => json({ success: false, message: 'no' }, 500)
         const view = renderBilling()
-        await view.findByText('History did not load. Reload the page.')
+        // E7: one grey row with Try again; the rest of the page stays
+        await view.findByText('Could not load the history')
         expect(view.getByTestId('credit-balance').textContent).toBe('$40.00')
+        expect(view.getByRole('button', { name: 'Try again' })).toBeTruthy()
     })
 
     test('Next and Previous page through the server with limit and offset', async () => {
@@ -465,10 +478,15 @@ describe('billing page: add credits', () => {
         return view
     }
 
+    const bill = (view: ReturnType<typeof renderBilling>) =>
+        view.getAllByRole('term').map((term) => term.parentElement?.textContent)
+
     test('opens with $10 and the INR price at the rate of the server', async () => {
         const view = await openDialog()
         expect((view.getByLabelText('Amount in US dollars') as HTMLInputElement).value).toBe('10')
-        expect(view.getByText('From $1 to $50 for each payment.')).toBeTruthy()
+        // the limit shows only when the amount is outside it (Q2-a)
+        expect(view.queryByText(/From \$1 to \$50/)).toBeNull()
+        expect(view.getByText(/^Balance: \$/)).toBeTruthy()
         // $10 and the 5% fee, at 90
         expect(view.getByRole('button', { name: 'Pay ₹945' })).toBeTruthy()
     })
@@ -482,19 +500,17 @@ describe('billing page: add credits', () => {
     })
 
     // #668: a 5% fee on top of the credits. the user sees it before the payment
-    test('shows the fee, and the estimate and Pay have the total with the fee', async () => {
+    test('the bill has the credits, the fee and the total, and Pay has the total in INR', async () => {
         const view = await openDialog()
-        expect(view.getByText('Includes a 5% fee ($0.50)')).toBeTruthy()
-        expect(view.getByText('≈ ₹945')).toBeTruthy()
+        expect(bill(view)).toEqual(['Credits$10.00', 'Fee (5%)$0.50', 'Total$10.50'])
         expect(view.getByRole('button', { name: 'Pay ₹945' })).toBeTruthy()
 
         fireEvent.click(view.getByRole('button', { name: '$50' }))
-        expect(view.getByText('Includes a 5% fee ($2.50)')).toBeTruthy()
-        expect(view.getByText('≈ ₹4,725')).toBeTruthy()
+        expect(bill(view)).toEqual(['Credits$50.00', 'Fee (5%)$2.50', 'Total$52.50'])
         expect(view.getByRole('button', { name: 'Pay ₹4,725' })).toBeTruthy()
 
         typeInto(view.getByLabelText('Amount in US dollars'), '1')
-        expect(view.getByText('Includes a 5% fee ($0.05)')).toBeTruthy()
+        expect(bill(view)).toEqual(['Credits$1.00', 'Fee (5%)$0.05', 'Total$1.05'])
         expect(view.getByRole('button', { name: 'Pay ₹94.50' })).toBeTruthy()
     })
 
@@ -508,17 +524,15 @@ describe('billing page: add credits', () => {
         const view = await openDialog()
         // 1050 cents at 92.68 is 97314 paise
         await view.findByRole('button', { name: 'Pay ₹973.14' })
-        expect(view.getByText('≈ ₹973.14')).toBeTruthy()
 
         fireEvent.click(view.getByRole('button', { name: '$50' }))
         expect(view.getByRole('button', { name: 'Pay ₹4,865.70' })).toBeTruthy()
     })
 
-    test('an amount out of range has the fee line with no amount', async () => {
+    test('an amount out of range has a bill with no amounts', async () => {
         const view = await openDialog()
         typeInto(view.getByLabelText('Amount in US dollars'), '51')
-        expect(view.getByText('Includes a 5% fee')).toBeTruthy()
-        expect(view.queryByText(/^≈/)).toBeNull()
+        expect(bill(view)).toEqual(['Credits-', 'Fee (5%)-', 'Total-'])
     })
 
     test('an amount out of range says so and Pay is off', async () => {
@@ -527,21 +541,15 @@ describe('billing page: add credits', () => {
 
         typeInto(input, '51')
         expect(view.getByText('Enter a whole number from $1 to $50.')).toBeTruthy()
-        expect((view.getByRole('button', { name: 'Pay $51' }) as HTMLButtonElement).disabled).toBe(
-            true
-        )
+        expect((view.getByRole('button', { name: 'Pay' }) as HTMLButtonElement).disabled).toBe(true)
 
         typeInto(input, '0')
-        expect((view.getByRole('button', { name: 'Pay $0' }) as HTMLButtonElement).disabled).toBe(
-            true
-        )
+        expect((view.getByRole('button', { name: 'Pay' }) as HTMLButtonElement).disabled).toBe(true)
 
         // an empty box has no message, and Pay stays off
         typeInto(input, '')
         expect(view.queryByText('Enter a whole number from $1 to $50.')).toBeNull()
-        expect((view.getByRole('button', { name: 'Pay $0' }) as HTMLButtonElement).disabled).toBe(
-            true
-        )
+        expect((view.getByRole('button', { name: 'Pay' }) as HTMLButtonElement).disabled).toBe(true)
     })
 
     test('letters and points are removed: only whole dollars', async () => {
@@ -576,7 +584,7 @@ describe('billing page: add credits', () => {
         expect(calls.filter((call) => call.path.endsWith('/wallet/order/razorpay'))).toHaveLength(1)
     })
 
-    test('a paid checkout is verified, the dialog closes and the balance updates', async () => {
+    test('a paid checkout is verified, says what was added, and the balance updates (A1-A)', async () => {
         const view = await openDialog()
         fireEvent.click(view.getByRole('button', { name: 'Pay ₹945' }))
         await waitFor(() => expect(checkouts).toHaveLength(1))
@@ -586,9 +594,12 @@ describe('billing page: add credits', () => {
             razorpay_payment_id: 'pay_1',
             razorpay_signature: 'sig',
         })
-        // the verify, the refresh and the close run one after the other
-        await new Promise((resolve) => setTimeout(resolve, 300))
-        await waitFor(() => expect(view.queryByLabelText('Amount in US dollars')).toBeNull())
+        // the verify and the refresh run one after the other
+        await view.findByRole('dialog', { name: '$10.00 added' }, { timeout: 2000 })
+        expect(view.getByText('Your balance is $50.00.')).toBeTruthy()
+        expect(view.queryByLabelText('Amount in US dollars')).toBeNull()
+        fireEvent.click(view.getByRole('button', { name: 'Done' }))
+        expect(view.queryByRole('dialog')).toBeNull()
         await waitFor(() => expect(view.getByTestId('credit-balance').textContent).toBe('$50.00'))
         const verify = calls.find((call) => call.path.endsWith('/wallet/verify/razorpay'))
         expect(verify?.body).toEqual({
@@ -669,10 +680,10 @@ describe('billing page: add credits', () => {
         }
     })
 
-    test('the dialog has a title and one grey line, and Cancel closes it', async () => {
+    test('the dialog has a title and one grey line, and Close closes it', async () => {
         const view = await openDialog()
         expect(view.getAllByText('Add credits').length).toBeGreaterThan(0)
-        fireEvent.click(view.getByRole('button', { name: 'Cancel' }))
+        fireEvent.click(view.getByRole('button', { name: 'Close' }))
         await waitFor(() => expect(view.queryByLabelText('Amount in US dollars')).toBeNull())
     })
 })

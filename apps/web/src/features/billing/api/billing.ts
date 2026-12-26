@@ -250,7 +250,7 @@ const listTransactions = (params: TransactionsParams) =>
         `/billing/transactions?limit=${params.limit}&offset=${params.offset}`
     )
 
-/** a file the server sends (a receipt, a csv). a fetch, not a link, so the sign-in goes with it */
+/** a file the server sends (a receipt). a fetch, not a link, so the sign-in goes with it */
 const fetchFile = async (path: string) => {
     const res = await apiFetch(path)
 
@@ -279,15 +279,6 @@ const fetchFile = async (path: string) => {
 /** the receipt pdf of one payment */
 const downloadReceipt = (transactionId: string) =>
     fetchFile(`/billing/transactions/${encodeURIComponent(transactionId)}/receipt`)
-
-/** every usage event of the range as csv (the newest 10,000) */
-const exportUsage = (params: Pick<CreditsHistoryParams, 'periodStart' | 'periodEnd'>) => {
-    const query = new URLSearchParams()
-    if (params.periodStart) query.set('periodStart', params.periodStart)
-    if (params.periodEnd) query.set('periodEnd', params.periodEnd)
-    const queryString = query.toString()
-    return fetchFile(`/billing/credits/export${queryString ? `?${queryString}` : ''}`)
-}
 
 const getReferral = () => {
     return apiRequest<Referral>('/billing/referral')
@@ -325,5 +316,4 @@ export const billingAPI = {
     getCreditsHistory,
     listTransactions,
     downloadReceipt,
-    exportUsage,
 }

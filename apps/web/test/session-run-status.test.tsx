@@ -309,7 +309,7 @@ describe('search modal rows show the run state (R7)', () => {
         expect(within(asking).queryByText('Running')).toBeNull()
         const quiet = rowOf('Quiet session')
         expect(within(quiet).queryByText('Running')).toBeNull()
-        expect(within(quiet).getByText('now')).toBeDefined()
+        expect(within(quiet).getByText('just now')).toBeDefined()
     })
 })
 

@@ -23,6 +23,7 @@ import { useAppStore } from '@/app/store'
 import { getViewForPath, isAppPath } from '@/app/types'
 import { LogoLoader } from '@/shared/components/ui/LogoLoader'
 import { getWebUrl } from '@/shared/config/env'
+import { isInstalledApp } from '@/shared/lib/installApp'
 import { resetUserQueryCache } from '@/shared/lib/query-cache'
 import { useDelayedFlag } from '@/shared/lib/useDelayedFlag'
 
@@ -136,7 +137,13 @@ const App: React.FC = () => {
     if (!isAuthenticated && isUnknownPath) {
         return (
             <div className="fixed inset-0 bg-[#141414] font-sans">
-                <NotFoundPage onGoHome={() => window.location.assign(getWebUrl())} />
+                <NotFoundPage
+                    onGoHome={() => {
+                        // the installed app has no site behind it: home is Sign in (S3-A)
+                        if (isInstalledApp()) navigate('/login', { replace: true })
+                        else window.location.assign(getWebUrl())
+                    }}
+                />
             </div>
         )
     }
@@ -148,12 +155,17 @@ const App: React.FC = () => {
                     <AuthModal
                         isOpen={true}
                         initialMode={location.pathname === '/signup' ? 'signup' : 'login'}
-                        onClose={() => {
-                            const landingUrl = getWebUrl()
-                            if (typeof window !== 'undefined') {
-                                window.location.replace(landingUrl)
-                            }
-                        }}
+                        // the installed app has nothing behind this page: no × (S3-A)
+                        onClose={
+                            isInstalledApp()
+                                ? undefined
+                                : () => {
+                                      const landingUrl = getWebUrl()
+                                      if (typeof window !== 'undefined') {
+                                          window.location.replace(landingUrl)
+                                      }
+                                  }
+                        }
                         onAuthSuccess={() => {
                             setIsAuthenticated(true)
                             setShowAuthModal(false)

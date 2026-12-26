@@ -69,6 +69,12 @@ export const useSessionActions = (onLeaveCurrent: () => void) => {
     const [notice, setNotice] = React.useState<string | null>(null)
     const noticeTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
 
+    const showNotice = (message: string) => {
+        if (noticeTimer.current) clearTimeout(noticeTimer.current)
+        setNotice(message)
+        noticeTimer.current = setTimeout(() => setNotice(null), ARCHIVE_UNDO_MS)
+    }
+
     const {
         toggleArchiveMutation,
         togglePinMutation,
@@ -79,9 +85,7 @@ export const useSessionActions = (onLeaveCurrent: () => void) => {
         setActionError: (message) => {
             if (!message) return
             console.error(message)
-            if (noticeTimer.current) clearTimeout(noticeTimer.current)
-            setNotice(message)
-            noticeTimer.current = setTimeout(() => setNotice(null), ARCHIVE_UNDO_MS)
+            showNotice(message)
         },
         onRenameMutate: () => setRenameModal(closedRename),
         onDeleteMutate: () => setDeleteModal(closedDelete),
@@ -148,6 +152,8 @@ export const useSessionActions = (onLeaveCurrent: () => void) => {
             if (currentSessionId && sessionIds.includes(currentSessionId)) onLeaveCurrent()
         } catch (error) {
             console.error('Failed to archive merged sessions', error)
+            // review M2: the failure shows in the notice line
+            showNotice('Could not archive the merged sessions')
         }
     }
 
@@ -160,6 +166,7 @@ export const useSessionActions = (onLeaveCurrent: () => void) => {
             await sessionAPI.unarchiveSessions(mergedUndo.sessionIds, mergedUndo.pins)
         } catch (error) {
             console.error('Failed to unarchive sessions', error)
+            showNotice('Could not undo the archive')
         }
         refreshLists()
     }
@@ -168,11 +175,7 @@ export const useSessionActions = (onLeaveCurrent: () => void) => {
      * when the stops are done and a moment later, when the worker has paused the sandbox */
     const stopMany = async (sessionIds: string[]) => {
         const failure = await stopSessions(sessionIds)
-        if (failure) {
-            if (noticeTimer.current) clearTimeout(noticeTimer.current)
-            setNotice(failure)
-            noticeTimer.current = setTimeout(() => setNotice(null), ARCHIVE_UNDO_MS)
-        }
+        if (failure) showNotice(failure)
         void queryClient.invalidateQueries({ queryKey: ['sessions'] })
         setTimeout(
             () => void queryClient.invalidateQueries({ queryKey: ['sessions'] }),

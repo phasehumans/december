@@ -77,6 +77,59 @@ describe('Web Interactive ask_question Component (Ticket #590 - Seam 3)', () => 
         })
     })
 
+    test('C2: a refused answer keeps the options and says so; the next try works', async () => {
+        let refuse = true
+        sessionAPI.submitQuestionAnswer = mock(async () => {
+            if (refuse) throw new Error('Session is not waiting for an answer')
+            return { success: true }
+        })
+        const onSubmitted = mock()
+        render(
+            <InteractiveQuestionCard
+                sessionId="sess-refused"
+                questionId="qid-refused"
+                questions={[
+                    {
+                        question: 'Choose test runner',
+                        options: ['Vitest', 'Jest'],
+                        is_multi_select: false,
+                    },
+                ]}
+                onAnswerSubmitted={onSubmitted}
+            />
+        )
+
+        fireEvent.click(screen.getByRole('button', { name: /Jest/i }))
+        expect((await screen.findByRole('alert')).textContent).toBe(
+            'Could not send the answer. Try again.'
+        )
+        // not answered: the options are there, on, and none is picked
+        expect(onSubmitted).not.toHaveBeenCalled()
+        const jest = screen.getByRole('button', { name: /Jest/i }) as HTMLButtonElement
+        expect(jest.disabled).toBe(false)
+        expect(jest.getAttribute('aria-pressed')).toBe('false')
+        expect(screen.getByRole('button', { name: /Vitest/i })).not.toBeNull()
+
+        refuse = false
+        fireEvent.click(jest)
+        await waitFor(() => expect(onSubmitted).toHaveBeenCalledWith('Jest'))
+        expect(screen.queryByRole('alert')).toBeNull()
+        expect(screen.queryByRole('button', { name: /Vitest/i })).toBeNull()
+    })
+
+    test('C3: a long option wraps (no one-line cut)', () => {
+        const long =
+            'The page they asked for, but only when the link is on our own domain; in all other cases the dashboard'
+        render(
+            <InteractiveQuestionCard
+                sessionId="sess-long"
+                questionId="qid-long"
+                questions={[{ question: 'Where?', options: [long], is_multi_select: false }]}
+            />
+        )
+        expect(screen.getByText(long).className).not.toContain('truncate')
+    })
+
     test('supports multi-select with submit button', async () => {
         sessionAPI.submitQuestionAnswer = mock(async () => ({ success: true }))
         const onSubmitted = mock()

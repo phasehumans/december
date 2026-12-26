@@ -1,11 +1,3 @@
-<p align="center">
-  <img src="https://trydecember.com/logo.png" alt="december" width="80" height="80" />
-</p>
-
-<p align="center">
-  <b>English</b> | <a href="https://github.com/phasehumans/december/blob/main/README.zh-CN.md">简体中文</a> | <a href="https://github.com/phasehumans/december/blob/main/README.ja.md">日本語</a> | <a href="https://github.com/phasehumans/december/blob/main/README.ko.md">한국어</a> | <a href="https://github.com/phasehumans/december/blob/main/README.es.md">Español</a> | <a href="https://github.com/phasehumans/december/blob/main/README.ru.md">Русский</a> | <a href="https://github.com/phasehumans/december/blob/main/README.mr.md">मराठी</a>
-</p>
-
 December is a coding agent with its own computer. It reads your code, writes changes, and runs commands. Use it in your terminal, or in your browser with [December Cloud](https://app.trydecember.com).
 
 <p align="center">

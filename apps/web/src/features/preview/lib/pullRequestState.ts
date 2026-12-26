@@ -24,7 +24,7 @@ export const pushedBranchOf = (pullRequest: any | null | undefined): string | nu
  */
 export const notPushedLineOf = (pullRequest: any | null | undefined): string | null =>
     pullRequest?.state === 'local' && pullRequest?.reason === 'no_repo'
-        ? 'Not pushed: this session has no repo.'
+        ? 'Not pushed: this session has no repository.'
         : null
 
 /** the store entry for a read of the server: the pull request, or the pushed branch */

@@ -18,7 +18,7 @@ export const FilesToggle: React.FC<{
             aria-expanded={shown}
             onClick={onToggle}
             className={cn(
-                'shrink-0 flex items-center justify-center rounded-md text-[#8E8D8C] hover:text-white hover:bg-white/[0.06] focus-visible:bg-white/[0.06] transition-colors outline-none cursor-pointer',
+                'shrink-0 flex items-center justify-center rounded-md text-[#8E8D8C] hover:text-white hover:bg-white/[0.06] active:bg-white/[0.06] focus-visible:bg-white/[0.06] transition-colors outline-none cursor-pointer',
                 isPhone ? 'w-8 h-8' : 'w-6 h-6'
             )}
         >

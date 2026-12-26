@@ -55,7 +55,7 @@ describe('Computer tab (CV-B, CP1-CP6, round 2 states)', () => {
         render(<DesktopWorkspace />)
 
         expect(card('computer-none').title).toBe('No computer yet')
-        expect(screen.getByTestId('computer-now').textContent).toBe('No computer yet')
+        expect(screen.getByTestId('computer-now').textContent).toBe('')
         expect(card('computer-none').button('Start computer')).toBeDefined()
         expect(screen.queryByText('Nothing open yet')).toBeNull()
         expect(screen.queryByText('Off')).toBeNull()

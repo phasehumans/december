@@ -106,14 +106,14 @@ export const SuperCrewCard: React.FC = () => {
     return createPortal(
         <>
             <div
-                className="md:hidden fixed inset-0 z-[150] bg-black/50"
+                className="md:hidden fixed inset-0 z-[150] bg-black/55"
                 onClick={() => setIsOpen(false)}
             />
             <div
                 ref={cardRef}
                 role="dialog"
                 aria-label="Super Crew"
-                className="fixed z-[160] inset-x-0 bottom-0 rounded-t-2xl md:inset-x-auto md:bottom-4 md:right-4 md:w-[286px] md:rounded-2xl bg-[#1E1E1E] border border-[#2A2928] shadow-lg shadow-black/40 overflow-hidden flex flex-col font-sans animate-sheet-in md:animate-popover-in"
+                className="fixed z-[160] inset-x-0 bottom-0 rounded-t-[18px] md:inset-x-auto md:bottom-4 md:right-4 md:w-[286px] md:rounded-2xl bg-[#1E1E1E] border border-[#2A2928] shadow-lg shadow-black/40 overflow-hidden flex flex-col font-sans animate-sheet-in md:animate-popover-in"
             >
                 <React.Suspense
                     fallback={<div className="w-full aspect-[9/5] md:aspect-auto md:h-[158px]" />}

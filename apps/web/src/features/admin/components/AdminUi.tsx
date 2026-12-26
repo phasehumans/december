@@ -39,11 +39,13 @@ export const AdminButton: React.FC<{
         onClick={onClick}
         disabled={disabled}
         className={cn(
-            'shrink-0 px-3 py-1.5 rounded-lg text-[13px] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-default',
+            'shrink-0 px-3 py-1.5 rounded-lg text-[13px] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-default',
             tone === 'primary' &&
-                'bg-[#EDEDED] text-[#141414] hover:bg-white font-medium disabled:hover:bg-[#EDEDED]',
-            tone === 'outline' && 'border border-[#383736] text-[#D6D5C9] hover:bg-[#242323]',
-            tone === 'danger' && 'border border-[#5A2A2A] text-[#F87171] hover:bg-[#2A1C1C]'
+                'btn-press bg-[#EDEDED] text-[#141414] hover:bg-white font-medium disabled:hover:bg-[#EDEDED]',
+            tone === 'outline' &&
+                'btn-press border border-[#383736] text-[#D6D5C9] hover:bg-[#242323]',
+            tone === 'danger' &&
+                'btn-press border border-[#5A2A2A] text-[#F87171] hover:bg-[#2A1C1C]'
         )}
     >
         {children}
@@ -142,7 +144,7 @@ export const AdminDialog: React.FC<{
             role="dialog"
             aria-modal="true"
             aria-label={label}
-            className="fixed inset-0 z-50 bg-black/40 flex items-end md:items-center justify-center md:p-4"
+            className="fixed inset-0 z-50 bg-black/55 md:bg-black/50 flex items-end md:items-center justify-center md:p-4"
             onClick={onClose}
         >
             {/* a bottom sheet on a phone, a centered card on a computer */}
@@ -152,7 +154,7 @@ export const AdminDialog: React.FC<{
                     'bg-[#1E1E1E] border border-[#272727] shadow-2xl w-full overflow-y-auto',
                     // it still scrolls (wheel, touch, keys); only the wide bar is hidden
                     '[scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
-                    'rounded-t-2xl border-b-0 max-h-[92dvh] pb-[env(safe-area-inset-bottom)] animate-sheet-in',
+                    'rounded-t-[18px] border-b-0 max-h-[92dvh] pb-[env(safe-area-inset-bottom)] animate-sheet-in',
                     'md:rounded-[20px] md:border-b md:max-h-[calc(88vh/var(--zoom))] md:pb-0 md:animate-popover-in',
                     className
                 )}
@@ -237,7 +239,7 @@ export const RefreshLine: React.FC<{
                 type="button"
                 onClick={onRefresh}
                 disabled={isFetching}
-                className="text-[12.5px] text-[#D6D5C9] hover:text-white cursor-pointer disabled:opacity-40 disabled:cursor-default"
+                className="text-[12.5px] text-[#D6D5C9] hover:text-white cursor-pointer disabled:opacity-50 disabled:cursor-default"
             >
                 {isFetching ? 'Refreshing' : 'Refresh'}
             </button>

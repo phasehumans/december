@@ -19,9 +19,12 @@ const DAYS = Array.from({ length: 90 }, (_, i) => i);
   hideHeader={true}
   hideFooter={true}
   hideScrollbar={true}
+  themeColor="#141414"
 >
-  <div class="status-shell fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#141414] overflow-y-auto p-6">
-    <div class="w-full max-w-[340px] flex flex-col">
+  <!-- my-auto on the content, not justify-center on the shell: in a window that is too low (a
+       phone on its side) the page scrolls to the whole logo -->
+  <div class="status-shell fixed inset-0 z-[100] flex flex-col items-center bg-[#141414] overflow-y-auto p-6">
+    <div class="w-full max-w-[340px] flex flex-col my-auto">
       <div class="flex flex-col items-center text-center mb-6">
         <a href="/" aria-label="December" class="select-none">
           <svg viewBox="5 4 14 16" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="w-[36px] h-[36px] text-white">
@@ -71,7 +74,7 @@ const DAYS = Array.from({ length: 90 }, (_, i) => i);
           <div id="status-bars" class="flex items-stretch gap-[1.5px] h-7" aria-hidden="true">
             {DAYS.map(() => <span class="status-bar flex-1 rounded-[1px] bg-[#2A2A2A]"></span>)}
           </div>
-          <div class="mt-1.5 flex justify-between text-[11px] text-[#5C5C5C]">
+          <div class="mt-1.5 flex justify-between text-[11px] text-[#888888]">
             <span>90 days ago</span>
             <span>Today</span>
           </div>
@@ -134,9 +137,12 @@ const DAYS = Array.from({ length: 90 }, (_, i) => i);
   [data-state='operational'] .status-dot {
     background: #4ade80;
   }
-  [data-state='degraded'] .status-dot,
-  [data-state='maintenance'] .status-dot {
+  [data-state='degraded'] .status-dot {
     background: #fbbf24;
+  }
+  /* the blue of a maintenance day bar (BAR_COLORS) */
+  [data-state='maintenance'] .status-dot {
+    background: #60a5fa;
   }
   [data-state='downtime'] .status-dot {
     background: #f87171;
@@ -201,7 +207,7 @@ const DAYS = Array.from({ length: 90 }, (_, i) => i);
 
   // R3: the browser tab shows the state too
   const setTabTitle = (text: string) => {
-    document.title = `${text} · December`;
+    document.title = `${text} | December`;
   };
 
   const setAnnouncement = (value: unknown) => {

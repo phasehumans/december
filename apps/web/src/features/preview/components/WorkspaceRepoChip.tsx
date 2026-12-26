@@ -11,7 +11,7 @@ const CHIP =
 
 /**
  * G3-A (chat sync review J2pTME27uV1bPqFvB3KdBc): the repo of the session beside its title.
- * "owner/name · branch", "No repo" when it has none, and "GitHub not connected" when the
+ * "owner/name · branch", "No repository" when it has none, and "GitHub not connected" when the
  * repo is on GitHub and December has no access (a click connects).
  */
 export const WorkspaceRepoChip: React.FC<{ sessionId: string | null }> = ({ sessionId }) => {
@@ -27,14 +27,17 @@ export const WorkspaceRepoChip: React.FC<{ sessionId: string | null }> = ({ sess
     const github = useGithubConnection(onGithub)
 
     if (!session) return null
-    if (!hasRepo) return <span className={CHIP}>No repo</span>
+    if (!hasRepo) return <span className={CHIP}>No repository</span>
     if (onGithub && github.isReady && !github.isConnected) {
         return (
             <Tooltip content="Connect GitHub so December can push" position="bottom">
                 <button
                     type="button"
                     onClick={() => window.location.assign(github.connectUrl)}
-                    className={cn(CHIP, 'cursor-pointer text-[#C9A66B] hover:bg-[#252525]')}
+                    className={cn(
+                        CHIP,
+                        'cursor-pointer text-[#C9A66B] hover:bg-[#252525] active:bg-[#252525]'
+                    )}
                 >
                     GitHub not connected
                 </button>
@@ -49,7 +52,10 @@ export const WorkspaceRepoChip: React.FC<{ sessionId: string | null }> = ({ sess
             href={url}
             target="_blank"
             rel="noreferrer"
-            className={cn(CHIP, 'hover:bg-[#252525] hover:text-[#D6D5D4] transition-colors')}
+            className={cn(
+                CHIP,
+                'hover:bg-[#252525] active:bg-[#252525] hover:text-[#D6D5D4] transition-colors'
+            )}
         >
             {label}
         </a>

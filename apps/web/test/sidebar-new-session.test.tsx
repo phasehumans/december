@@ -478,6 +478,41 @@ describe('Sidebar Navigation - Create New Session', () => {
         expect(screen.queryByPlaceholderText('Search')).toBeNull()
     })
 
+    test('K3: the tooltips of the narrow sidebar show their keys', async () => {
+        render(
+            <QueryClientProvider client={queryClient}>
+                <MemoryRouter initialEntries={['/']}>
+                    <Sidebar
+                        isCollapsed={true}
+                        onNewThread={() => {}}
+                        onSessions={() => {}}
+                        onProfile={() => {}}
+                        onOpenProject={() => {}}
+                        isAuthenticated={true}
+                        onOpenAuth={() => {}}
+                    />
+                </MemoryRouter>
+            </QueryClientProvider>
+        )
+        const tipOf = async (name: string) => {
+            const button = screen.getByRole('button', { name })
+            await act(async () => {
+                fireEvent.mouseEnter(button.parentElement!)
+            })
+            const tip = Array.from(document.body.querySelectorAll('.animate-tooltip-in')).pop()
+            const text = tip?.textContent ?? ''
+            await act(async () => {
+                fireEvent.mouseLeave(button.parentElement!)
+            })
+            return text
+        }
+        expect(await tipOf('Open sidebar')).toBe('Open sidebarCtrl .')
+        expect(await tipOf('Create new session')).toBe('Create new sessionCtrl Shift O')
+        expect(await tipOf('Search')).toBe('SearchCtrl K')
+        // a row with no key shows its name only
+        expect(await tipOf('Sessions')).toBe('Sessions')
+    })
+
     test('collapsed and expanded sidebar + buttons have accessible attributes, non-overlapping tooltip, and Super Crew toggle', async () => {
         const { rerender } = render(
             <QueryClientProvider client={queryClient}>

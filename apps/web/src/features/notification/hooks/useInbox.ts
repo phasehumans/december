@@ -30,6 +30,9 @@ const findCached = (queryClient: ReturnType<typeof useQueryClient>, id: string) 
     return undefined
 }
 
+/** how long "Could not delete the notification" stays at the top of the list */
+export const INBOX_NOTICE_MS = 4000
+
 // inbox data for the desktop popover and the mobile inbox sheet. every filter lives under
 // the ['notifications', filter] key, so reads and deletes stay in sync with the unread badge
 export const useInbox = (enabled: boolean, filter: InboxFilter = 'all') => {
@@ -54,6 +57,21 @@ export const useInbox = (enabled: boolean, filter: InboxFilter = 'all') => {
     const notifications = React.useMemo(
         () => query.data?.pages.flatMap((p) => p.notifications) ?? [],
         [query.data]
+    )
+
+    // N4: why an action failed, one line at the top of the list for a few seconds
+    const [notice, setNotice] = React.useState<string | null>(null)
+    const noticeTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+    const say = (text: string) => {
+        if (noticeTimer.current) clearTimeout(noticeTimer.current)
+        setNotice(text)
+        noticeTimer.current = setTimeout(() => setNotice(null), INBOX_NOTICE_MS)
+    }
+    React.useEffect(
+        () => () => {
+            if (noticeTimer.current) clearTimeout(noticeTimer.current)
+        },
+        []
     )
 
     const refresh = () => {
@@ -110,6 +128,7 @@ export const useInbox = (enabled: boolean, filter: InboxFilter = 'all') => {
                 questions: 0,
             })
         },
+        onError: () => say('Could not mark all as read'),
         onSettled: refresh,
     })
 
@@ -120,6 +139,7 @@ export const useInbox = (enabled: boolean, filter: InboxFilter = 'all') => {
                 mapPages(old, (list) => list.filter((n) => n.id !== id))
             )
         },
+        onError: () => say('Could not delete the notification'),
         onSettled: refresh,
     })
 
@@ -130,12 +150,17 @@ export const useInbox = (enabled: boolean, filter: InboxFilter = 'all') => {
                 mapPages(old, (list) => list.filter((n) => !n.isRead))
             )
         },
+        onError: () => say('Could not delete the read notifications'),
         onSettled: refresh,
     })
 
     return {
         notifications,
         isLoading: query.isLoading,
+        // N1: the first load failed and there is nothing to show
+        isError: query.isError && notifications.length === 0,
+        refetch: query.refetch,
+        notice,
         hasNextPage: query.hasNextPage,
         fetchNextPage: query.fetchNextPage,
         isFetchingNextPage: query.isFetchingNextPage,

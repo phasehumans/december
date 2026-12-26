@@ -1,8 +1,10 @@
+import { Check } from 'lucide-react'
 import React from 'react'
 
 import {
     MenuGroups,
     SESSION_MENU_WIDTH,
+    menuIconClass,
     sessionMenuPanelClass,
     useMenuKeys,
     type MenuRowSpec,
@@ -33,9 +35,15 @@ export const menuPointAt = (host: Element, clientX: number, clientY: number): Ed
     }
 }
 
+/** review R8: the row that copies the path. It keeps the menu open and says "Path copied" */
+const COPY_PATH_ROW = 'copy-path'
+/** how long "Path copied" shows, as in the Changes menu */
+const COPIED_MS = 1500
+
 /**
  * the right-click and ⋯ menu of the Explorer and the tabs: the rows of the session menus,
- * closed by a click outside, Esc or a row. A row closes the menu, then runs
+ * closed by a click outside, Esc or a row. A row closes the menu, then runs. Copy path
+ * stays: its row turns to "Path copied" (review R8)
  */
 export const EditorMenu: React.FC<{
     label: string
@@ -46,6 +54,23 @@ export const EditorMenu: React.FC<{
     returnFocusRef: React.RefObject<HTMLElement | null>
 }> = ({ label, point, groups, onClose, returnFocusRef }) => {
     const menuRef = React.useRef<HTMLDivElement | null>(null)
+    const [isPathCopied, setIsPathCopied] = React.useState(false)
+    const copiedTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+    React.useEffect(
+        () => () => {
+            if (copiedTimer.current) clearTimeout(copiedTimer.current)
+        },
+        []
+    )
+    const copyPath = (row: MenuRowSpec, event?: React.MouseEvent) => {
+        // the row's action answers false when the browser refused the copy
+        void Promise.resolve(row.onClick(event) as unknown).then((ok) => {
+            if (ok === false) return
+            setIsPathCopied(true)
+            if (copiedTimer.current) clearTimeout(copiedTimer.current)
+            copiedTimer.current = setTimeout(() => setIsPathCopied(false), COPIED_MS)
+        })
+    }
 
     React.useEffect(() => {
         const onDown = (event: MouseEvent) => {
@@ -67,13 +92,26 @@ export const EditorMenu: React.FC<{
         >
             <MenuGroups
                 groups={groups.map((group) =>
-                    group.map((row) => ({
-                        ...row,
-                        onClick: (event?: React.MouseEvent) => {
-                            onClose()
-                            row.onClick(event)
-                        },
-                    }))
+                    group.map((row) =>
+                        row.id === COPY_PATH_ROW
+                            ? {
+                                  ...row,
+                                  ...(isPathCopied && {
+                                      label: 'Path copied',
+                                      icon: (
+                                          <Check className={cn(menuIconClass, 'text-[#EDEDED]')} />
+                                      ),
+                                  }),
+                                  onClick: (event?: React.MouseEvent) => copyPath(row, event),
+                              }
+                            : {
+                                  ...row,
+                                  onClick: (event?: React.MouseEvent) => {
+                                      onClose()
+                                      row.onClick(event)
+                                  },
+                              }
+                    )
                 )}
             />
         </div>

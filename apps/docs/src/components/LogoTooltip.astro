@@ -7,17 +7,34 @@
 // The tooltip is placed with offsetLeft and offsetTop inside that element (the offset parent of
 // the tiles), so the zoom of wide screens (pageZoom) does not move it. Only for a mouse: a touch
 // on a tile does nothing. Screen readers get the names from the text of the tiles, so the
-// tooltip is hidden from them.
+// tooltip is hidden from them. It fades in over 100 ms when it shows (not when the pointer goes
+// from one tile to the next: then it is on the screen and only moves).
+// The tooltip opens 6px above the tile. For a tile of the first row it opens 6px below, so it does
+// not cover the text and the line above the grid.
 ---
 
 <div
-  class="pointer-events-none absolute z-10 hidden bg-[#090a0f] px-2.5 py-1.5 text-[13px] leading-[1.35] text-white whitespace-nowrap"
+  class="logo-tip pointer-events-none absolute z-10 hidden bg-[#090a0f] px-2.5 py-1.5 text-[13px] leading-[1.35] text-white whitespace-nowrap"
   aria-hidden="true"
   data-logo-tip
 >
   <span class="block" data-logo-tip-name></span>
   <span class="block text-[12px] text-[#a1a1aa]" data-logo-tip-detail></span>
 </div>
+
+<style>
+  /* The animation starts each time the "hidden" class goes away */
+  @media (prefers-reduced-motion: no-preference) {
+    .logo-tip {
+      animation: logo-tip-in 100ms ease-out;
+    }
+  }
+  @keyframes logo-tip-in {
+    from {
+      opacity: 0;
+    }
+  }
+</style>
 
 <script>
   const initLogoTips = () => {
@@ -44,7 +61,11 @@
           const minLeft = grid.offsetLeft;
           const maxLeft = grid.offsetLeft + grid.offsetWidth - tip.offsetWidth;
           tip.style.left = `${Math.max(minLeft, Math.min(maxLeft, left))}px`;
-          tip.style.top = `${tile.offsetTop - tip.offsetHeight - 6}px`;
+          // the first row: below the tile. The other rows: above it
+          const inFirstRow = tile.offsetTop - grid.offsetTop < 1;
+          tip.style.top = inFirstRow
+            ? `${tile.offsetTop + tile.offsetHeight + 6}px`
+            : `${tile.offsetTop - tip.offsetHeight - 6}px`;
         });
         grid.addEventListener('pointerleave', hide);
       });

@@ -24,6 +24,7 @@ import {
     inputClass,
 } from '@/features/connections/components/ConnectionsUi'
 import { Modal } from '@/shared/components/ui/Modal'
+import { errorText } from '@/shared/lib/apiErrorMessage'
 import { cn } from '@/shared/lib/utils'
 
 /** the "use in" value of a secret that every repository gets */
@@ -40,9 +41,6 @@ const privateFieldProps = {
     'data-1p-ignore': true,
     'data-lpignore': 'true',
 } as const
-
-const errorText = (error: unknown, fallback: string) =>
-    error instanceof Error && error.message ? error.message : fallback
 
 /** as the user types: capital letters, and _ for a space or another character */
 const formatTypedName = (raw: string) => raw.toUpperCase().replace(/[^A-Z0-9_]/g, '_')
@@ -229,9 +227,7 @@ export const AddSecretModal: React.FC<{
             setError(
                 errorText(
                     err,
-                    isTestLogin
-                        ? 'The test login was not saved. Try again.'
-                        : 'The secret was not saved. Try again.'
+                    isTestLogin ? 'Could not save the test login' : 'Could not save the secret'
                 )
             )
         } finally {
@@ -415,7 +411,7 @@ export const DeleteSecretModal: React.FC<{
             await onConfirm(secret)
             onClose()
         } catch (err) {
-            setError(errorText(err, 'The secret was not deleted. Try again.'))
+            setError(errorText(err, 'Could not delete the secret'))
         } finally {
             setIsPending(false)
         }
@@ -426,7 +422,7 @@ export const DeleteSecretModal: React.FC<{
         <Modal
             isOpen={Boolean(secret)}
             onClose={close}
-            title="Delete this secret?"
+            title="Delete this secret"
             description={shown ? `New sessions do not get $${shown.name}${where}.` : undefined}
             variant="premium"
             showLogo={false}

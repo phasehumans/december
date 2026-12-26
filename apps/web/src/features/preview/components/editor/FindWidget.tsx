@@ -24,10 +24,10 @@ import { cn } from '@/shared/lib/utils'
 const MAX_COUNT = 1000
 
 const iconButtonClass =
-    'shrink-0 flex items-center justify-center w-5 h-5 rounded-md text-[#B9B8B6] hover:text-white hover:bg-[#2A2A2A] outline-none cursor-pointer disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent'
+    'shrink-0 flex items-center justify-center w-5 h-5 rounded-md text-[#B9B8B6] hover:text-white hover:bg-[#2A2A2A] active:bg-[#2A2A2A] outline-none cursor-pointer disabled:opacity-50 disabled:cursor-default disabled:hover:bg-transparent disabled:active:bg-transparent'
 
 const inputBoxClass =
-    'flex-1 min-w-0 flex items-center gap-1 rounded-md border border-[#2E2D2C] bg-[#141414] focus-within:border-[#3A5A8C] pl-2 pr-0.5 h-[26px]'
+    'flex-1 min-w-0 flex items-center gap-1 rounded-md border border-[#2E2D2C] bg-[#141414] focus-within:border-[#5A5A5A] pl-2 pr-0.5 h-[26px]'
 
 /** "3 of 14", "No results", or nothing while the box is empty */
 export const findCountText = (view: EditorView | null, text: string): string => {

@@ -61,18 +61,26 @@ export const useProcessChips = (sessionId: string | null | undefined, enabled: b
     // after a Stop: read again now
     const refresh = React.useCallback(() => setReadCount((count) => count + 1), [])
 
+    // review R5: the process a Stop is on its way to ("Stopping…")
+    const [stoppingPid, setStoppingPid] = React.useState<number | null>(null)
+    const stoppingRef = React.useRef<number | null>(null)
+
     const stop = React.useCallback(
         async (pid: number) => {
-            if (!sessionId) return
+            if (!sessionId || stoppingRef.current === pid) return
+            stoppingRef.current = pid
+            setStoppingPid(pid)
             try {
                 await terminalAPI.stopProcess(sessionId, pid)
             } catch (error) {
                 console.warn('[useProcessChips] could not stop the process', error)
             }
+            stoppingRef.current = null
+            setStoppingPid(null)
             refresh()
         },
         [sessionId, refresh]
     )
 
-    return { chips, tasks, stop, refresh }
+    return { chips, tasks, stop, stoppingPid, refresh }
 }

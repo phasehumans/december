@@ -5,13 +5,14 @@ import React from 'react'
 import type { SuggestedSetup } from '@december/shared/repository-setup'
 
 import { repositorySetupAPI } from '@/features/profile/api/repositorySetup'
+import { ButtonSpinner } from '@/shared/components/ui/ButtonSpinner'
 import { primaryButtonClass } from '@/shared/components/ui/buttonStyles'
 import { cn } from '@/shared/lib/utils'
 
 const PRIMARY = cn(primaryButtonClass, 'btn-press shrink-0 border border-[#EDEDED]')
 // the secondary button of the chat cards (SECONDARY in ErrorCard)
 const SECONDARY =
-    'btn-press shrink-0 rounded-[8px] border border-[#333333] bg-[#1E1E1E] px-2.5 py-1 text-[12px] font-medium text-[#EDEDEF] hover:bg-[#252525] cursor-pointer disabled:cursor-default disabled:opacity-70'
+    'btn-press shrink-0 rounded-[8px] border border-[#333333] bg-[#1E1E1E] px-2.5 py-1 text-[12px] font-medium text-[#EDEDEF] hover:bg-[#252525] cursor-pointer disabled:cursor-default disabled:opacity-50'
 
 const LABELS = {
     testCommand: 'Test',
@@ -48,21 +49,27 @@ export const SetupSuggestionCard: React.FC<{ sessionId: string; suggestion: Sugg
         queryFn: () => repositorySetupAPI.getSuggestion(sessionId),
     })
     const [isPending, setIsPending] = React.useState(false)
+    // review C10: Save says "Saving…" with the spinner while its own request runs
+    const [isSaving, setIsSaving] = React.useState(false)
     const [error, setError] = React.useState<string | null>(null)
 
     const answer = async (setup: SuggestedSetup | null) => {
         if (isPending) return
         setIsPending(true)
+        setIsSaving(setup !== null)
         setError(null)
         try {
             const next = await repositorySetupAPI.answerSuggestion(sessionId, setup)
             queryClient.setQueryData(queryKey, next)
         } catch (cause) {
             setError(
-                cause instanceof Error && cause.message ? cause.message : 'Something went wrong.'
+                cause instanceof Error && cause.message
+                    ? cause.message
+                    : 'Something went wrong. Try again.'
             )
         } finally {
             setIsPending(false)
+            setIsSaving(false)
         }
     }
 
@@ -100,9 +107,17 @@ export const SetupSuggestionCard: React.FC<{ sessionId: string; suggestion: Sugg
                         onClick={() => void answer(suggestion)}
                         // the answer waits for what the user decided before; the server checks too
                         disabled={isPending || (!state && !isError)}
+                        aria-busy={isSaving}
                         className={PRIMARY}
                     >
-                        Save
+                        {isSaving ? (
+                            <>
+                                <ButtonSpinner />
+                                Saving…
+                            </>
+                        ) : (
+                            'Save'
+                        )}
                     </button>
                     <button
                         type="button"

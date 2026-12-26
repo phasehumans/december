@@ -216,7 +216,7 @@ const projects: Array<{
                 <span class="font-medium text-[#090a0f]">{entry.school}</span>
                 <span class="hidden sm:inline font-mono text-xs text-[#64748b]"> / {entry.degree}</span>
               </span>
-              <span class="font-mono text-[11px] sm:text-xs text-[#64748b] shrink-0">
+              <span class="font-mono text-xs text-[#64748b] shrink-0">
                 <span class="sm:hidden">{entry.mobilePeriod}</span>
                 <span class="hidden sm:inline">{entry.period}</span>
               </span>
@@ -239,7 +239,7 @@ const projects: Array<{
                 <span class="font-medium text-[#090a0f]">{job.company}</span>
                 <span class="hidden sm:inline font-mono text-xs text-[#64748b]"> / {job.role}</span>
               </span>
-              <span class="font-mono text-[11px] sm:text-xs text-[#64748b] shrink-0">{job.period}</span>
+              <span class="font-mono text-xs text-[#64748b] shrink-0">{job.period}</span>
             </div>
           </li>
         ))}
@@ -261,7 +261,7 @@ const projects: Array<{
               title={project.summary}
               class="order-1 font-medium text-[13px] sm:text-sm text-[#090a0f] shrink-0 sm:after:absolute sm:after:inset-0 sm:after:content-['']"
             >{project.name}</a>
-            <span class="order-3 sm:order-2 basis-full sm:basis-auto sm:flex-1 mt-0.5 sm:mt-0 sm:ml-2 min-w-0 font-mono text-[11px] sm:text-xs text-[#64748b] sm:truncate">
+            <span class="order-3 sm:order-2 basis-full sm:basis-auto sm:flex-1 mt-0.5 sm:mt-0 sm:ml-2 min-w-0 font-mono text-xs text-[#64748b] sm:truncate">
               <span class="sm:hidden">{project.mobileSummary ?? project.summary}</span>
               <span class="hidden sm:inline">{project.summary}</span>
             </span>
@@ -271,7 +271,7 @@ const projects: Array<{
               rel="noopener noreferrer"
               tabindex="-1"
               aria-hidden="true"
-              class="order-2 sm:order-3 ml-auto sm:ml-4 pl-4 sm:pl-0 inline-flex items-center gap-1 font-mono text-[11px] sm:text-xs text-[#64748b] shrink-0"
+              class="order-2 sm:order-3 ml-auto sm:ml-4 pl-4 sm:pl-0 inline-flex items-center gap-1 font-mono text-xs text-[#64748b] shrink-0"
             >
               {project.label}
               <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -289,7 +289,7 @@ const projects: Array<{
         <h2 id="me-blog" class="flex items-center gap-2 font-mono text-xs select-none">
           <span class="text-[#090a0f] font-medium tracking-wider text-[13px] sm:text-sm">blog</span>
         </h2>
-        <a href="/rss.xml" class="font-mono text-[11px] sm:text-xs text-[#64748b] hover:text-[#090a0f] transition-colors">rss</a>
+        <a href="/rss.xml" class="font-mono text-xs text-[#64748b] hover:text-[#090a0f] transition-colors">rss</a>
       </div>
       <ul class="mt-4 space-y-3 sm:space-y-2.5">
         {blogPosts.map((post) => (
@@ -301,7 +301,7 @@ const projects: Array<{
             >{post.title.toLowerCase()}</a>
             <time
               datetime={new Date(post.timestamp).toISOString().slice(0, 10)}
-              class="ml-auto pl-4 font-mono text-[11px] sm:text-xs text-[#64748b] shrink-0"
+              class="ml-auto pl-4 font-mono text-xs text-[#64748b] shrink-0"
             >{post.shortDate}</time>
           </li>
         ))}
@@ -356,7 +356,7 @@ const projects: Array<{
           copyTimeout = setTimeout(() => {
             tooltip.classList.remove('opacity-100', 'translate-y-0');
             tooltip.classList.add('opacity-0', 'pointer-events-none', 'translate-y-1');
-          }, 2000);
+          }, 1800);
         }
       });
     });

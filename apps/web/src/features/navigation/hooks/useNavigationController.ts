@@ -9,6 +9,7 @@ import { previewAPI } from '@/features/preview/api'
 import { profileAPI } from '@/features/profile/api/profile'
 import { turnOffBrowserPushOnSignOut } from '@/features/profile/hooks/useBrowserPush'
 import { getWebUrl } from '@/shared/config/env'
+import { isInstalledApp } from '@/shared/lib/installApp'
 import { resetUserQueryCache } from '@/shared/lib/query-cache'
 import { clearLoggedInCookie } from '@/shared/utils/logged-in-cookie'
 
@@ -136,7 +137,8 @@ export const useNavigationController = () => {
         // also clears localStorage, so the next account never starts with this one's profile
         resetUserQueryCache(queryClient)
         if (typeof window !== 'undefined') {
-            window.location.replace(landingUrl)
+            // the installed app has no site behind it: it opens its own Sign in page (S1-A)
+            window.location.replace(isInstalledApp() ? '/login' : landingUrl)
         }
     }, [setIsAuthRestored, setIsAuthenticated, queryClient])
 

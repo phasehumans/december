@@ -17,18 +17,17 @@ import { cn } from '@/shared/lib/utils'
 
 /** a button on the wallpaper: light, like the wallpaper itself */
 export const computerWallpaperButtonClass =
-    'h-7 px-3 rounded-md border border-[#E2E8F0] bg-white text-[12px] font-medium text-[#111114] hover:bg-[#F8FAFC] transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-default'
+    'btn-press h-7 px-3 rounded-md border border-[#E2E8F0] bg-white text-[12px] font-medium text-[#111114] hover:bg-[#F8FAFC] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-default'
 
 /** an error line on the wallpaper */
 export const computerWallpaperErrorClass = 'text-[12px] text-[#DC2626]'
 
-/** CS7-B: the main button of a state card, the chat's light main button (Retry) */
-export const computerCardButtonClass =
-    'mt-2 rounded-[8px] border border-[#EDEDED] bg-[#EDEDED] px-3 py-1 text-[12px] font-medium text-[#141414] hover:bg-white transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#87B2F4] disabled:opacity-60 disabled:cursor-default'
+// in its own file, so a tab that only needs the button does not load the wallpaper (T15)
+export { computerCardButtonClass } from './cardButtonClass'
 
 /** the small action inside a state pill (Try now, Cancel) */
 export const computerPillLinkClass =
-    'shrink-0 text-[12.5px] text-[#87B2F4] hover:underline cursor-pointer outline-none focus-visible:underline disabled:opacity-60 disabled:cursor-default'
+    'shrink-0 text-[12.5px] text-[#87B2F4] hover:underline cursor-pointer outline-none focus-visible:underline disabled:opacity-50 disabled:cursor-default'
 
 /**
  * what is behind a state card: the screen's last picture, or the December wallpaper when
@@ -181,7 +180,7 @@ export const ComputerPresencePill: React.FC = () => (
 
 /** a button in the line under the screen (Steps, Try now) */
 export const computerLineButtonClass =
-    'inline-flex h-6 shrink-0 items-center gap-1.5 rounded-[6px] border border-[#383736] bg-[#262626] px-2.5 text-[12px] font-medium text-white hover:bg-[#2F2F2F] transition-colors cursor-pointer outline-none focus-visible:border-[#87B2F4] disabled:opacity-60 disabled:cursor-default'
+    'btn-press inline-flex h-6 shrink-0 items-center gap-1.5 rounded-[6px] border border-[#383736] bg-[#262626] px-2.5 text-[12px] font-medium text-white hover:bg-[#2F2F2F] transition-colors cursor-pointer outline-none focus-visible:border-[#87B2F4] disabled:opacity-50 disabled:cursor-default'
 
 /**
  * ST2-G: the open steps in the line under the screen: two arrows and one plain line with a
@@ -195,7 +194,7 @@ export const ComputerStepSlider: React.FC<{
     const value = index ?? count - 1
     const percent = count > 1 ? (value / (count - 1)) * 100 : 100
     const arrowClass =
-        'grid h-6 w-6 shrink-0 place-items-center rounded-[6px] border border-[#383736] bg-[#262626] text-[9px] text-[#EDEDEF] hover:bg-[#2F2F2F] cursor-pointer outline-none focus-visible:border-[#87B2F4] disabled:opacity-40 disabled:cursor-default'
+        'btn-press grid h-6 w-6 shrink-0 place-items-center rounded-[6px] border border-[#383736] bg-[#262626] text-[9px] text-[#EDEDEF] hover:bg-[#2F2F2F] cursor-pointer outline-none focus-visible:border-[#87B2F4] disabled:opacity-50 disabled:cursor-default'
     return (
         <div
             data-testid="computer-scrub"
@@ -470,7 +469,7 @@ export const SelectAreaLayer: React.FC<{
                     <button
                         type="button"
                         onClick={onCancel}
-                        className="pointer-events-auto rounded-[5px] px-2 py-0.5 font-medium text-white hover:bg-white/[0.08] outline-none focus-visible:bg-white/[0.08] cursor-pointer"
+                        className="pointer-events-auto rounded-[5px] px-2 py-0.5 font-medium text-white hover:bg-white/[0.08] active:bg-white/[0.08] outline-none focus-visible:bg-white/[0.08] cursor-pointer"
                     >
                         Cancel
                     </button>
@@ -498,7 +497,7 @@ export const SelectAreaLayer: React.FC<{
                     <button
                         type="button"
                         onClick={onCancel}
-                        className="rounded-[7px] border border-[#383736] bg-[#1E1E1E] px-2.5 py-1 text-[12px] font-medium text-[#D6D5D4] hover:bg-[#2A2A2A] cursor-pointer"
+                        className="btn-press rounded-[7px] border border-[#383736] bg-[#1E1E1E] px-2.5 py-1 text-[12px] font-medium text-[#D6D5D4] hover:bg-[#2A2A2A] cursor-pointer"
                     >
                         Cancel
                     </button>

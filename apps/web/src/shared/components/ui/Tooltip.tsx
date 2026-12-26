@@ -151,7 +151,7 @@ export const Tooltip: React.FC<TooltipProps> = ({
                         className={cn(
                             'fixed z-[9999] flex items-center gap-1.5',
                             'bg-[#1F1F1F] border border-[#282828] px-2 py-0.5 rounded-[6px] shadow-2xl whitespace-nowrap',
-                            'animate-popover-in pointer-events-none select-none'
+                            'animate-tooltip-in pointer-events-none select-none'
                         )}
                         style={{
                             top: coords.top,
@@ -168,7 +168,7 @@ export const Tooltip: React.FC<TooltipProps> = ({
                     className={cn(
                         'absolute z-[100] hidden group-hover/tooltip:flex items-center gap-1.5',
                         'bg-[#1F1F1F] border border-[#282828] px-2 py-0.5 rounded-[6px] shadow-2xl whitespace-nowrap',
-                        'animate-popover-in pointer-events-none select-none',
+                        'animate-tooltip-in pointer-events-none select-none',
                         positionClasses
                     )}
                 >

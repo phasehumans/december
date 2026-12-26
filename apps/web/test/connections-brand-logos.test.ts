@@ -1,8 +1,10 @@
+import { BUILT_IN_MARKETPLACE } from '@december/shared'
 import { describe, expect, test } from 'bun:test'
 
 import {
     BRAND_LOGOS,
     LIGHT_LOGO_FILL,
+    PLUGIN_ICONS,
     logoFill,
     logoForCatalogName,
     logoForPlugin,
@@ -28,6 +30,20 @@ describe('logo matching', () => {
         }
         expect(logoForCatalogName('something-else')).toBeUndefined()
         expect(logoForCatalogName('toString')).toBeUndefined()
+    })
+
+    // no plugin of the marketplace shows a bare letter (D1, S1). a new one without a logo
+    // fails here: give it a logo, or an icon in PLUGIN_ICONS
+    test('every marketplace plugin has a logo or an icon', () => {
+        const bare = BUILT_IN_MARKETPLACE.plugins
+            .map((plugin) => plugin.name)
+            .filter((name) => !logoForCatalogName(name))
+        expect(bare).toEqual([])
+        for (const name of Object.keys(PLUGIN_ICONS)) {
+            expect(logoForCatalogName(name) as string).toBe(name)
+            // a plugin of that name from somewhere else keeps its letter
+            expect(logoForPlugin({ name, sourceKind: 'github' })).toBeUndefined()
+        }
     })
 
     test('only a plugin from the marketplace takes the catalog logo', () => {

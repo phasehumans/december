@@ -214,7 +214,7 @@ export const ComputerFloatingBar: React.FC<{
                     type="button"
                     data-testid="computer-floating-live"
                     onClick={onBackToLive}
-                    className="inline-flex h-6 shrink-0 items-center rounded-[6px] bg-[#0066F5] px-2.5 text-[12px] font-medium text-white hover:bg-[#1A75F6] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#87B2F4]"
+                    className="btn-press inline-flex h-6 shrink-0 items-center rounded-[6px] bg-[#0066F5] px-2.5 text-[12px] font-medium text-white hover:bg-[#1A75F6] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#87B2F4]"
                 >
                     {backLabel}
                 </button>

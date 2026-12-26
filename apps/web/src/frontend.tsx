@@ -17,6 +17,7 @@ import { DeviceActivate } from './features/auth/components/DeviceActivate'
 import { GithubCallback } from './features/auth/components/GithubCallback'
 import { ReferralLanding } from './features/auth/components/ReferralLanding'
 import { AppErrorBoundary } from './features/errors/components/AppErrorBoundary'
+import { takeSharedPrompt } from './features/home/shareTarget'
 import { InviteAccept } from './features/profile/components/InviteAccept'
 import { isTeamsEnabled } from './features/profile/lib/teams'
 import { getWebUrl } from './shared/config/env'
@@ -105,6 +106,8 @@ const app = (
 
 // a visit sent from the site's home page: the mark leaves the address before the router reads it
 takeSiteRedirectMark()
+// "Share to December" on Android: the shared text leaves the address and waits for the Home box
+takeSharedPrompt()
 
 if (import.meta.hot) {
     // with hot module reloading, `import.meta.hot.data` is persisted.

@@ -277,14 +277,14 @@ describe('a finished turn', () => {
         expect(screen.getByText('Planned')).not.toBeNull()
         expect(screen.getByText('· 3 steps')).not.toBeNull()
         expect(screen.getByText('Updated plan')).not.toBeNull()
-        // PU5-B: the step it moved to after the count
-        expect(screen.getByText('· 1 of 3 · Step 2')).not.toBeNull()
+        // P1-C: the run ended with this plan, so its open steps were left
+        expect(screen.getByText('· 1 of 3 · 2 not done')).not.toBeNull()
         expect(document.querySelector('[data-plan-checklist]')).toBeNull()
         fireEvent.click(screen.getByText('Updated plan'))
         const steps = document.querySelector('[data-plan-checklist]')!
         expect(
             Array.from(steps.querySelectorAll('li')).map((li) => li.getAttribute('data-state'))
-        ).toEqual(['done', 'current', 'pending'])
+        ).toEqual(['done', 'left', 'left'])
         expect(peekWorkspaceTabRequest()).toBeNull()
         // LN2-B: a fold row like a thought, with no rule across the chat
         expect(screen.queryByText('Earlier work on the limiter.')).toBeNull()
@@ -295,6 +295,31 @@ describe('a finished turn', () => {
         expect(compacted.getAttribute('aria-expanded')).toBe('true')
         expect(screen.getByText('Earlier work on the limiter.')).not.toBeNull()
         expect(document.body.textContent).not.toContain('{"items"')
+    })
+
+    test('an earlier plan row says the step it moved to; only the last one says what was left', () => {
+        const turn: Message = {
+            id: 'a2',
+            role: 'assistant',
+            content: '',
+            status: 'done',
+            blocks: [
+                cmd('p1', 'update_plan', plan(['in_progress', 'pending', 'pending'])),
+                cmd('p2', 'update_plan', plan(['done', 'in_progress', 'pending'])),
+                cmd('p3', 'update_plan', plan(['done', 'done', 'in_progress'])),
+            ],
+        }
+        renderTurn({ messages: [turn] })
+        fireEvent.click(screen.getByTestId('worked-row'))
+        // PU5-B: the step it moved to after the count
+        const moved = screen.getByText('· 1 of 3 · Step 2')
+        expect(screen.getByText('· 2 of 3 · 1 not done')).not.toBeNull()
+        fireEvent.click(moved)
+        expect(
+            Array.from(document.querySelectorAll('[data-plan-checklist] li')).map((li) =>
+                li.getAttribute('data-state')
+            )
+        ).toEqual(['done', 'current', 'pending'])
     })
 
     test('a subagent is one "Agent <role>" row', () => {
@@ -348,6 +373,10 @@ describe('the chat while December works', () => {
         // a click opens the steps in the strip, no workspace tab
         fireEvent.click(within(strip as HTMLElement).getByRole('button'))
         expect(strip.querySelectorAll('[data-plan-checklist] li').length).toBe(3)
+        // review C8: the list fades in over 200 ms, as an opened step row. It does not fold
+        const list = strip.querySelector('[data-plan-checklist]')!
+        expect(list.className).toContain('animate-[chatRowIn_200ms_ease-out_both]')
+        expect(list.className).not.toContain('grid-rows')
         expect(peekWorkspaceTabRequest()).toBeNull()
         // no braille spinner
         expect(document.body.textContent).not.toMatch(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/)
@@ -596,7 +625,7 @@ describe('chat details', () => {
         expect(within(actions).getByRole('button', { name: 'Copy message' })).not.toBeNull()
         expect(within(actions).getAllByRole('button')).toHaveLength(1)
         expect(actions.textContent).toBe(
-            new Date(PROMPT_AT).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            new Date(PROMPT_AT).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
         )
         // the row hangs under the message: hidden, it takes no clicks from the row below
         expect(actions.className).toContain('absolute')

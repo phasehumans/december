@@ -12,7 +12,7 @@ import { toCssPx } from '@/shared/lib/pageZoom'
 import { cn } from '@/shared/lib/utils'
 
 const headerButtonClass =
-    'shrink-0 flex items-center gap-1 h-6 px-1.5 rounded-md text-[12px] text-[#8E8D8C] hover:text-white hover:bg-white/[0.06] outline-none cursor-pointer disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-[#8E8D8C]'
+    'shrink-0 flex items-center gap-1 h-6 px-1.5 rounded-md text-[12px] text-[#8E8D8C] hover:text-white hover:bg-white/[0.06] active:bg-white/[0.06] outline-none cursor-pointer disabled:opacity-50 disabled:cursor-default disabled:hover:bg-transparent disabled:active:bg-transparent disabled:hover:text-[#8E8D8C]'
 
 const SeverityIcon: React.FC<{ severity: SessionCheckProblem['severity'] }> = ({ severity }) =>
     severity === 'error' ? (
@@ -98,7 +98,7 @@ export const ProblemsPanel: React.FC<{
                                 title={group.path}
                                 aria-expanded={!isFolded}
                                 onClick={() => toggle(group.path)}
-                                className="w-full flex items-center gap-1.5 pl-2 pr-3 h-[22px] text-left text-[12.5px] text-[#D6D5D4] hover:bg-white/[0.03] outline-none cursor-pointer"
+                                className="w-full flex items-center gap-1.5 pl-2 pr-3 h-[22px] text-left text-[12.5px] text-[#D6D5D4] hover:bg-white/[0.03] active:bg-white/[0.03] outline-none cursor-pointer"
                             >
                                 {isFolded ? (
                                     <ChevronRight className="w-3 h-3 shrink-0 opacity-70" />
@@ -121,7 +121,7 @@ export const ProblemsPanel: React.FC<{
                                         data-testid="problem-row"
                                         title={`${problem.path}:${problem.line}:${problem.column}`}
                                         onClick={() => onOpenProblem(problem)}
-                                        className="w-full flex items-center gap-2 pl-[30px] pr-3 h-[22px] text-left text-[12.5px] text-[#D6D5D4] hover:bg-white/[0.03] outline-none cursor-pointer"
+                                        className="w-full flex items-center gap-2 pl-[30px] pr-3 h-[22px] text-left text-[12.5px] text-[#D6D5D4] hover:bg-white/[0.03] active:bg-white/[0.03] outline-none cursor-pointer"
                                     >
                                         <SeverityIcon severity={problem.severity} />
                                         <span className="min-w-0 truncate">{problem.message}</span>
@@ -149,11 +149,16 @@ export const ProblemsPanel: React.FC<{
                 aria-valuenow={height}
                 onPointerDown={startDrag}
                 onDoubleClick={() => onHeightChange(PROBLEMS_DEFAULT_HEIGHT, true)}
-                className={cn(
-                    'absolute left-0 right-0 -top-[3px] h-[6px] z-10 cursor-row-resize transition-colors',
-                    isDragging ? 'bg-[#3A5A8C]/60' : 'hover:bg-[#3A5A8C]/40'
-                )}
-            />
+                className="group/handle absolute left-0 right-0 -top-[3px] h-[6px] z-10 cursor-row-resize"
+            >
+                {/* review R9: the grey line of the chat split, not a blue bar */}
+                <div
+                    className={cn(
+                        'absolute left-3 right-3 top-[2px] h-[2px] rounded-full transition-colors duration-100',
+                        isDragging ? 'bg-[#8E8D8C]' : 'group-hover/handle:bg-[#5A5A5E]'
+                    )}
+                />
+            </div>
             <div className="h-[30px] shrink-0 flex items-center gap-2 pl-3 pr-2 text-[12.5px]">
                 <span className="font-medium text-white">
                     Problems{problems.length > 0 ? ` ${problems.length}` : ''}

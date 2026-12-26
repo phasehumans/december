@@ -16,21 +16,22 @@ import {
     DetailHeader,
     EmptyRow,
     FactsBox,
+    fieldLabelClass,
     FormError,
+    inputClass,
     ListBox,
     ListRow,
     ListRows,
     ListSkeleton,
     LogoTile,
+    matchesQuery,
     ModalActions,
     MoreMenu,
     Pill,
     SearchInput,
     SecondaryButton,
     Switch,
-    fieldLabelClass,
-    inputClass,
-    matchesQuery,
+    ToolbarSkeleton,
     type PillTone,
 } from './ConnectionsUi'
 import { ImportSetupModal } from './ImportSetupModal'
@@ -205,14 +206,13 @@ const McpsList: React.FC<{ onImport: () => void }> = ({ onImport }) => {
                 trailing={
                     <>
                         {failed && (
-                            <button
-                                type="button"
+                            <SecondaryButton
+                                small
                                 onClick={() => runCheck(mcp.name)}
                                 disabled={isChecking}
-                                className="text-[13px] text-[#87B2F4] hover:underline cursor-pointer disabled:opacity-50 disabled:cursor-default"
                             >
-                                Retry
-                            </button>
+                                Try again
+                            </SecondaryButton>
                         )}
                         <MoreMenu
                             label={`${mcp.name} options`}
@@ -275,13 +275,17 @@ const McpsList: React.FC<{ onImport: () => void }> = ({ onImport }) => {
 
     return (
         <div className="flex flex-col gap-4">
-            {hasAny && (
-                <div className="flex items-center gap-2">
-                    <SearchInput value={query} onChange={setQuery} placeholder="Search MCPs" />
-                    <span className="hidden md:block flex-1" />
-                    {importButton(true)}
-                    {addMenu}
-                </div>
+            {isLoading ? (
+                <ToolbarSkeleton />
+            ) : (
+                hasAny && (
+                    <div className="flex items-center gap-2">
+                        <SearchInput value={query} onChange={setQuery} placeholder="Search MCPs" />
+                        <span className="hidden md:block flex-1" />
+                        {importButton(true)}
+                        {addMenu}
+                    </div>
+                )
             )}
             <FormError>{actionError}</FormError>
             {isLoading || loadFailed || !hasAny || noResults ? (
@@ -289,7 +293,10 @@ const McpsList: React.FC<{ onImport: () => void }> = ({ onImport }) => {
                     {isLoading ? (
                         <ListSkeleton />
                     ) : loadFailed ? (
+                        // E7: the one look of a page that did not load
                         <EmptyRow
+                            art="loadError"
+                            page
                             action={
                                 <SecondaryButton onClick={() => retry()}>Try again</SecondaryButton>
                             }
@@ -349,18 +356,12 @@ const McpsList: React.FC<{ onImport: () => void }> = ({ onImport }) => {
             )}
             <ConfirmModal
                 isOpen={removing !== null}
-                title={`Delete ${removing ?? ''}?`}
+                title={`Delete ${removing ?? ''}`}
                 confirmLabel="Delete"
+                errorFallback="Could not delete the MCP"
                 onClose={() => setRemoving(null)}
-                onConfirm={() => {
-                    const name = removing
-                    setRemoving(null)
-                    if (!name) return
-                    setActionError(null)
-                    removeMcp(name).catch((error) =>
-                        setActionError(connectionErrorMessage(error, 'Could not delete the MCP'))
-                    )
-                }}
+                // the dialog waits for the server and shows a refusal inside (E8)
+                onConfirm={() => (removing ? removeMcp(removing) : undefined)}
             />
         </div>
     )
@@ -519,15 +520,14 @@ const McpPage: React.FC<{ itemId: string }> = ({ itemId }) => {
             <McpFormModal isOpen={isEditing} existing={mcp} onClose={() => setIsEditing(false)} />
             <ConfirmModal
                 isOpen={isRemoving}
-                title={`Delete ${mcp.name}?`}
+                title={`Delete ${mcp.name}`}
                 confirmLabel="Delete"
+                errorFallback="Could not delete the MCP"
                 onClose={() => setIsRemoving(false)}
-                onConfirm={() => {
-                    setIsRemoving(false)
-                    run(async () => {
-                        await removeMcp(mcp.name)
-                        toTab('mcps')
-                    }, 'Could not delete the MCP')
+                // the dialog waits for the server and shows a refusal inside (E8)
+                onConfirm={async () => {
+                    await removeMcp(mcp.name)
+                    toTab('mcps')
                 }}
             />
         </div>

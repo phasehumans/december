@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronRight, Plus, X } from 'lucide-react'
 import React from 'react'
 
+import { dangerTextButtonClass, textButtonClass } from '../changes/CommentBox'
 import { CodeTokens } from '../ChangesWorkspace'
 
 import {
@@ -70,6 +71,11 @@ interface Draft {
     body: string
 }
 
+/**
+ * The box of a line comment. Review R3: the keys and the question of the Changes box. Enter
+ * adds to the review (Save for an edit), Shift+Enter is a new line, Esc cancels. With typed
+ * text, Cancel and Esc ask first: "Discard this comment?".
+ */
 const DraftBox: React.FC<{
     draft: Draft
     onChange: (body: string) => void
@@ -78,46 +84,98 @@ const DraftBox: React.FC<{
     onCommentNow: () => void
     isPosting: boolean
     error: string | null
-}> = ({ draft, onChange, onCancel, onAdd, onCommentNow, isPosting, error }) => (
-    <div
-        data-testid="line-draft"
-        className="flex flex-col gap-2 border-y border-[#262626] bg-[var(--ws-bg,#191919)] px-3 py-2.5 font-sans"
-    >
-        <textarea
-            aria-label="Line comment"
-            placeholder="Leave a comment"
-            rows={3}
-            autoFocus
-            value={draft.body}
-            onChange={(event) => onChange(event.target.value)}
-            className={textAreaClass}
-        />
-        <div className="flex flex-wrap items-center justify-end gap-1.5">
-            <WriteError message={error} />
-            <button type="button" onClick={onCancel} className={smallButtonClass}>
-                Cancel
-            </button>
-            {!draft.editingId && (
-                <button
-                    type="button"
-                    onClick={onCommentNow}
-                    disabled={!draft.body.trim() || isPosting}
-                    className={smallButtonClass}
-                >
-                    {isPosting ? 'Commenting…' : 'Comment now'}
-                </button>
+}> = ({ draft, onChange, onCancel, onAdd, onCommentNow, isPosting, error }) => {
+    // the text the box opened with: an edit that changed nothing closes with no question
+    const [initial] = React.useState(draft.body)
+    const [asking, setAsking] = React.useState(false)
+    const ref = React.useRef<HTMLTextAreaElement | null>(null)
+    const hasText = Boolean(draft.body.trim())
+    const dirty = hasText && draft.body !== initial
+    const cancel = () => {
+        if (dirty) setAsking(true)
+        else onCancel()
+    }
+    return (
+        <div
+            data-testid="line-draft"
+            className="flex flex-col gap-2 border-y border-[#262626] bg-[var(--ws-bg,#191919)] px-3 py-2.5 font-sans"
+        >
+            <textarea
+                ref={ref}
+                aria-label="Line comment"
+                placeholder="Leave a comment"
+                rows={3}
+                autoFocus
+                value={draft.body}
+                onChange={(event) => {
+                    setAsking(false)
+                    onChange(event.target.value)
+                }}
+                onKeyDown={(event) => {
+                    if (event.key === 'Escape') {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        if (asking) setAsking(false)
+                        else cancel()
+                    } else if (
+                        event.key === 'Enter' &&
+                        !event.shiftKey &&
+                        !event.nativeEvent.isComposing
+                    ) {
+                        event.preventDefault()
+                        if (hasText) onAdd()
+                    }
+                }}
+                className={textAreaClass}
+            />
+            {asking ? (
+                <div className="flex items-center gap-1">
+                    <span className="min-w-0 flex-1 truncate text-[11.5px] text-[#8E8D8C]">
+                        {draft.editingId ? 'Discard your edit?' : 'Discard this comment?'}
+                    </span>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setAsking(false)
+                            ref.current?.focus()
+                        }}
+                        className={textButtonClass}
+                    >
+                        Keep
+                    </button>
+                    <button type="button" onClick={onCancel} className={dangerTextButtonClass}>
+                        Discard
+                    </button>
+                </div>
+            ) : (
+                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                    <WriteError message={error} />
+                    <button type="button" onClick={cancel} className={smallButtonClass}>
+                        Cancel
+                    </button>
+                    {!draft.editingId && (
+                        <button
+                            type="button"
+                            onClick={onCommentNow}
+                            disabled={!hasText || isPosting}
+                            className={smallButtonClass}
+                        >
+                            {isPosting ? 'Commenting…' : 'Comment now'}
+                        </button>
+                    )}
+                    <button
+                        type="button"
+                        onClick={onAdd}
+                        disabled={!hasText}
+                        className={smallPrimaryButtonClass}
+                    >
+                        {draft.editingId ? 'Save' : 'Add to review'}
+                    </button>
+                </div>
             )}
-            <button
-                type="button"
-                onClick={onAdd}
-                disabled={!draft.body.trim()}
-                className={smallPrimaryButtonClass}
-            >
-                {draft.editingId ? 'Save' : 'Add to review'}
-            </button>
         </div>
-    </div>
-)
+    )
+}
 
 const PendingBox: React.FC<{
     comment: PendingComment
@@ -217,7 +275,7 @@ const LineRow: React.FC<{
                                 type="button"
                                 aria-label={`Comment on line ${target.line}`}
                                 onClick={(event) => onComment(event.shiftKey)}
-                                className="absolute left-[2px] top-[3px] z-[1] flex h-4 w-4 items-center justify-center rounded-[4px] bg-[#2A2928] text-[#EDEDEF] opacity-0 shadow-[0_0_0_1px_#3A3938] hover:bg-[#363534] group-hover:opacity-100 focus:opacity-100 cursor-pointer"
+                                className="absolute left-[2px] top-[3px] z-[1] flex h-4 w-4 items-center justify-center rounded-[4px] bg-[#2A2928] text-[#EDEDEF] opacity-0 shadow-[0_0_0_1px_#3A3938] hover:bg-[#363534] active:bg-[#363534] group-hover:opacity-100 focus:opacity-100 cursor-pointer"
                             >
                                 <Plus className="h-3 w-3" strokeWidth={2.5} />
                             </button>
@@ -420,8 +478,13 @@ export const FilesView: React.FC<FilesViewProps> = ({
                         </span>
                     </button>
                     <span className="flex shrink-0 items-center gap-1 font-mono text-[12.5px] font-medium">
-                        <span className="text-[#4ADE80]">+{file.additions}</span>
-                        <span className="text-[#F87171]">-{file.deletions}</span>
+                        {/* review R11: a zero count is not shown, as in Changes */}
+                        {file.additions > 0 && (
+                            <span className="text-[#4ADE80]">+{file.additions}</span>
+                        )}
+                        {file.deletions > 0 && (
+                            <span className="text-[#F87171]">-{file.deletions}</span>
+                        )}
                     </span>
                 </div>
                 {isOpen && (
@@ -436,7 +499,7 @@ export const FilesView: React.FC<FilesViewProps> = ({
                                         rel="noopener noreferrer"
                                         className="text-[#D6D5D4] hover:text-white"
                                     >
-                                        View on GitHub
+                                        Open on GitHub
                                     </a>
                                 )}
                             </div>
@@ -480,6 +543,8 @@ export const FilesView: React.FC<FilesViewProps> = ({
                                 )}
                                 renderDraft={(current) => (
                                     <DraftBox
+                                        // a new box for an edit: it starts from that text
+                                        key={current.editingId ?? 'new'}
                                         draft={current}
                                         onChange={(body) =>
                                             setDraft((prev) => (prev ? { ...prev, body } : prev))
@@ -530,15 +595,18 @@ export const FilesView: React.FC<FilesViewProps> = ({
                             type="button"
                             aria-expanded={isReviewOpen}
                             onClick={() => setIsReviewOpen((open) => !open)}
-                            className={smallPrimaryButtonClass}
-                        >
-                            Review
-                            {pending.comments.length > 0 && (
-                                <span className="font-mono"> · {pending.comments.length}</span>
+                            className={cn(
+                                smallPrimaryButtonClass,
+                                'inline-flex items-center gap-1.5'
                             )}
+                        >
+                            {/* review R11: "Review 3", as in Changes */}
+                            Review
+                            {pending.comments.length > 0 && <span>{pending.comments.length}</span>}
                         </button>
                         {isReviewOpen && (
-                            <div className="absolute right-0 top-[34px] z-20 w-[360px] rounded-xl border border-[#2E2D2C] bg-[#1E1E1E] p-3 shadow-2xl font-sans text-left">
+                            // review R8: the open motion of the menus
+                            <div className="absolute right-0 top-[34px] z-20 w-[360px] rounded-xl border border-[#2E2D2C] bg-[#1E1E1E] p-3 shadow-2xl font-sans text-left origin-top-right animate-popover-in">
                                 <ReviewPanel
                                     sessionId={sessionId}
                                     detail={detail}
@@ -561,7 +629,7 @@ export const FilesView: React.FC<FilesViewProps> = ({
                         rel="noopener noreferrer"
                         className="text-[#D6D5D4] hover:text-white"
                     >
-                        View on GitHub
+                        Open on GitHub
                     </a>
                 </div>
             )}

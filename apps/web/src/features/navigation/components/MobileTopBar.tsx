@@ -27,8 +27,9 @@ const useMobileBadgeData = () => {
     return { unread: (unreadData?.count ?? 0) > 0, running: runningSessions.length > 0 }
 }
 
+// A25: 34px to look at, 40px to tap
 const iconButton =
-    'relative w-[34px] h-[34px] flex items-center justify-center rounded-[10px] text-[#8F8E8D] active:bg-[#252525] transition-colors cursor-pointer outline-none shrink-0'
+    'relative tap-area [--tap:3px] w-[34px] h-[34px] flex items-center justify-center rounded-[10px] text-[#8F8E8D] active:bg-[#252525] transition-colors cursor-pointer outline-none shrink-0'
 
 const Dot: React.FC<{ tone: 'unread' | 'running' }> = ({ tone }) => (
     <span
@@ -97,7 +98,7 @@ export const MobileBackButton: React.FC<{ label: string; onClick: () => void }> 
     <button
         type="button"
         onClick={onClick}
-        className="flex items-center gap-0.5 h-[34px] pr-2 pl-1 rounded-[10px] text-[13px] font-medium text-[#D6D5D4] active:bg-[#252525] cursor-pointer outline-none shrink-0"
+        className="relative tap-area [--tap:3px] flex items-center gap-0.5 h-[34px] pr-2 pl-1 rounded-[10px] text-[13px] font-medium text-[#D6D5D4] active:bg-[#252525] cursor-pointer outline-none shrink-0"
     >
         <svg
             viewBox="0 0 24 24"

@@ -47,6 +47,22 @@ describe('Rename dialog', () => {
         expect(document.querySelector('svg.w-8.h-8')).toBeNull()
     })
 
+    test('M8: on a phone the subheading says "menu", not "sidebar"', () => {
+        const before = window.matchMedia
+        window.matchMedia = ((query: string) => ({
+            matches: query.includes('max-width: 767px'),
+            media: query,
+            addEventListener: () => {},
+            removeEventListener: () => {},
+        })) as unknown as typeof window.matchMedia
+        try {
+            render(<RenameHarness onSubmit={() => {}} />)
+            expect(screen.getByText('Shows in the menu and on the Sessions page.')).toBeTruthy()
+        } finally {
+            window.matchMedia = before
+        }
+    })
+
     test('Save stays off until the name changes, then sends it', () => {
         const onSubmit = mock()
         render(<RenameHarness onSubmit={onSubmit} />)
@@ -116,7 +132,7 @@ describe('Tags dialog', () => {
 })
 
 describe('Delete dialog', () => {
-    test('says the sandbox stops, shows no name, and deletes on the red button', () => {
+    test('says the computer stops, shows no name, and deletes on the red button', () => {
         const onConfirm = mock()
         render(
             <SessionDeleteModal
@@ -127,8 +143,8 @@ describe('Delete dialog', () => {
                 onConfirm={onConfirm}
             />
         )
-        expect(screen.getByText('Delete session')).toBeTruthy()
-        expect(screen.getByText('Its sandbox stops. You cannot undo this.')).toBeTruthy()
+        expect(screen.getByText('Delete this session')).toBeTruthy()
+        expect(screen.getByText('Its computer stops. You cannot undo this.')).toBeTruthy()
         expect(screen.queryByText('Fix login')).toBeNull()
         fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
         expect(onConfirm).toHaveBeenCalledTimes(1)

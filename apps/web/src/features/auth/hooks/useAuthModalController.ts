@@ -38,7 +38,21 @@ export const useAuthModalController = ({
     const inputRefs = React.useRef<(HTMLInputElement | null)[]>([])
     // back button and back swipe close the modal instead of leaving the page
     const closeModal = React.useCallback(() => onClose?.(), [onClose])
-    useBackToClose({ isOpen, onClose: closeModal })
+    useBackToClose({ isOpen: isOpen && Boolean(onClose), onClose: closeModal })
+
+    // U1: Escape closes the page, as the × does (a page with no × has nowhere to go)
+    React.useEffect(() => {
+        if (!isOpen || !onClose) return
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape' && !event.defaultPrevented) onClose()
+        }
+        document.addEventListener('keydown', onKeyDown)
+        return () => document.removeEventListener('keydown', onKeyDown)
+    }, [isOpen, onClose])
+
+    // U4: "Code sent" under the boxes after a resend
+    const [otpNotice, setOtpNotice] = React.useState<string | null>(null)
+    const isResendRef = React.useRef(false)
 
     React.useEffect(() => {
         if (isOpen) {
@@ -50,11 +64,20 @@ export const useAuthModalController = ({
             setConfirmPassword('')
             setErrorMessage(null)
             setNotice(null)
+            setOtpNotice(null)
             setOtp(['', '', '', '', '', ''])
         }
     }, [isOpen, initialMode])
 
     const clearOtp = () => setOtp(['', '', '', '', '', ''])
+    const afterCodeSent = () => {
+        clearOtp()
+        if (isResendRef.current) {
+            isResendRef.current = false
+            setOtpNotice('Code sent')
+            inputRefs.current[0]?.focus()
+        }
+    }
 
     const {
         signupMutation,
@@ -65,17 +88,18 @@ export const useAuthModalController = ({
         resetPasswordMutation,
         googleMutation,
         googleLogin,
+        isGoogleOpening,
         githubMutation,
         githubLogin,
         isAuthPending,
     } = useAuthMutations({
         onCodeSent: () => {
-            clearOtp()
+            afterCodeSent()
             setStep('otp')
         },
         onAuthSuccess,
         onResetCodeSent: () => {
-            clearOtp()
+            afterCodeSent()
             setStep('forgot-otp')
         },
         onResetCodeChecked: () => {
@@ -115,6 +139,8 @@ export const useAuthModalController = ({
     // the sign-up code and the reset code each send again the way they were first sent
     const handleResendCode = () => {
         setErrorMessage(null)
+        setOtpNotice(null)
+        isResendRef.current = true
         if (step === 'forgot-otp') {
             resetRequestMutation.mutate({ email })
         } else {
@@ -152,17 +178,36 @@ export const useAuthModalController = ({
         resetPasswordMutation.mutate({ email, otp: otp.join(''), newPassword })
     }
 
+    const isOtpBusy = () => verifySignupMutation.isPending || resetVerifyMutation.isPending
+
+    const sendCode = (code: string) => {
+        if (isOtpBusy()) return
+        setErrorMessage(null)
+        setOtpNotice(null)
+        if (step === 'forgot-otp') {
+            resetVerifyMutation.mutate({ email, otp: code })
+        } else {
+            verifySignupMutation.mutate({ email, otp: code })
+        }
+    }
+
+    // U3: digits only. a space or a letter is dropped, it does not fill the box
     const handleOtpChange = (index: number, value: string) => {
-        if (isNaN(Number(value))) {
+        const digits = value.replace(/\D/g, '')
+        if (value && !digits) {
             return
         }
 
         const nextOtp = [...otp]
-        nextOtp[index] = value.substring(value.length - 1)
+        nextOtp[index] = digits.substring(digits.length - 1)
         setOtp(nextOtp)
 
-        if (value && index < 5) {
+        if (digits && index < 5) {
             inputRefs.current[index + 1]?.focus()
+        }
+        // U4: the last digit sends the code
+        if (digits && nextOtp.every(Boolean)) {
+            sendCode(nextOtp.join(''))
         }
     }
 
@@ -172,31 +217,31 @@ export const useAuthModalController = ({
         }
     }
 
-    const handleOtpPaste = (event: React.ClipboardEvent) => {
+    // U3: paste works in any box. the digits of the text are used ("123 456" and "123-456"
+    // give 123456): a whole code fills all six boxes, a part fills from the box it went in
+    const handleOtpPaste = (event: React.ClipboardEvent, index = 0) => {
         event.preventDefault()
-        const pastedDigits = event.clipboardData.getData('text').slice(0, 6).split('')
+        const digits = event.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6)
+        if (!digits) return
 
-        if (pastedDigits.every((char) => !isNaN(Number(char)))) {
-            const nextOtp = [...otp]
-            pastedDigits.forEach((char, index) => {
-                if (index < 6) {
-                    nextOtp[index] = char
-                }
-            })
-            setOtp(nextOtp)
-            inputRefs.current[Math.min(pastedDigits.length, 5)]?.focus()
+        const start = digits.length === 6 ? 0 : index
+        const nextOtp = [...otp]
+        digits.split('').forEach((char, offset) => {
+            if (start + offset < 6) {
+                nextOtp[start + offset] = char
+            }
+        })
+        setOtp(nextOtp)
+        inputRefs.current[Math.min(start + digits.length, 5)]?.focus()
+        if (nextOtp.every(Boolean)) {
+            sendCode(nextOtp.join(''))
         }
     }
 
     const handleOtpSubmit = (event: React.FormEvent) => {
         event.preventDefault()
-        setErrorMessage(null)
-        const code = { email, otp: otp.join('') }
-        if (step === 'forgot-otp') {
-            resetVerifyMutation.mutate(code)
-        } else {
-            verifySignupMutation.mutate(code)
-        }
+        if (otp.some((digit) => !digit)) return
+        sendCode(otp.join(''))
     }
 
     const handleToggleAuthMode = () => {
@@ -234,10 +279,12 @@ export const useAuthModalController = ({
         otp,
         errorMessage,
         notice,
+        otpNotice,
         googleLogin,
         githubLogin,
         isAuthPending,
         isGooglePending: googleMutation.isPending,
+        isGoogleOpening,
         isGithubPending: githubMutation.isPending,
         isOtpPending: verifySignupMutation.isPending || resetVerifyMutation.isPending,
         isResendPending: signupMutation.isPending || resetRequestMutation.isPending,

@@ -117,7 +117,7 @@ const PanelBody: React.FC<Omit<ReviewPanelProps, 'isOpen' | 'isPhone' | 'trigger
                 {drafts.map((draft) => (
                     <div
                         key={draft.id}
-                        className="group/row relative flex rounded-md hover:bg-[#2A2A2A] focus-within:bg-[#2A2A2A]"
+                        className="group/row relative flex rounded-md hover:bg-[#2A2A2A] active:bg-[#2A2A2A] focus-within:bg-[#2A2A2A]"
                     >
                         <button
                             type="button"
@@ -136,9 +136,9 @@ const PanelBody: React.FC<Omit<ReviewPanelProps, 'isOpen' | 'isPhone' | 'trigger
                         </button>
                         <button
                             type="button"
-                            aria-label={`Delete comment on ${rowPlace(draft)}`}
+                            aria-label={`Discard comment on ${rowPlace(draft)}`}
                             onClick={() => onDelete(draft)}
-                            className="absolute right-1 top-1.5 flex h-6 w-6 items-center justify-center rounded-[6px] text-[#8E8D8C] opacity-0 hover:bg-white/10 hover:text-[#EDEDEF] group-hover/row:opacity-100 focus-visible:opacity-100 outline-none cursor-pointer [@media(hover:none)]:opacity-100 max-md:h-8 max-md:w-8"
+                            className="absolute right-1 top-1.5 flex h-6 w-6 items-center justify-center rounded-[6px] text-[#8E8D8C] opacity-0 hover:bg-white/10 active:bg-white/10 hover:text-[#EDEDEF] group-hover/row:opacity-100 focus-visible:opacity-100 outline-none cursor-pointer [@media(hover:none)]:opacity-100 max-md:h-8 max-md:w-8"
                         >
                             <X className="h-3.5 w-3.5" />
                         </button>
@@ -158,7 +158,7 @@ const PanelBody: React.FC<Omit<ReviewPanelProps, 'isOpen' | 'isPhone' | 'trigger
                     placeholder="Add a note"
                     aria-label="Review note"
                     rows={2}
-                    className="no-scrollbar block w-full resize-none rounded-[10px] border border-[#313131] bg-transparent px-3 py-2 text-[13px] leading-[1.5] text-[#EDEDEF] placeholder:text-[#6F6E6D] outline-none focus:border-white/15 max-md:text-[16px]"
+                    className="no-scrollbar block w-full resize-none rounded-[10px] border border-[#313131] bg-transparent px-3 py-2 text-[13px] leading-[1.5] text-[#EDEDEF] placeholder:text-[#6F6E6D] outline-none focus:border-[#5A5A5A] max-md:text-[16px]"
                 />
             </div>
             {postOnPullRequest && (
@@ -230,7 +230,8 @@ export const ReviewPanel: React.FC<ReviewPanelProps> = ({
             role="dialog"
             aria-label="Review"
             className={cn(
-                'absolute right-3 top-9 z-40 w-[360px] max-w-[calc(100%-24px)] overflow-hidden rounded-xl border border-[#2E2D2C] bg-[#1E1E1E] shadow-2xl font-sans text-left'
+                // review R8: the open motion of the menus, from the corner at its button
+                'absolute right-3 top-9 z-40 w-[360px] max-w-[calc(100%-24px)] overflow-hidden rounded-xl border border-[#2E2D2C] bg-[#1E1E1E] shadow-2xl font-sans text-left origin-top-right animate-popover-in'
             )}
         >
             <PanelBody {...body} />

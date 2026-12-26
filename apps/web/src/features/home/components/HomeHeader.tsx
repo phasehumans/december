@@ -20,7 +20,7 @@ export const HomeHeader: React.FC<HomeHeaderProps> = () => {
                     href={DOCS_URL}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="hidden md:flex items-center gap-1 h-7 px-2.5 rounded-full bg-[#1F1F1F] hover:bg-[#252525] text-[12px] transition-colors font-medium text-[#8F8E8D] hover:text-[#E8E8E8]"
+                    className="hidden md:flex items-center gap-1 h-7 px-2.5 rounded-full bg-[#1F1F1F] hover:bg-[#252525] active:bg-[#252525] text-[12px] transition-colors font-medium text-[#8F8E8D] hover:text-[#E8E8E8]"
                 >
                     <span>Docs</span>
                     <ArrowUpRight className="w-3.5 h-3.5" />
@@ -36,7 +36,7 @@ export const HomeHeader: React.FC<HomeHeaderProps> = () => {
                             target="_blank"
                             rel="noopener noreferrer"
                             aria-label="GitHub"
-                            className="flex items-center justify-center w-7 h-7 rounded-full text-textMuted hover:text-textMain hover:bg-[#252525] transition-colors outline-none"
+                            className="flex items-center justify-center w-7 h-7 rounded-full text-textMuted hover:text-textMain hover:bg-[#252525] active:bg-[#252525] transition-colors outline-none"
                         >
                             <Icons.Github className="w-5 h-5" />
                         </a>

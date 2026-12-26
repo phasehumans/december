@@ -6,19 +6,13 @@
 // A row is the line on the left, then the date and the version on the right.
 // On a phone a row is the line and the day and month on the right: no box, no year and no version.
 import SectionDivider from './SectionDivider.astro';
-import { firstReleaseDate, recentHeadlines, releaseCount } from '../lib/changelog';
+import { firstReleaseDate, recentHeadlines, releaseCount, shortDate } from '../lib/changelog';
 
 const ROWS = 5;
 const rows = recentHeadlines.slice(0, ROWS);
 
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const LONG_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-
-// "2026-11-24" to "24 Nov 2026". The parts come from the text, so no time zone can shift the day
-const shortDate = (iso: string) => {
-  const [year, month, day] = iso.split('-').map(Number);
-  return `${day} ${SHORT_MONTHS[month - 1]} ${year}`;
-};
 
 // "2026-11-24" to "24 Nov", for a phone
 const dayAndMonth = (iso: string) => {
@@ -53,22 +47,22 @@ const monthAndYear = (iso: string) => {
             href={`/docs/changelog/#v${row.version}`}
             class="group grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_auto_auto] items-baseline sm:items-center gap-x-3 sm:gap-x-[18px] py-[7px] sm:px-5 sm:py-[17px] sm:border-t sm:border-[#f1f5f9] sm:first:border-t-0 sm:hover:bg-[#f8fafc] transition-colors"
           >
-            <span class="text-[14.5px] max-sm:leading-snug sm:text-[15.5px] text-[#090a0f]">{row.headline}</span>
+            <span class="text-[14.5px] max-sm:leading-snug sm:text-[15.5px] text-[#090a0f] text-pretty">{row.headline}</span>
             <time datetime={row.date} class="font-mono text-xs sm:text-[12.5px] text-[#64748b] whitespace-nowrap">
               <span class="sm:hidden">{dayAndMonth(row.date)}</span>
               <span class="hidden sm:inline">{shortDate(row.date)}</span>
             </time>
-            <span class="hidden sm:inline-flex items-center gap-1.5 font-mono text-xs font-medium text-[#87b2f4] group-hover:text-[#0066f5] transition-colors">
+            <span class="hidden sm:inline-flex items-center gap-1.5 font-mono text-[12.5px] font-medium text-[#0066f5] group-hover:text-[#090a0f] transition-colors">
               v{row.version}
-              <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg>
+              <svg class="w-3 h-3 transition-transform group-hover:translate-x-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg>
             </span>
           </a>
         ))}
       </div>
 
-      <a href="/docs/changelog/" class="mt-3.5 inline-flex items-center gap-1.5 font-mono text-xs font-medium text-[#090a0f] hover:text-[#0066f5] transition-colors">
+      <a href="/docs/changelog/" class="group mt-4 sm:mt-5 inline-flex items-center gap-1.5 font-mono text-xs font-medium text-[#090a0f] hover:text-[#0066f5] transition-colors">
         All releases
-        <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg>
+        <svg class="w-3 h-3 transition-transform group-hover:translate-x-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg>
       </a>
     </section>
 

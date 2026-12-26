@@ -27,7 +27,7 @@ export const docCategories: DocsNavCategory[] = [
             {
                 slug: 'architecture',
                 label: 'System architecture',
-                desc: 'Terminal-first coding with isolated cloud sandboxes.',
+                desc: 'How the CLI, December Cloud, and the agent computer work together.',
             },
             {
                 slug: 'agent-loop',
@@ -37,12 +37,12 @@ export const docCategories: DocsNavCategory[] = [
             {
                 slug: 'checkpoints',
                 label: 'Git checkpoints',
-                desc: 'Automatic restore points so you can undo any mistake with one command.',
+                desc: 'December saves your files at each turn. Undo a change with one command.',
             },
             {
                 slug: 'worktrees',
                 label: 'Git worktrees',
-                desc: 'Isolate complex refactors and risky experiments in parallel git trees.',
+                desc: 'Large or risky changes in a separate git worktree, away from your working folder.',
             },
             {
                 slug: 'artifacts',
@@ -77,7 +77,7 @@ export const docCategories: DocsNavCategory[] = [
             {
                 slug: 'skills',
                 label: 'Skills',
-                desc: 'Teach December specialized workflows for your codebase.',
+                desc: 'Install and write skills that teach December how to do a task in your project.',
             },
             {
                 slug: 'all-skills',
@@ -97,7 +97,7 @@ export const docCategories: DocsNavCategory[] = [
             {
                 slug: 'prompting',
                 label: 'Prompting guide',
-                desc: 'Simple tips for giving clear instructions and getting great results.',
+                desc: 'Write prompts that help December finish refactors, test fixes, and new projects.',
             },
             {
                 slug: 'configuration',
@@ -122,7 +122,7 @@ export const docCategories: DocsNavCategory[] = [
             {
                 slug: 'integrations',
                 label: 'Model providers and your own keys',
-                desc: 'Bring your own API keys with zero markup on token pricing.',
+                desc: 'Use a plan that you already pay for, December credits, or your own API keys.',
             },
             {
                 slug: 'security',

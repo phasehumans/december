@@ -139,13 +139,186 @@ describe('no connection (W6-B)', () => {
         throw new TypeError('Failed to fetch')
     }) as unknown as typeof fetch
 
-    test('a page load gets the offline page', async () => {
+    const offlinePage = async () => {
         globalThis.fetch = noNetwork
         const { send } = startWorker()
         const response = (await send('fetch', { request: { mode: 'navigate' } })) as Response
-        const html = await response.text()
-        expect(html).toContain("You're offline")
-        expect(html).toContain('Try again')
+        return response.text()
+    }
+
+    test('a page load gets the offline page', async () => {
+        const html = await offlinePage()
+        expect(html).toContain("<h1>You're offline</h1>")
+        expect(html).toContain('<p>Your sessions keep running.</p>')
+        expect(html).toContain('>Try again</button>')
+    })
+
+    test('the drawing is the December mark, half drawn, and it does not move (P1-D3, P4-0)', async () => {
+        const html = await offlinePage()
+        const paths: string[] = html.match(/<path [^>]*>/g) ?? []
+        expect(paths).toHaveLength(6)
+        expect(paths.filter((path) => path.includes('stroke-dasharray="5 6"'))).toHaveLength(3)
+        // the wobble of the app's doodles (ListArt)
+        expect(html).toContain('baseFrequency="0.045"')
+        // the one animation of the page is the spinner in the button
+        expect(html.match(/animation:/g)).toHaveLength(1)
+        expect(html).not.toContain('stroke-dashoffset')
+    })
+
+    test('the page has the look of the empty lists and loads no outside file but the font (P5)', async () => {
+        const html = await offlinePage()
+        expect(html).toContain('viewport-fit=cover')
+        expect(html).toContain('env(safe-area-inset-bottom)')
+        expect(html).toContain('border: 1px solid #383736')
+        expect(html.match(/url\(([^)]*)\)/g)).toEqual([
+            "url('/assets/fonts/Geist-latin.woff2')",
+            'url(#wobble)',
+        ])
+        expect(html).toContain("font-family: 'Geist', -apple-system")
+        expect(html).not.toMatch(/https?:|<link|<img|src=/)
+    })
+
+    /** runs the script of the offline page with a fake page, network and clock */
+    const startOfflinePage = async (isOnline: () => boolean) => {
+        const html = await offlinePage()
+        const script = html.match(/<script>([\s\S]*?)<\/script>/)![1]!
+        const state = { now: 0, requests: [] as RequestInit[], reloads: 0 }
+        const timers: { at: number; every: number; run: () => void }[] = []
+        const listeners: Record<string, () => void> = {}
+        const button = {
+            disabled: false,
+            label: 'Try again',
+            hasSpinner: false,
+            set innerHTML(value: string) {
+                button.hasSpinner = value.includes('<i></i>')
+                button.label = value.replace(/<[^>]+>/g, '')
+            },
+            set textContent(value: string) {
+                button.hasSpinner = false
+                button.label = value
+            },
+            addEventListener: (type: string, listener: () => void) => {
+                listeners[type] = listener
+            },
+        }
+        const page = {
+            visibilityState: 'visible',
+            getElementById: () => button,
+            addEventListener: (type: string, listener: () => void) => {
+                listeners[type] = listener
+            },
+        }
+        const addTimer = (every: number) => (run: () => void, ms: number) => {
+            timers.push({ at: state.now + ms, every: every && ms, run })
+            return run
+        }
+        new Function(
+            'document',
+            'location',
+            'fetch',
+            'addEventListener',
+            'setTimeout',
+            'clearTimeout',
+            'setInterval',
+            script
+        )(
+            page,
+            { href: `${ORIGIN}/sessions/abc`, reload: () => void (state.reloads += 1) },
+            async (_url: string, init: RequestInit) => {
+                state.requests.push(init)
+                if (!isOnline()) throw new TypeError('Failed to fetch')
+                return new Response(null)
+            },
+            (type: string, listener: () => void) => {
+                listeners[type] = listener
+            },
+            addTimer(0),
+            (run: () => void) => {
+                const index = timers.findIndex((timer) => timer.run === run)
+                if (index >= 0) timers.splice(index, 1)
+            },
+            addTimer(1)
+        )
+        /** lets the promises of the page settle */
+        const settle = () => new Promise((resolve) => setImmediate(resolve))
+        const wait = async (ms: number) => {
+            const end = state.now + ms
+            for (;;) {
+                const next = timers
+                    .filter((timer) => timer.at <= end)
+                    .sort((a, b) => a.at - b.at)[0]
+                if (!next) break
+                state.now = next.at
+                if (next.every) next.at += next.every
+                else timers.splice(timers.indexOf(next), 1)
+                next.run()
+                await settle()
+            }
+            state.now = end
+            await settle()
+        }
+        const fire = async (type: string) => {
+            listeners[type]!()
+            await settle()
+        }
+        return { state, button, page, wait, fire }
+    }
+
+    test('Try again shows "Trying" for a moment when there is still no connection (P3)', async () => {
+        const { state, button, wait, fire } = await startOfflinePage(() => false)
+        await fire('click')
+        expect(button).toMatchObject({ label: 'Trying', hasSpinner: true, disabled: true })
+        expect(state.requests).toHaveLength(1)
+        expect(state.requests[0]).toMatchObject({ method: 'HEAD', cache: 'no-store' })
+
+        await wait(1300)
+        expect(button).toMatchObject({ label: 'Trying', disabled: true })
+        await wait(100)
+        expect(button).toMatchObject({ label: 'Try again', hasSpinner: false, disabled: false })
+        // the page did not load again, so nothing flashed
+        expect(state.reloads).toBe(0)
+    })
+
+    test('Try again loads the page when the connection is back', async () => {
+        const { state, button, wait, fire } = await startOfflinePage(() => true)
+        await fire('click')
+        expect(state.reloads).toBe(1)
+        await wait(2000)
+        expect(button).toMatchObject({ label: 'Trying', disabled: true })
+    })
+
+    test('the page tries by itself each 10 seconds and when the app comes to the front', async () => {
+        let isOnline = false
+        const { state, button, page, wait, fire } = await startOfflinePage(() => isOnline)
+        await wait(9000)
+        expect(state.requests).toHaveLength(0)
+        await wait(1000)
+        expect(state.requests).toHaveLength(1)
+        // its own tries do not change the button
+        expect(button).toMatchObject({ label: 'Try again', hasSpinner: false, disabled: false })
+
+        // in the background the page does not try
+        page.visibilityState = 'hidden'
+        await fire('visibilitychange')
+        await wait(30000)
+        expect(state.requests).toHaveLength(1)
+
+        page.visibilityState = 'visible'
+        await fire('visibilitychange')
+        expect(state.requests).toHaveLength(2)
+        expect(state.reloads).toBe(0)
+
+        isOnline = true
+        await wait(10000)
+        expect(state.reloads).toBe(1)
+    })
+
+    test("the browser's online event starts a try, and a tap in that time adds no second one", async () => {
+        const { state, fire } = await startOfflinePage(() => false)
+        // no wait between the two: the first request is still open
+        void fire('online')
+        await fire('click')
+        expect(state.requests).toHaveLength(1)
     })
 
     test('a page load with a connection is the page itself, never a saved copy', async () => {

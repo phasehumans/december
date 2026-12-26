@@ -135,7 +135,7 @@ describe('sidebar Recent list', () => {
 
         fireEvent.click(screen.getByLabelText('More options'))
         const menu = screen.getByRole('menu', { name: 'Sort and filter' })
-        for (const label of ['Last updated', 'Newest', 'Running', 'Pull request']) {
+        for (const label of ['Last updated', 'Newest', 'Running', 'Has pull request']) {
             expect(menu.textContent).toContain(label)
         }
         for (const label of [
@@ -179,7 +179,7 @@ describe('sidebar Recent list', () => {
         // two sessions run, so the row shows the count
         fireEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Running, 2' }))
         expect(await screen.findByText('· Running', { exact: false })).toBeTruthy()
-        fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Pull request' }))
+        fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Has pull request' }))
         expect(await screen.findByText('· 2 filters', { exact: false })).toBeTruthy()
         expect(
             getSessions.mock.calls.some(
@@ -396,13 +396,13 @@ describe('sidebar Recent list', () => {
 
         fireEvent.click(screen.getAllByLabelText('Session options')[0])
         const menu = screen.getByRole('menu', { name: 'Session options' })
-        for (const label of ['Rename', 'Edit tags', 'Archive', 'Stop session', 'Delete']) {
+        for (const label of ['Rename', 'Edit tag', 'Archive', 'Stop session', 'Delete']) {
             expect(menu.textContent).toContain(label)
         }
 
         fireEvent.click(screen.getByRole('menuitem', { name: /Archive/ }))
         // it asks first: nothing is archived until the dialog's Archive
-        expect(await screen.findByText('Archive session')).toBeTruthy()
+        expect(await screen.findByText('Archive this session')).toBeTruthy()
         expect(archive).not.toHaveBeenCalled()
         fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
         await waitFor(() => expect(archive).toHaveBeenCalledWith('run'))
@@ -481,7 +481,7 @@ describe('delete modal copy', () => {
                 onConfirm={mock()}
             />
         )
-        expect(screen.getByText('Delete session')).toBeTruthy()
+        expect(screen.getByText('Delete this session')).toBeTruthy()
         expect(screen.queryByText('Refactor session repository')).toBeNull()
         expect(screen.queryByText(/project/i)).toBeNull()
     })

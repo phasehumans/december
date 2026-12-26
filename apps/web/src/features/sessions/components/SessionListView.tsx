@@ -3,10 +3,12 @@ import React from 'react'
 import {
     ListEmptyState,
     ListErrorState,
+    ListRowsSkeleton,
     ListSearchInput,
     ListSwitch,
     ListToolbar,
     listActionButtonClass,
+    listRowEdgeClass,
 } from './ListParts'
 import { SessionListRow } from './SessionListRow'
 import { SessionListSkeleton } from './SessionListSkeleton'
@@ -61,6 +63,8 @@ interface SessionListViewProps {
     /** set when every session is archived: the empty list then offers the archived view */
     onShowArchived?: () => void
     hasUnfilteredProjects: boolean
+    /** the next page loads: two loading rows under the last row (review M1) */
+    isLoadingMore?: boolean
     statusFilter?: 'all' | 'running'
     onStatusFilterChange?: (filter: 'all' | 'running') => void
     runningCount?: number
@@ -72,7 +76,10 @@ interface SessionListViewProps {
 export const ArchivedUndoLine: React.FC<{ onUndo: () => void }> = ({ onUndo }) => (
     <div
         role="status"
-        className="flex items-center justify-between rounded-lg px-2.5 py-3 text-[13px] text-[#8F8E8D]"
+        className={cn(
+            'flex items-center justify-between rounded-lg px-2.5 py-3 text-[13px] text-[#8F8E8D]',
+            listRowEdgeClass
+        )}
     >
         Archived
         <button
@@ -112,6 +119,7 @@ export const SessionListView: React.FC<SessionListViewProps> = ({
     onClearFilters,
     onShowArchived,
     hasUnfilteredProjects: hasUnfilteredSessions,
+    isLoadingMore = false,
     statusFilter,
     onStatusFilterChange,
     runningCount,
@@ -125,6 +133,19 @@ export const SessionListView: React.FC<SessionListViewProps> = ({
     // a load error with nothing to show replaces the list; other errors stay in the header
     const showLoadError = Boolean(errorMessage) && !hasSessions && !isInitialLoading
     const headerError = actionError ?? (showLoadError ? null : errorMessage)
+    // review M7: only Running is on, with no search: the words of the sidebar menu
+    const isRunningOnly =
+        statusFilter === 'running' &&
+        !searchQuery.trim() &&
+        !view.hasPr &&
+        !view.needsAnswer &&
+        !view.archived &&
+        !view.repo &&
+        !view.tag
+    // A7: the rows fade in when they take the place of the loading rows. rows that are
+    // there when the page opens do not fade
+    const [sawLoading, setSawLoading] = React.useState(isInitialLoading)
+    if (isInitialLoading && !sawLoading) setSawLoading(true)
 
     return (
         <>
@@ -185,14 +206,17 @@ export const SessionListView: React.FC<SessionListViewProps> = ({
                     )}
                 </ListEmptyState>
             ) : !hasSessions ? (
-                <ListEmptyState art="noResults" title="No sessions match">
+                <ListEmptyState
+                    art="noResults"
+                    title={isRunningOnly ? 'No running sessions' : 'No sessions match'}
+                >
                     {filtersOn && onClearFilters && (
                         <button
                             type="button"
                             onClick={onClearFilters}
                             className={listActionButtonClass}
                         >
-                            Clear filters
+                            {isRunningOnly ? 'Show all' : 'Clear filters'}
                         </button>
                     )}
                 </ListEmptyState>
@@ -202,6 +226,7 @@ export const SessionListView: React.FC<SessionListViewProps> = ({
                     aria-busy={isRefreshing || undefined}
                     className={cn(
                         'flex flex-col gap-1 pb-4 transition-opacity',
+                        sawLoading && 'animate-rows-in',
                         // dims only when the rows take a moment, so a quick switch shows no change
                         isRefreshing
                             ? 'opacity-50 duration-200 delay-200'
@@ -234,6 +259,7 @@ export const SessionListView: React.FC<SessionListViewProps> = ({
                     {archivedUndo && archivedUndo.index >= sessions.length && (
                         <ArchivedUndoLine onUndo={archivedUndo.onUndo} />
                     )}
+                    {isLoadingMore && <ListRowsSkeleton rows={2} more />}
                 </div>
             )}
         </>

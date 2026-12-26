@@ -182,7 +182,7 @@ export const ArtifactMenu: React.FC<{
                     role="menu"
                     className={cn(
                         'absolute right-0',
-                        opensUp ? 'bottom-8' : 'top-8',
+                        opensUp ? 'bottom-8 origin-bottom-right' : 'top-8 origin-top-right',
                         sessionMenuPanelClass,
                         'z-30'
                     )}

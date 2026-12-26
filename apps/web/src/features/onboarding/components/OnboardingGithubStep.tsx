@@ -11,7 +11,6 @@ interface OnboardingGithubStepProps {
     isConnecting: boolean
     onConnect: () => void
     onContinue: () => void
-    onSkip: () => void
 }
 
 export const OnboardingGithubStep: React.FC<OnboardingGithubStepProps> = ({
@@ -19,7 +18,6 @@ export const OnboardingGithubStep: React.FC<OnboardingGithubStepProps> = ({
     isConnecting,
     onConnect,
     onContinue,
-    onSkip,
 }) => {
     if (state.steps.github) {
         return (
@@ -52,17 +50,10 @@ export const OnboardingGithubStep: React.FC<OnboardingGithubStepProps> = ({
                     <div className="absolute left-3.5 w-4 h-4 flex items-center justify-center">
                         <AuthModalGithubIcon />
                     </div>
-                    <span>{isConnecting ? 'Opening GitHub…' : 'Continue with GitHub'}</span>
+                    {/* U8: the same name as on step 2. the one Skip is in the top bar */}
+                    <span>{isConnecting ? 'Opening GitHub…' : 'Connect GitHub'}</span>
                 </button>
             </div>
-
-            <button
-                type="button"
-                onClick={onSkip}
-                className="mt-5 self-center font-sans text-[13px] text-[#8F8E8D] hover:text-white transition-colors cursor-pointer"
-            >
-                Skip for now
-            </button>
         </div>
     )
 }

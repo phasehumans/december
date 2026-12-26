@@ -33,7 +33,7 @@ export const AuthModalForgotEmailStep: React.FC<AuthModalForgotEmailStepProps> =
                 placeholder="Email"
                 value={email}
                 onChange={(event) => onEmailChange(event.target.value)}
-                disabled={isPending}
+                readOnly={isPending}
                 className={authInputClass}
             />
 

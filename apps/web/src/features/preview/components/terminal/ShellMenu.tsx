@@ -131,7 +131,7 @@ export const ShellMenu: React.FC<{
                     ref={menuRef}
                     role="menu"
                     className={cn(
-                        'absolute right-0 top-8',
+                        'absolute right-0 top-8 origin-top-right',
                         sessionMenuPanelClass,
                         'w-[160px] z-30'
                     )}

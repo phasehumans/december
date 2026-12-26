@@ -24,9 +24,9 @@ If you pass a prompt, December runs it without the interactive session. By defau
 
 To give a task to December Cloud from the terminal, type `/cloud <task>` in an interactive session. It starts a cloud session on the GitHub repository and branch of the folder, and asks you first. Push your work before you use it.
 
-December searches your code with [ripgrep](https://github.com/BurntSushi/ripgrep) (`rg`). If `rg` is not on your computer, the install script downloads it from GitHub (about 2 MB) with December, and each update keeps it up to date. With the npm package, December downloads it on the first start. December checks the file and keeps it in `~/.december/bin`. If the download fails, December searches with `git grep`.
+December searches your code with [ripgrep](https://github.com/BurntSushi/ripgrep) (`rg`). If `rg` is not on your own machine, the install script downloads it from GitHub (about 2 MB) with December. Each update keeps it up to date. With the npm package, December downloads it on the first start. December checks the file and keeps it in `~/.december/bin`. If the download fails, December searches with `git grep`.
 
-## Global CLI Commands
+## Global CLI commands
 
 | Command                            | What it does                                                                                                         |
 | :--------------------------------- | :------------------------------------------------------------------------------------------------------------------- |
@@ -39,7 +39,7 @@ December searches your code with [ripgrep](https://github.com/BurntSushi/ripgrep
 | `december key <provider> [key]`    | Save your own API key for a provider.                                                                                |
 | `december logout [provider]`       | Remove saved sign-in data and keys.                                                                                  |
 | `december switch [provider]`       | Change the active provider.                                                                                          |
-| `december auth [status\|import]`   | Show sign-in status, or import plans from other CLIs on this computer.                                               |
+| `december auth [status\|import]`   | Show sign-in status, or import plans from other CLIs on your own machine.                                            |
 | `december plugin list`             | List the installed plugins, skills, and MCP servers.                                                                 |
 | `december plugin discover`         | List the plugins in your marketplaces.                                                                               |
 | `december plugin install <src>`    | Install a plugin by name, folder, git url, or `owner/repo`.                                                          |
@@ -71,7 +71,7 @@ December searches your code with [ripgrep](https://github.com/BurntSushi/ripgrep
 | `--scope <dir>`         | Keep December inside one folder, such as a package.         |
 | `--cwd <dir>`           | Set the working folder.                                     |
 
-## In-Session Keyboard Shortcuts
+## In-session keyboard shortcuts
 
 - `Ctrl + C`: Stop December or exit the CLI.
 - `Esc`: Close a menu or clear the input.
@@ -94,7 +94,7 @@ December searches your code with [ripgrep](https://github.com/BurntSushi/ripgrep
 
 Type `/help` in a session to see the full list.
 
-## In-Session Slash Commands
+## In-session slash commands
 
 In a session, type `/` to see the slash commands. These are the most common:
 
@@ -109,4 +109,4 @@ In a session, type `/` to see the slash commands. These are the most common:
 - `/changelog`: Open the changelog in your browser.
 - `/exit`: Exit the CLI.
 
-See [Slash Commands](/docs/slash-commands/) for the full list.
+See [Slash commands](/docs/slash-commands/) for the full list.

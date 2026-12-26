@@ -29,7 +29,7 @@ export const useUnsavedGuard = (isDirty: boolean) => {
     const modal = (
         <ConfirmModal
             isOpen={pending !== null}
-            title="Discard changes?"
+            title="Discard changes"
             confirmLabel="Discard"
             onClose={() => setPending(null)}
             onConfirm={() => {

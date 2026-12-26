@@ -169,7 +169,7 @@ const DesktopRow: React.FC<{ row: FileMenuRow; onDone: () => void }> = ({ row, o
                 tabIndex={-1}
                 className={cn(
                     menuRowClass,
-                    'cursor-default text-[#6F6E6D] hover:bg-transparent hover:text-[#6F6E6D]'
+                    'cursor-default text-[#6F6E6D] hover:bg-transparent active:bg-transparent hover:text-[#6F6E6D]'
                 )}
             >
                 {content}

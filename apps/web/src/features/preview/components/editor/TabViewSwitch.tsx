@@ -27,7 +27,7 @@ export const TabViewSwitch: React.FC<{
                     buttonClass,
                     isOn
                         ? 'bg-[#262626] text-white'
-                        : 'text-[#91908F] hover:text-[#EDEDED] hover:bg-white/[0.04]'
+                        : 'text-[#91908F] hover:text-[#EDEDED] hover:bg-white/[0.04] active:bg-white/[0.04]'
                 )}
             >
                 Preview
@@ -46,7 +46,7 @@ export const TabViewSwitch: React.FC<{
                         buttonClass,
                         mode === option
                             ? 'bg-[#262626] text-white'
-                            : 'text-[#91908F] hover:text-[#EDEDED] hover:bg-white/[0.04]'
+                            : 'text-[#91908F] hover:text-[#EDEDED] hover:bg-white/[0.04] active:bg-white/[0.04]'
                     )}
                 >
                     {option === 'text' ? 'Text' : 'Picture'}

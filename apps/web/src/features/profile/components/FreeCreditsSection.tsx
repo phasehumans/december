@@ -1,14 +1,14 @@
 import React, { useState } from 'react'
 
-import { ReferralRow } from './BillingSections'
+import { BillingFreeCreditsSkeleton, ReferralRow } from './BillingSections'
 import { SettingsRow, SettingsSection, outlineButtonClass } from './SettingsUi'
 
 import { FreeCreditsModal } from '@/features/billing/components/FreeCreditsModal'
 import { useFreeCreditRequest, useFreeCreditsAmount } from '@/features/billing/hooks/useBillingData'
+import { formatDay } from '@/shared/lib/format'
 import { cn } from '@/shared/lib/utils'
 
-const formatDate = (iso?: string | null) =>
-    iso ? new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''
+const formatDate = (iso?: string | null) => (iso ? formatDay(new Date(iso)) : '')
 
 /**
  * Free credits (FREE_CREDITS_IN_CENTS, $5 by default) once per person, on request; an admin approves it by hand (#624 part 2). The invite
@@ -19,7 +19,8 @@ export const FreeCreditsSection: React.FC = () => {
     const amount = useFreeCreditsAmount()
     const [showModal, setShowModal] = useState(false)
 
-    if (isLoading) return null
+    // E5: grey rows hold the place, so History does not move down when this loads
+    if (isLoading) return <BillingFreeCreditsSkeleton amount={amount} />
 
     const status = request?.status
     const label =
@@ -50,7 +51,7 @@ export const FreeCreditsSection: React.FC = () => {
                         disabled
                         className={cn(
                             outlineButtonClass,
-                            'opacity-50 cursor-default hover:bg-transparent'
+                            'opacity-50 cursor-default hover:bg-transparent active:bg-transparent'
                         )}
                     >
                         Requested

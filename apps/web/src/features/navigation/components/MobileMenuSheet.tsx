@@ -24,8 +24,17 @@ import { useAppStore } from '@/app/store'
 import { getViewForPath } from '@/app/types'
 import { PanelErrorBoundary } from '@/features/errors/components/PanelErrorBoundary'
 import { notificationAPI } from '@/features/notification/api/notification'
+import {
+    InboxLoadError,
+    InboxNotice,
+    InboxSkeleton,
+} from '@/features/notification/components/InboxParts'
 import { useInbox } from '@/features/notification/hooks/useInbox'
-import { openLabelForLink, shortTime } from '@/features/notification/lib/notificationLinks'
+import {
+    exactTime,
+    openLabelForLink,
+    shortTime,
+} from '@/features/notification/lib/notificationLinks'
 import { openAppLink } from '@/features/notification/lib/openSession'
 import { profileAPI } from '@/features/profile/api/profile'
 import {
@@ -148,7 +157,7 @@ const RecentSheetRow: React.FC<{
                 onOpen()
             }}
             className={cn(
-                'w-full flex items-center gap-2 h-9 px-2.5 rounded-[10px] text-left text-[13px] text-[#CBCACA] outline-none cursor-pointer select-none [-webkit-touch-callout:none]',
+                'w-full flex items-center gap-2 h-10 px-2.5 rounded-[10px] text-left text-[13px] text-[#CBCACA] outline-none cursor-pointer select-none [-webkit-touch-callout:none]',
                 isCurrent ? 'bg-[#262626]' : 'active:bg-[#242424]'
             )}
         >
@@ -277,7 +286,7 @@ const MenuLevel: React.FC<
             <div
                 key="action-notice"
                 role="status"
-                className="h-9 px-2.5 flex items-center text-[13px] text-[#E5B567]"
+                className="h-10 px-2.5 flex items-center text-[13px] text-[#E5B567]"
             >
                 {actions.notice}
             </div>
@@ -290,7 +299,7 @@ const MenuLevel: React.FC<
             0,
             <div
                 key="archived-undo"
-                className="h-9 px-2.5 flex items-center justify-between text-[13px] text-[#8F8E8D]"
+                className="h-10 px-2.5 flex items-center justify-between text-[13px] text-[#8F8E8D]"
             >
                 Archived
                 <button
@@ -308,7 +317,9 @@ const MenuLevel: React.FC<
         <div className="flex flex-col pb-1">
             <SheetRow
                 icon={
-                    <span className="w-[19px] h-[19px] rounded-full bg-[#333333] flex items-center justify-center">
+                    // A29: 19px wide in the 17px place of the other icons, so "New" starts on
+                    // the edge of the labels below
+                    <span className="-mx-px w-[19px] h-[19px] rounded-full bg-[#333333] flex items-center justify-center">
                         <Icons.Plus className="w-2.5 h-2.5 text-[#E8E8E8]" strokeWidth={2.5} />
                     </span>
                 }
@@ -370,7 +381,7 @@ const MenuLevel: React.FC<
                     {isLoading && !sessionsData ? (
                         // five rows at real height, so the sheet does not grow when they load (P5-b)
                         [70, 55, 62, 48, 66].map((w) => (
-                            <div key={w} className="h-9 px-2.5 flex items-center">
+                            <div key={w} className="h-10 px-2.5 flex items-center">
                                 <div
                                     className="h-2.5 rounded bg-[#262626]"
                                     style={{ width: `${w}%` }}
@@ -378,12 +389,12 @@ const MenuLevel: React.FC<
                             </div>
                         ))
                     ) : isError && !sessionsData ? (
-                        <div className="h-9 px-2.5 flex items-center justify-between text-[13px] text-[#8F8E8D]">
+                        <div className="h-10 px-2.5 flex items-center justify-between text-[13px] text-[#8F8E8D]">
                             Could not load sessions
                             <button
                                 type="button"
                                 onClick={() => void refetch()}
-                                className="rounded-lg border border-[#383736] px-2.5 py-0.5 text-[12px] font-medium text-[#D6D5C9] active:bg-[#242323] outline-none cursor-pointer"
+                                className="btn-press rounded-lg border border-[#383736] px-2.5 py-0.5 text-[12px] font-medium text-[#D6D5C9] active:bg-[#242323] outline-none cursor-pointer"
                             >
                                 Try again
                             </button>
@@ -453,7 +464,7 @@ const InboxMenu: React.FC<{
     }, [isOpen])
     const items = [
         { label: 'Mark all read', icon: CheckCheck, run: onMarkAllRead },
-        { label: 'Clear read', icon: Trash2, run: onClearRead },
+        { label: 'Delete all read', icon: Trash2, run: onClearRead },
         { label: 'Settings', icon: Settings, run: onSettings },
     ]
     return (
@@ -481,7 +492,8 @@ const InboxMenu: React.FC<{
                                 setIsOpen(false)
                                 run()
                             }}
-                            className="flex items-center gap-2.5 px-2.5 py-[7px] rounded-md text-left text-[13.5px] text-[#EDEDEF] active:bg-[#2A2A2A] outline-none cursor-pointer"
+                            // A26: the sizes of a sheet row (SheetRow): 40px, 14px medium
+                            className="flex items-center gap-2.5 h-10 px-2.5 rounded-[10px] text-left text-[14px] font-medium text-[#EDEDEF] active:bg-[#2A2A2A] outline-none cursor-pointer"
                         >
                             <ItemIcon className="w-4 h-4 text-[#8E8D8C]" />
                             {label}
@@ -628,6 +640,11 @@ const InboxList: React.FC<{
     emptyText?: string
     items: Notification[]
     isLoading: boolean
+    /** N1: the load failed and there is nothing to show */
+    isError?: boolean
+    onRetry?: () => void
+    /** N4: why an action failed, at the top of the list */
+    notice?: string | null
     hasMore: boolean
     onMore: () => void
     onPick: (n: Notification) => void
@@ -637,6 +654,9 @@ const InboxList: React.FC<{
     emptyText = 'No notifications',
     items,
     isLoading,
+    isError = false,
+    onRetry,
+    notice,
     hasMore,
     onMore,
     onPick,
@@ -645,22 +665,23 @@ const InboxList: React.FC<{
 }) => {
     const { closeThen } = useBottomSheet()
     const navigate = useNavigate()
-    if (isLoading)
-        return (
-            <div className="flex flex-col gap-3 px-3 py-2">
-                {[80, 65, 72].map((w) => (
-                    <div key={w} className="h-3 rounded bg-[#262626]" style={{ width: `${w}%` }} />
-                ))}
-            </div>
-        )
+    // N5: the grey rows of the desktop inbox, on the edge of the real rows
+    if (isLoading) return <InboxSkeleton className="py-2.5" />
+    if (isError && onRetry) return <InboxLoadError size="phone" onRetry={onRetry} />
+    const noticeLine = notice ? (
+        <InboxNotice text={notice} className="h-10 px-2.5 flex items-center text-[13px]" />
+    ) : null
     // D1: the inbox tray drawing (88 px, smaller than the list pages), then one title
     if (items.length === 0)
         return (
-            <div className="flex flex-col items-center py-10 text-center">
-                <div className="mb-3 h-[77px] w-[88px] max-w-full text-[#8A8987]">
-                    <ListArt kind="inbox" strokePx={1.8} widthPx={88} />
+            <div className="flex flex-col">
+                {noticeLine}
+                <div className="flex flex-col items-center py-10 text-center">
+                    <div className="mb-3 h-[77px] w-[88px] max-w-full text-[#8A8987]">
+                        <ListArt kind="inbox" strokePx={1.8} widthPx={88} />
+                    </div>
+                    <div className="text-[15px] font-medium text-[#D6D5C9]">{emptyText}</div>
                 </div>
-                <div className="text-[15px] font-medium text-[#D6D5C9]">{emptyText}</div>
             </div>
         )
     // M2-B: a row with a link opens it; the message view is for rows with no link
@@ -676,6 +697,7 @@ const InboxList: React.FC<{
     }
     return (
         <div className="flex flex-col pb-2">
+            {noticeLine}
             {items.map((n) => (
                 <InboxRow
                     key={n.id}
@@ -696,26 +718,6 @@ const InboxList: React.FC<{
             )}
         </div>
     )
-}
-
-/** exact time for the message view (M1-a): "Today, 2:14 PM", "Yesterday, 6:40 PM", "Nov 20, 9:02 AM" */
-const exactTime = (iso?: string) => {
-    if (!iso) return ''
-    const date = new Date(iso)
-    if (isNaN(date.getTime())) return ''
-    const time = date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
-    const startOfToday = new Date()
-    startOfToday.setHours(0, 0, 0, 0)
-    const days = Math.floor((startOfToday.getTime() - date.getTime()) / 86400000) + 1
-    if (date >= startOfToday) return `Today, ${time}`
-    if (days === 1) return `Yesterday, ${time}`
-    const sameYear = date.getFullYear() === startOfToday.getFullYear()
-    const day = date.toLocaleDateString(undefined, {
-        month: 'short',
-        day: 'numeric',
-        ...(sameYear ? {} : { year: 'numeric' }),
-    })
-    return `${day}, ${time}`
 }
 
 // the Open button's words, shared with the desktop popover
@@ -741,7 +743,7 @@ const NoteDetail: React.FC<{ note: Notification }> = ({ note }) => {
                 <button
                     type="button"
                     onClick={open}
-                    className="mt-4 h-9 w-full rounded-[10px] bg-[#E8E8E8] text-[#141414] text-[13px] font-medium flex items-center justify-center gap-1 outline-none cursor-pointer active:bg-white"
+                    className="btn-press mt-4 h-10 w-full rounded-[10px] bg-[#E8E8E8] text-[#141414] text-[13px] font-medium flex items-center justify-center gap-1 outline-none cursor-pointer active:bg-white"
                 >
                     {openLabelForLink(note.link)}
                     {!note.link.startsWith('/') && <ArrowUpRight className="w-3.5 h-3.5" />}
@@ -960,6 +962,7 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
             <>
                 <SheetHeader
                     title="Inbox"
+                    rows
                     onBack={start === 'menu' ? () => setLevel('menu') : undefined}
                     action={
                         <InboxMenu
@@ -969,7 +972,8 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
                         />
                     }
                 />
-                <div className="flex items-center gap-1 px-3.5 pb-1.5">
+                {/* A19: the tabs start on the edge of the rows, 20px */}
+                <div className="flex items-center gap-1 pl-5 pr-3.5 pb-1.5">
                     {(['all', 'mentions'] as const).map((value) => (
                         <button
                             key={value}
@@ -995,6 +999,9 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
                     emptyText={inboxFilter === 'mentions' ? 'No mentions' : 'No notifications'}
                     items={inbox.notifications}
                     isLoading={inbox.isLoading}
+                    isError={inbox.isError}
+                    onRetry={() => void inbox.refetch()}
+                    notice={inbox.notice}
                     hasMore={!!inbox.hasNextPage}
                     onMore={() => inbox.fetchNextPage()}
                     onPick={pickNote}

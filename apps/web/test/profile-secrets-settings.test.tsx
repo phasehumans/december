@@ -89,7 +89,7 @@ const openAdd = async () => {
 
 /** the open Delete secret dialog (the Modal has no dialog role) */
 const deleteDialog = async () => {
-    const heading = await screen.findByRole('heading', { name: 'Delete this secret?' })
+    const heading = await screen.findByRole('heading', { name: 'Delete this secret' })
     return heading.parentElement!.parentElement as HTMLElement
 }
 
@@ -263,13 +263,13 @@ describe('secrets settings page', () => {
                 return { secrets: [row('a', 'BACK')] }
             })
             wrap()
-            expect(await screen.findByText('Secrets did not load.')).not.toBeNull()
+            expect(await screen.findByText('Could not load the secrets')).not.toBeNull()
             expect(screen.queryByText('No secrets yet')).toBeNull()
 
             fail = false
             fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
             expect((await screen.findAllByText('$BACK')).length).toBeGreaterThan(0)
-            expect(screen.queryByText('Secrets did not load.')).toBeNull()
+            expect(screen.queryByText('Could not load the secrets')).toBeNull()
         })
 
         test('desktop: one row of the Usage grid with one ⋯ menu and no icon buttons', async () => {
@@ -547,6 +547,20 @@ describe('secrets settings page', () => {
             fail = false
             fireEvent.submit(form)
             await waitFor(() => expect(created).toHaveLength(1))
+        })
+
+        test('a save that got no answer says "Could not save the secret", not "Failed to fetch" (T14)', async () => {
+            spyOn(secretsAPI, 'createSecret').mockImplementation(async () => {
+                throw new TypeError('Failed to fetch')
+            })
+            wrap()
+            const form = await openAdd()
+            typeInto(screen.getByPlaceholderText('SERVICE_USERNAME'), 'ONE_MORE')
+            typeInto(screen.getByPlaceholderText('Key or token'), 'v')
+            fireEvent.submit(form)
+
+            expect(await screen.findByText('Could not save the secret')).not.toBeNull()
+            expect(screen.queryByText('Failed to fetch')).toBeNull()
         })
 
         test('sends one save for a double submit', async () => {
@@ -882,7 +896,7 @@ describe('secrets settings page', () => {
             ).not.toBeNull()
             fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
             await waitFor(() =>
-                expect(screen.queryByRole('heading', { name: 'Delete this secret?' })).toBeNull()
+                expect(screen.queryByRole('heading', { name: 'Delete this secret' })).toBeNull()
             )
             expect(deleted).toEqual([])
         })

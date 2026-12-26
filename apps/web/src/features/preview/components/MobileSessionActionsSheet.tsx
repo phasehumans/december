@@ -15,7 +15,12 @@ import {
 } from 'lucide-react'
 import React from 'react'
 
-import { BottomSheet, SheetHeader, SheetRow } from '@/shared/components/ui/BottomSheet'
+import {
+    BottomSheet,
+    SheetHeader,
+    SheetRow,
+    sheetListTitleClass,
+} from '@/shared/components/ui/BottomSheet'
 import { Icons } from '@/shared/components/ui/Icons'
 
 type Level = 'root' | 'rename' | 'tags'
@@ -53,9 +58,9 @@ interface MobileSessionActionsSheetProps {
 }
 
 const inputClass =
-    'w-full bg-[#161616] border border-[#3A3A3A] rounded-[9px] px-3 py-2.5 text-[14px] text-[#EDEDED] outline-none focus:border-[#4A4A4A] placeholder:text-[#5A5A5A]'
+    'w-full bg-[#161616] border border-[#3A3A3A] rounded-[9px] px-3 py-2.5 text-[14px] text-[#EDEDED] outline-none focus:border-[#5A5A5A] placeholder:text-[#5A5A5A]'
 const saveClass =
-    'w-full h-10 rounded-[10px] bg-[#E8E8E8] active:bg-white text-[#141414] text-[14px] font-medium cursor-pointer outline-none disabled:opacity-60 disabled:cursor-default'
+    'btn-press w-full h-10 rounded-[10px] bg-[#E8E8E8] active:bg-white text-[#141414] text-[14px] font-medium cursor-pointer outline-none disabled:opacity-50 disabled:cursor-default'
 
 const PrIcon: React.FC = () => (
     <svg
@@ -180,7 +185,7 @@ export const MobileSessionActionsSheet: React.FC<MobileSessionActionsSheetProps>
             </form>
         )
     } else if (level === 'tags') {
-        header = <SheetHeader title="Edit tags" onBack={() => setLevel('root')} />
+        header = <SheetHeader title="Edit tag" onBack={() => setLevel('root')} />
         body = (
             <form onSubmit={saveTags} className="flex flex-col gap-2.5 px-1 pb-1">
                 <div className="relative flex items-center">
@@ -213,11 +218,12 @@ export const MobileSessionActionsSheet: React.FC<MobileSessionActionsSheetProps>
     } else {
         header = (
             <div className="flex flex-col">
-                <SheetHeader title={title} />
+                {/* A13: one look with the sheet of the Sessions list: the grey title */}
+                <div className={sheetListTitleClass}>{title}</div>
                 {(tag || prLabel) && (
-                    <div className="flex items-center justify-between gap-2 px-3.5 pb-2.5">
+                    <div className="flex items-center justify-between gap-2 pl-5 pr-3.5 pb-2.5">
                         {tag ? (
-                            <span className="px-2 py-0.5 rounded-full text-[11px] font-mono text-[#949494] border border-[#2A2928] truncate">
+                            <span className="px-2 py-0.5 rounded-full text-[12px] font-mono text-[#A3A2A1] border border-[#2A2928] truncate">
                                 {tag}
                             </span>
                         ) : (
@@ -254,7 +260,7 @@ export const MobileSessionActionsSheet: React.FC<MobileSessionActionsSheetProps>
             </div>
         )
         body = (
-            <div className="flex flex-col gap-0.5 pb-1">
+            <div className="flex flex-col">
                 {/* the same order as the desktop menus: open, edit, session, end */}
                 {prLabel && (
                     <SheetRow
@@ -331,7 +337,7 @@ export const MobileSessionActionsSheet: React.FC<MobileSessionActionsSheetProps>
                     label="Rename"
                     onClick={openRename}
                 />
-                <SheetRow icon={<Tag className={rowIcon} />} label="Edit tags" onClick={openTags} />
+                <SheetRow icon={<Tag className={rowIcon} />} label="Edit tag" onClick={openTags} />
                 {onInsights && (
                     <SheetRow
                         icon={<BarChart3 className={rowIcon} />}

@@ -1,24 +1,26 @@
 import { Check, Copy } from 'lucide-react'
 import React from 'react'
 
+import { formatClock, formatListDate } from '@/shared/lib/format'
 import { cn } from '@/shared/lib/utils'
 
 /** how long the copy mark stays a check (MO4) */
-const COPIED_MS = 1200
+const COPIED_MS = 1500
 
-/** "14:02": the time of a message in the user's own clock, or '' when there is none */
+/** "2:02 PM": the time of a message in the user's own time zone, or '' when there is none */
 export const clockTime = (iso?: string | null): string => {
     if (!iso) return ''
     const date = new Date(iso)
     if (Number.isNaN(date.getTime())) return ''
-    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    return formatClock(date)
 }
 
-/** the full date and time, for the tooltip of a clock time */
+/** the day and the time, for the tooltip of a clock time: "Dec 6, 2:02 PM" (T17) */
 export const fullTime = (iso?: string | null): string | undefined => {
     if (!iso) return undefined
     const date = new Date(iso)
-    return Number.isNaN(date.getTime()) ? undefined : date.toLocaleString()
+    if (Number.isNaN(date.getTime())) return undefined
+    return `${formatListDate(iso)}, ${formatClock(date)}`
 }
 
 /**
@@ -58,7 +60,7 @@ export const CopyButton: React.FC<{
             aria-label={copied ? 'Copied' : label}
             data-copied={copied ? 'true' : undefined}
             className={cn(
-                'grid h-6 w-6 shrink-0 place-items-center rounded-[6px] cursor-pointer transition-colors hover:bg-[#222222]',
+                'grid h-6 w-6 shrink-0 place-items-center rounded-[6px] cursor-pointer transition-colors hover:bg-[#222222] active:bg-[#222222]',
                 copied ? 'text-white' : 'text-[#8E8D8C] hover:text-[#EDEDEF]',
                 className
             )}

@@ -210,7 +210,7 @@ const KeyModelList: React.FC<{
                             className={cn(
                                 rowClass,
                                 !isPickable &&
-                                    'text-[#8F8E8D] cursor-default hover:bg-transparent hover:text-[#8F8E8D]'
+                                    'text-[#8F8E8D] cursor-default hover:bg-transparent active:bg-transparent hover:text-[#8F8E8D]'
                             )}
                         >
                             <span className="truncate">{model.label}</span>
@@ -604,6 +604,27 @@ export const ModelControl: React.FC<ModelControlProps> = (props) => {
         return () => document.removeEventListener('mousedown', onMouseDown)
     }, [isMenuOpen, closeMenu])
 
+    // credits, or one key: the menu is a plain list. more keys: a CascadeMenu, which has
+    // its own keys
+    const isPlainMenu = !isOnKey || groups.length === 1
+    // Esc closes the plain menu, as it closes every other menu. the keys go back to the
+    // model button when they were inside the menu
+    React.useEffect(() => {
+        if (!isMenuOpen || !isPlainMenu) return
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key !== 'Escape') return
+            event.preventDefault()
+            event.stopPropagation()
+            const menu = menuRef.current
+            if (menu?.contains(document.activeElement)) {
+                menu.querySelector<HTMLElement>('button[aria-label="Select model"]')?.focus()
+            }
+            closeMenu()
+        }
+        document.addEventListener('keydown', onKeyDown, true)
+        return () => document.removeEventListener('keydown', onKeyDown, true)
+    }, [isMenuOpen, isPlainMenu, closeMenu])
+
     const modelList = (group: KeyGroup) => (
         <KeyModelList
             group={group}
@@ -647,14 +668,14 @@ export const ModelControl: React.FC<ModelControlProps> = (props) => {
                     }
                     setIsMenuOpen(!isMenuOpen)
                 }}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium text-[#8F8E8D] hover:text-[#EDEDEF] hover:bg-white/5 transition-colors outline-none cursor-pointer touch-manipulation border border-white/5 min-w-0 max-w-full"
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium text-[#8F8E8D] hover:text-[#EDEDEF] hover:bg-white/5 active:bg-white/5 transition-colors outline-none cursor-pointer touch-manipulation border border-white/5 min-w-0 max-w-full"
             >
                 <span className="truncate max-w-[180px]">{text}</span>
                 <Icons.ChevronDown className="w-3 h-3 opacity-60 shrink-0" />
             </button>
 
             {isMenuOpen &&
-                (!isOnKey || groups.length === 1 ? (
+                (isPlainMenu ? (
                     // credits, or one key: the models open at once, with no provider step
                     <div
                         role="menu"

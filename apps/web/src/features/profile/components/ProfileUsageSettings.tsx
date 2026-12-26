@@ -7,20 +7,16 @@ import {
     listEmptyClass,
     listHeaderClass,
     listRowsClass,
-    toolbarOutlineButtonClass,
 } from './settingsStyles'
-import { SettingsPage } from './SettingsUi'
+import { SettingsLoadError, SettingsPage } from './SettingsUi'
 import { UsageSessionRows } from './UsageSessionRows'
-import { UsageSummary } from './UsageSummary'
+import { UsageSummary, UsageSummarySkeleton } from './UsageSummary'
 
 import type { UsageEvent } from '@/features/billing/api/billing'
 
-import { billingAPI } from '@/features/billing/api/billing'
 import { useCreditsHistory } from '@/features/billing/hooks/useBillingData'
 import { ChoiceGroup } from '@/features/connections/components/ConnectionsUi'
-import { ErrorAlert } from '@/shared/components/ui/ErrorAlert'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
-import { downloadBlob } from '@/shared/lib/downloadBlob'
 import { isSkeletonPreviewActive } from '@/shared/lib/skeletonPreview'
 
 /**
@@ -62,9 +58,6 @@ export const ProfileUsageSettings: React.FC = () => {
         return () => clearInterval(timer)
     }, [])
 
-    const [exporting, setExporting] = useState(false)
-    const [exportError, setExportError] = useState<string | null>(null)
-
     // a new range starts at its first page
     const handleRangeChange = (range: string) => {
         setTimeRange(range)
@@ -98,6 +91,7 @@ export const ProfileUsageSettings: React.FC = () => {
         data: history,
         isLoading: isHistoryLoading,
         error,
+        refetch,
     } = useCreditsHistory({
         limit,
         offset,
@@ -116,24 +110,12 @@ export const ProfileUsageSettings: React.FC = () => {
 
     const isLoading = isHistoryLoading || isSkeletonPreviewActive()
 
-    // every event of the range as csv; the file is fetched, so the sign-in goes with it
-    const handleExport = async () => {
-        if (exporting) return
-        setExportError(null)
-        setExporting(true)
-        try {
-            const file = await billingAPI.exportUsage({ periodStart: activeDateRange.start })
-            downloadBlob(file.blob, file.fileName ?? `december-usage-${timeRange}.csv`)
-        } catch (err) {
-            console.error('Failed to export usage:', err)
-            setExportError('The export did not download. Try again.')
-        } finally {
-            setExporting(false)
-        }
-    }
     // nothing in the range: the empty chart says so and offers a start, so no empty table
     const showsEmptyChart =
         totalEvents === 0 && totals.totalTokens === 0 && (history?.days?.length ?? 0) > 0
+
+    const chartTitle =
+        timeRange === '1d' ? 'Last 24 hours' : `Last ${timeRange.replace('d', '')} days`
 
     return (
         <SettingsPage title="Usage" subtitle={PAGE_SUBTITLES.usage}>
@@ -147,29 +129,15 @@ export const ProfileUsageSettings: React.FC = () => {
                         value={timeRange}
                         onChange={handleRangeChange}
                     />
-                    {totalEvents > 0 && (
-                        <button
-                            type="button"
-                            onClick={() => void handleExport()}
-                            disabled={exporting}
-                            className={`ml-auto ${toolbarOutlineButtonClass} disabled:opacity-50 disabled:cursor-default`}
-                        >
-                            {exporting ? 'Exporting…' : 'Export CSV'}
-                        </button>
-                    )}
                 </div>
-                {exportError && <ErrorAlert message={exportError} />}
 
+                {isLoading && <UsageSummarySkeleton title={chartTitle} />}
                 {!isLoading && !error && history && (
                     <UsageSummary
                         totals={totals}
                         days={history.days ?? []}
                         hours={history.hours}
-                        title={
-                            timeRange === '1d'
-                                ? 'Last 24 hours'
-                                : `Last ${timeRange.replace('d', '')} days`
-                        }
+                        title={chartTitle}
                     />
                 )}
 
@@ -228,12 +196,10 @@ export const ProfileUsageSettings: React.FC = () => {
                         </div>
                     </div>
                 ) : error ? (
-                    <>
-                        <p className="text-[13px] text-[#7B7A79]">
-                            Usage did not load. Reload the page to try again.
-                        </p>
-                        <ErrorAlert message={(error as any)?.message || 'Usage did not load'} />
-                    </>
+                    <SettingsLoadError
+                        title="Could not load usage"
+                        onRetry={() => void refetch()}
+                    />
                 ) : showsEmptyChart ? null : (
                     <div className={listBoxClass}>
                         {/* Table Header: the same band as the Secrets list */}

@@ -4,6 +4,7 @@ import type { SessionRenameModalProps } from '@/features/sessions/types'
 
 import { ModalActions, inputClass } from '@/features/connections/components/ConnectionsUi'
 import { Modal } from '@/shared/components/ui/Modal'
+import { useIsPhone } from '@/shared/lib/useIsPhone'
 
 /** the server takes a name up to this long */
 const MAX_TITLE_LENGTH = 100
@@ -18,6 +19,8 @@ export const SessionRenameModal: React.FC<SessionRenameModalProps> = ({
     onSubmit,
 }) => {
     const inputRef = React.useRef<HTMLInputElement>(null)
+    // review M8: a phone has no sidebar, the list of sessions is in the menu
+    const isPhone = useIsPhone()
     const trimmed = value.trim()
     // Save stays off until the name changes (R1)
     const isUnchanged = trimmed === (initialValue ?? '').trim()
@@ -39,7 +42,11 @@ export const SessionRenameModal: React.FC<SessionRenameModalProps> = ({
             isOpen={isOpen}
             onClose={onClose}
             title="Rename session"
-            description="Shows in the sidebar and on the Sessions page."
+            description={
+                isPhone
+                    ? 'Shows in the menu and on the Sessions page.'
+                    : 'Shows in the sidebar and on the Sessions page.'
+            }
             variant="premium"
             showLogo={false}
             sheetOnPhone

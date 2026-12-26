@@ -7,6 +7,7 @@ import {
     FixButton,
     MutedMark,
     OkMark,
+    RadioMark,
     RunningMark,
     WriteError,
     buttonClass,
@@ -34,6 +35,7 @@ import {
     MenuRow,
     menuIconClass,
     sessionMenuPanelClass,
+    useMenuKeys,
 } from '@/features/sessions/components/SessionMenu'
 import { useSessionActions } from '@/features/sessions/hooks/useSessionActions'
 import { SheetRow } from '@/shared/components/ui/BottomSheet'
@@ -52,18 +54,6 @@ const METHOD_NAMES: Record<MergeMethod, string> = {
     squash: 'Squash',
     rebase: 'Rebase',
 }
-
-const RadioMark: React.FC<{ checked: boolean }> = ({ checked }) => (
-    <span
-        aria-hidden="true"
-        className={cn(
-            'flex h-4 w-4 items-center justify-center rounded-full border',
-            checked ? 'border-[#EDEDED]' : 'border-[#4A4948]'
-        )}
-    >
-        {checked && <span className="h-2 w-2 rounded-full bg-[#EDEDED]" />}
-    </span>
-)
 
 const CONFIRM_LABELS: Record<MergeMethod, string> = {
     squash: 'Confirm squash and merge',
@@ -171,6 +161,26 @@ export const MergeBox: React.FC<MergeBoxProps> = ({
     const { viewer } = detail
     const [method, setMethod] = React.useState<MergeMethod | null>(null)
     const [isMenuOpen, setIsMenuOpen] = React.useState(false)
+    // review R6: the method menu closes on a click outside and on Escape, and takes the
+    // arrow keys, as every other menu
+    const methodMenuRef = React.useRef<HTMLDivElement | null>(null)
+    const methodTriggerRef = React.useRef<HTMLButtonElement | null>(null)
+    const closeMethodMenu = React.useCallback(() => setIsMenuOpen(false), [])
+    React.useEffect(() => {
+        if (!isMenuOpen) return
+        const onDown = (event: MouseEvent) => {
+            const target = event.target as Node
+            if (
+                !methodMenuRef.current?.contains(target) &&
+                !methodTriggerRef.current?.contains(target)
+            ) {
+                setIsMenuOpen(false)
+            }
+        }
+        document.addEventListener('mousedown', onDown)
+        return () => document.removeEventListener('mousedown', onDown)
+    }, [isMenuOpen])
+    useMenuKeys(isMenuOpen, methodMenuRef, methodTriggerRef, closeMethodMenu)
     // the head the user saw when they asked to merge; a new push while confirming cancels it,
     // so a head they never saw is not merged (the server checks the sha too)
     const [confirmSha, setConfirmSha] = React.useState<string | null>(null)
@@ -275,7 +285,7 @@ export const MergeBox: React.FC<MergeBoxProps> = ({
     const mergeBlockReason = !viewer.canWrite
         ? READ_ONLY_LINE
         : !viewer.canMerge
-          ? 'You can not merge this pull request.'
+          ? 'You cannot merge this pull request.'
           : null
     const canMergeNow =
         Boolean(shownMethod) && viewer.canWrite && viewer.canMerge && !hasConflicts && !isBlocked
@@ -326,7 +336,7 @@ export const MergeBox: React.FC<MergeBoxProps> = ({
                     {hasConflicts
                         ? `Conflicts with ${detail.baseRef}`
                         : isChecking
-                          ? 'Checking for conflicts'
+                          ? 'Checking for conflicts…'
                           : `No conflicts with ${detail.baseRef}`}
                 </span>
                 {hasConflicts && (
@@ -421,8 +431,10 @@ export const MergeBox: React.FC<MergeBoxProps> = ({
                         </button>
                         {detail.mergeMethods.length > 1 && (
                             <button
+                                ref={methodTriggerRef}
                                 type="button"
                                 aria-label="Merge method"
+                                aria-haspopup="menu"
                                 aria-expanded={isMenuOpen}
                                 onClick={() => setIsMenuOpen((open) => !open)}
                                 disabled={!canMergeNow}
@@ -436,6 +448,7 @@ export const MergeBox: React.FC<MergeBoxProps> = ({
                         )}
                         {isMenuOpen && (
                             <div
+                                ref={methodMenuRef}
                                 role="menu"
                                 className={cn(
                                     sessionMenuPanelClass,

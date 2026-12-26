@@ -67,11 +67,16 @@ export const EditorSidebar: React.FC<{
                 aria-valuenow={width}
                 onPointerDown={startDrag}
                 onDoubleClick={() => onWidthChange(EXPLORER_DEFAULT_WIDTH, true)}
-                className={cn(
-                    'absolute top-0 bottom-0 -right-[3px] w-[6px] z-10 cursor-col-resize transition-colors',
-                    isDragging ? 'bg-[#3A5A8C]/60' : 'hover:bg-[#3A5A8C]/40'
-                )}
-            />
+                className="group/handle absolute top-0 bottom-0 -right-[3px] w-[6px] z-10 cursor-col-resize"
+            >
+                {/* review R9: the grey line of the chat split, not a blue bar */}
+                <div
+                    className={cn(
+                        'absolute top-3 bottom-3 left-[2px] w-[2px] rounded-full transition-colors duration-100',
+                        isDragging ? 'bg-[#8E8D8C]' : 'group-hover/handle:bg-[#5A5A5E]'
+                    )}
+                />
+            </div>
         </aside>
     )
 }

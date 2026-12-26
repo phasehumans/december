@@ -881,7 +881,7 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
             menuGroups.push([
                 {
                     id: 'start',
-                    label: screen.status === 'sleeping' ? 'Wake' : 'Start screen',
+                    label: screen.status === 'sleeping' ? 'Resume' : 'Start screen',
                     onClick: () => void computer.start(),
                 },
             ])
@@ -1321,7 +1321,8 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
             look = {
                 tone: 'dim',
                 picture: null,
-                line: 'No computer yet',
+                // the card says it: the line under the screen stays empty (A12)
+                line: '',
                 card: {
                     testId: 'computer-none',
                     title: 'No computer yet',
@@ -1330,7 +1331,7 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
             }
             break
         case 'sleeping':
-            // AS1-B: opening the tab never wakes it; Wake does
+            // AS1-B: opening the tab never wakes it; Resume does (T15: one word)
             look = {
                 tone: computer.startError ? 'dim' : 'grey',
                 picture: sleepPicture || lastPicture,
@@ -1341,7 +1342,7 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
                     sub: 'No step for 10 min',
                     error: computer.startError,
                     actions: cardButton(
-                        'Wake',
+                        'Resume',
                         () => void computer.start(),
                         computer.isStartPending
                     ),
@@ -1435,7 +1436,7 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
                     error: failure?.text ? computer.startError : null,
                     actions:
                         canTry &&
-                        cardButton(title ? 'Try again' : 'Start', () => void computer.start()),
+                        cardButton(title ? 'Try again' : 'Resume', () => void computer.start()),
                 },
             }
         }
@@ -1612,10 +1613,13 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
                 </>
             ) : (
                 <>
-                    <i
-                        aria-hidden
-                        className={cn('block h-1.5 w-1.5 shrink-0 rounded-full', nowDot)}
-                    />
+                    {/* an empty line has no dot */}
+                    {nowText && (
+                        <i
+                            aria-hidden
+                            className={cn('block h-1.5 w-1.5 shrink-0 rounded-full', nowDot)}
+                        />
+                    )}
                     <span
                         data-testid="computer-now"
                         role="status"
@@ -1645,7 +1649,7 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
                     type="button"
                     data-testid="computer-back-live"
                     onClick={goLive}
-                    className="inline-flex h-6 shrink-0 items-center rounded-[6px] bg-[#0066F5] px-2.5 text-[12px] font-medium text-white hover:bg-[#1A75F6] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#87B2F4]"
+                    className="btn-press inline-flex h-6 shrink-0 items-center rounded-[6px] bg-[#0066F5] px-2.5 text-[12px] font-medium text-white hover:bg-[#1A75F6] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#87B2F4]"
                 >
                     {isConnected ? 'Back to live' : 'Back'}
                     {newSteps > 0 && ` · ${newSteps} new`}
@@ -1830,7 +1834,7 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
                             <button
                                 type="button"
                                 onClick={handleAskToFix}
-                                className="rounded-md border border-[#383736] px-2 py-0.5 text-[11.5px] font-medium text-[#D6D5C9] hover:bg-[#242323] transition-colors cursor-pointer"
+                                className="btn-press rounded-md border border-[#383736] px-2 py-0.5 text-[11.5px] font-medium text-[#D6D5C9] hover:bg-[#242323] transition-colors cursor-pointer"
                             >
                                 Ask the agent to fix
                             </button>
@@ -1862,7 +1866,12 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
                 </div>
             )}
 
-            {isCreditsOpen && <AddCreditsModal onClose={() => setIsCreditsOpen(false)} />}
+            {isCreditsOpen && (
+                <AddCreditsModal
+                    onClose={() => setIsCreditsOpen(false)}
+                    doneLabel="Back to session"
+                />
+            )}
         </div>
     )
 }

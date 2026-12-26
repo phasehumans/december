@@ -68,11 +68,11 @@ export const segmentClass = (selected: boolean) =>
  * Sign out, New rule). desktop: one small size, 28px tall. phones keep the larger size, for a finger
  */
 const smallOutlineBase =
-    'shrink-0 px-4 py-1.5 md:px-3 md:py-1 rounded-lg border border-[#383736] text-[13px] md:text-[12.5px] md:leading-[18px] md:font-medium hover:bg-[#242323] transition-colors cursor-pointer'
+    'btn-press shrink-0 px-4 py-1.5 md:px-3 md:py-1 rounded-lg border border-[#383736] text-[13px] md:text-[12.5px] md:leading-[18px] md:font-medium hover:bg-[#242323] transition-colors cursor-pointer'
 export const outlineButtonClass = `${smallOutlineBase} text-[#D6D5C9]`
 /** the outline button beside a search box (Import, Add from GitHub): as tall as the search box and the white button */
 export const toolbarOutlineButtonClass =
-    'shrink-0 px-4 py-1.5 rounded-lg border border-[#383736] text-[13px] text-[#D6D5C9] hover:bg-[#242323] transition-colors cursor-pointer'
+    'btn-press shrink-0 px-4 py-1.5 rounded-lg border border-[#383736] text-[13px] text-[#D6D5C9] hover:bg-[#242323] transition-colors cursor-pointer'
 /** the outline button of an action that deletes (Delete account): the same button with red text */
 export const dangerOutlineButtonClass = `${smallOutlineBase} text-[#F87171]`
 /** the space between the sections of a page, and under the page heading */
@@ -82,7 +82,7 @@ export const sectionSpaceClass = 'mb-[26px] md:mb-7'
 export const pagerSpaceClass = 'mt-3'
 /** the main button of a settings page (Q2-B): white, like primaryButtonClass, at the toolbar size */
 export const blueButtonClass =
-    'shrink-0 px-4 py-1.5 rounded-lg bg-[#EDEDED] text-[#141414] hover:bg-white text-[13px] font-medium transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-default disabled:hover:bg-[#EDEDED]'
+    'btn-press shrink-0 px-4 py-1.5 rounded-lg bg-[#EDEDED] text-[#141414] hover:bg-white text-[13px] font-medium transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-default disabled:hover:bg-[#EDEDED]'
 /** the same white button under its real name */
 export const settingsPrimaryButtonClass = blueButtonClass
 

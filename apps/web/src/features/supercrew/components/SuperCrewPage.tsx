@@ -91,9 +91,9 @@ const KEYFRAMES = `
 `
 
 const ghost =
-    'h-[30px] px-3.5 rounded-[8px] text-[12.5px] font-medium text-[#8F8E8D] hover:text-[#D6D5D4] hover:bg-[#232323] transition-colors cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[#87b2f4] whitespace-nowrap'
+    'h-[30px] px-3.5 rounded-[8px] text-[12.5px] font-medium text-[#8F8E8D] hover:text-[#D6D5D4] hover:bg-[#232323] active:bg-[#232323] transition-colors cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[#87b2f4] whitespace-nowrap'
 const primary =
-    'h-[30px] px-3.5 rounded-[8px] bg-[#EDEDED] hover:bg-white text-[#141414] text-[12.5px] font-medium transition-colors cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[#87b2f4] disabled:opacity-70 disabled:cursor-default whitespace-nowrap'
+    'btn-press h-[30px] px-3.5 rounded-[8px] bg-[#EDEDED] hover:bg-white text-[#141414] text-[12.5px] font-medium transition-colors cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[#87b2f4] disabled:opacity-50 disabled:cursor-default whitespace-nowrap'
 /** the phone buttons: full width, 40 tall */
 const phoneButton = 'h-10 w-full rounded-[10px] text-[14px]'
 
@@ -336,7 +336,7 @@ export const SuperCrewDesktopCard: React.FC<{ intro: SuperCrewIntro; onClose: ()
                 </div>
                 <CloseButton
                     onClick={onClose}
-                    className="absolute right-2.5 top-2.5 z-[3] rounded-full bg-black/60 text-[#E1E1E1] outline-none hover:bg-black/80 hover:text-white focus-visible:ring-1 focus-visible:ring-[#87b2f4]"
+                    className="absolute right-2.5 top-2.5 z-[3] rounded-full bg-black/60 text-[#E1E1E1] outline-none hover:bg-black/80 active:bg-black/80 hover:text-white focus-visible:ring-1 focus-visible:ring-[#87b2f4]"
                 />
             </div>
             <div className="flex min-h-[70px] items-center gap-1.5 px-5 pb-4 pt-2.5">

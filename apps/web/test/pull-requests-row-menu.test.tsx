@@ -245,7 +245,7 @@ describe('pull request row menu', () => {
             'Open on GitHub',
             'New session in this repository',
             'Copy link',
-            'Edit tags',
+            'Edit tag',
             'Session insights',
             'Give feedback',
             'Report session',
@@ -284,7 +284,7 @@ describe('pull request row menu', () => {
         expect(itemNames(menu)).toContain('Unarchive')
         fireEvent.click(within(menu).getByRole('menuitem', { name: 'Unarchive' }))
         await waitFor(() => expect(api.unarchive).toHaveBeenCalledWith('merged-1'))
-        expect(screen.queryByText('Archive session')).toBeNull()
+        expect(screen.queryByText('Archive this session')).toBeNull()
     })
 
     test('a GitLab row names GitLab and has no new session in the repo', async () => {
@@ -293,7 +293,7 @@ describe('pull request row menu', () => {
         expect(itemNames(menu)).toEqual([
             'Open on GitLab',
             'Copy link',
-            'Edit tags',
+            'Edit tag',
             'Session insights',
             'Give feedback',
             'Report session',
@@ -307,7 +307,7 @@ describe('pull request row menu', () => {
         const menu = await openMenu('docs: landing quotes')
         expect(itemNames(menu)).toEqual([
             'Copy link',
-            'Edit tags',
+            'Edit tag',
             'Session insights',
             'Give feedback',
             'Report session',
@@ -341,7 +341,7 @@ describe('pull request row menu', () => {
         const { api } = renderPage()
         const menu = await openMenu('feat: ollama provider')
         fireEvent.click(within(menu).getByRole('menuitem', { name: 'Archive' }))
-        expect(screen.getByText('Archive session')).not.toBeNull()
+        expect(screen.getByText('Archive this session')).not.toBeNull()
         expect(
             screen.getByText(
                 'It leaves this list while the pull request is open. Unarchive it on the Sessions page.'
@@ -405,10 +405,10 @@ describe('pull request row menu', () => {
         const { api } = renderPage()
         const menu = await openMenu('ci: cache bun install')
         fireEvent.click(within(menu).getByRole('menuitem', { name: 'Delete' }))
-        expect(screen.getByText('Delete session')).not.toBeNull()
+        expect(screen.getByText('Delete this session')).not.toBeNull()
         expect(
             screen.getByText(
-                'Its sandbox stops. The pull request on GitLab stays. You cannot undo this.'
+                'Its computer stops. The pull request on GitLab stays. You cannot undo this.'
             )
         ).not.toBeNull()
         fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
@@ -419,7 +419,7 @@ describe('pull request row menu', () => {
     test('tags from the menu save the new tag and show it on the row', async () => {
         const { api } = renderPage()
         const menu = await openMenu('feat: ollama provider')
-        fireEvent.click(within(menu).getByRole('menuitem', { name: 'Edit tags' }))
+        fireEvent.click(within(menu).getByRole('menuitem', { name: 'Edit tag' }))
         expect(
             screen.getByText('One tag per session. Filter by it on Sessions and Pull requests.')
         ).not.toBeNull()
@@ -476,7 +476,7 @@ describe('pull request row sheet on phones', () => {
             const text = sheet.textContent ?? ''
             expect(text).toContain('Open on GitHub')
             expect(text).toContain('New session in this repository')
-            expect(text).toContain('Edit tags')
+            expect(text).toContain('Edit tag')
             expect(text).toContain('Archive')
             expect(text).toContain('Delete')
             expect(text).not.toContain('Rename')

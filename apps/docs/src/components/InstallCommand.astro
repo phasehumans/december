@@ -50,7 +50,7 @@ const cmd = INSTALL_COMMANDS[0].cmd;
         aria-haspopup="menu"
         aria-expanded="false"
       >
-        <svg class="w-3.5 h-3.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <svg class="w-3.5 h-3.5 pointer-events-none transition-transform duration-150 [[aria-expanded=true]>&]:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <polyline points="6 9 12 15 18 9"></polyline>
         </svg>
       </button>
@@ -85,6 +85,9 @@ const cmd = INSTALL_COMMANDS[0].cmd;
   const COPY_ICON =
     '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>';
   const CHECK_ICON = '<polyline points="20 6 9 17 4 12"></polyline>';
+  // The same on all the copy buttons of the site: a green check for 1.8 s
+  const COPIED_COLOR = '#16a34a';
+  const COPIED_MS = 1800;
 
   const isWindows = () => {
     const nav = window.navigator as Navigator & { userAgentData?: { platform?: string } };
@@ -135,14 +138,19 @@ const cmd = INSTALL_COMMANDS[0].cmd;
         });
       }
 
+      let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+
       const copy = async () => {
         try {
           await navigator.clipboard.writeText(shownInstallCommand(bar));
           if (icon) {
             icon.innerHTML = CHECK_ICON;
-            setTimeout(() => {
+            icon.style.color = COPIED_COLOR;
+            if (copiedTimer) clearTimeout(copiedTimer);
+            copiedTimer = setTimeout(() => {
               icon.innerHTML = COPY_ICON;
-            }, 1200);
+              icon.style.color = '';
+            }, COPIED_MS);
           }
         } catch {
           // Intentionally swallowed: clipboard fallback handled by user selection

@@ -11,6 +11,7 @@ import {
     compactNumber,
 } from '@/features/admin/components/AdminCharts'
 import { ListArt, listActionButtonClass } from '@/features/sessions/components/ListParts'
+import { Skeleton } from '@/shared/components/ui/Skeleton'
 import { formatTokenCount, formatUsd } from '@/shared/lib/format'
 
 /** "Mar 9" for 2026-03-09. the date is a day of the calendar, so no time zone moves it */
@@ -38,6 +39,35 @@ const Tile: React.FC<{ label: string; value: string }> = ({ label, value }) => (
         <span className="text-[18px] font-medium tabular-nums leading-none tracking-[-0.01em] text-[#D6D5C9] truncate">
             {value}
         </span>
+    </div>
+)
+
+/** how tall the chart (200) with its legend (36) is inside its box, so the grey block holds its place */
+const CHART_BLOCK_HEIGHT = 236
+
+/**
+ * E5: the three numbers and the chart while they load, in grey at the final height, so they
+ * do not come in over the table
+ */
+export const UsageSummarySkeleton: React.FC<{ title: string }> = ({ title }) => (
+    <div className="flex flex-col gap-4" data-testid="usage-summary-skeleton">
+        <div className="grid grid-cols-3 gap-2">
+            {['Spent', 'Tokens', 'Sessions'].map((label) => (
+                <div
+                    key={label}
+                    className="flex flex-col gap-1.5 bg-[#1F1F1F] border border-[#2A2A2A] rounded-xl px-3.5 py-3 min-w-0"
+                >
+                    <span className="text-[12px] font-medium text-[#7B7A79]">{label}</span>
+                    <Skeleton className="h-[18px] w-16 max-w-full bg-white/[0.04] rounded" />
+                </div>
+            ))}
+        </div>
+        <ChartBox title={title}>
+            <Skeleton
+                className="w-full bg-white/[0.025] rounded-lg"
+                style={{ height: CHART_BLOCK_HEIGHT }}
+            />
+        </ChartBox>
     </div>
 )
 

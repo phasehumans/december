@@ -177,7 +177,16 @@ describe('Report session dialog (RP-B, RP2-B, X2-A)', () => {
         // the model and repository come from the session
         await waitFor(() => expect(sessionAPI.getSession).toHaveBeenCalled())
 
-        fireEvent.click(screen.getByRole('checkbox', { name: 'Also open a GitHub issue' }))
+        // A10: the box of the Changes tab: a check icon (no "✓" letter) that fades in 100 ms
+        const issueBox = screen.getByRole('checkbox', { name: 'Also open a GitHub issue' })
+        const mark = issueBox.querySelector('span')!
+        expect(mark.hasAttribute('data-checked')).toBe(false)
+        expect(mark.className).toContain('border-[#4A4948]')
+        expect(mark.className).toContain('duration-100')
+        fireEvent.click(issueBox)
+        expect(mark.hasAttribute('data-checked')).toBe(true)
+        expect(mark.querySelector('svg')!.getAttribute('class')).toContain('opacity-100')
+        expect(issueBox.textContent).toBe('Also open a GitHub issue')
         const send = screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
         expect(send.disabled).toBe(false)
         await act(async () => {
@@ -275,5 +284,38 @@ describe('Report session dialog (RP-B, RP2-B, X2-A)', () => {
         expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(
             true
         )
+    })
+
+    test('E1: a send that fails says so above the buttons, and a second send can work', async () => {
+        const original = profileAPI.submitFeedback
+        let fail = true
+        profileAPI.submitFeedback = mock(async () => {
+            if (fail) throw new Error('Internal server error')
+            return { message: 'ok' }
+        }) as typeof profileAPI.submitFeedback
+        try {
+            withClient(<ProfileFeedbackModal isOpen onClose={() => {}} />)
+            expect(screen.queryByRole('alert')).toBeNull()
+            fireEvent.change(screen.getByPlaceholderText('Your feedback…'), {
+                target: { value: 'The diff view is good' },
+            })
+            await act(async () => {
+                fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+            })
+            expect(screen.getByRole('alert').textContent).toBe('Could not send. Try again.')
+            // the words stay in the box
+            expect(
+                (screen.getByPlaceholderText('Your feedback…') as HTMLTextAreaElement).value
+            ).toBe('The diff view is good')
+
+            fail = false
+            await act(async () => {
+                fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+            })
+            expect(screen.queryByRole('alert')).toBeNull()
+            expect(await screen.findByText('Thanks for the feedback')).not.toBeNull()
+        } finally {
+            profileAPI.submitFeedback = original
+        }
     })
 })

@@ -4,5 +4,6 @@ env = "BUN_PUBLIC_*"
 
 
 [test]
-# tests never call a paid service or read a real provider key
-preload = ["../../packages/shared/test/no-paid-calls.ts"]
+# no-paid-calls: tests never call a paid service or read a real provider key
+# short-dom-print: a DOM node prints as one short line when a check on it fails
+preload = ["../../packages/shared/test/no-paid-calls.ts", "./test/short-dom-print.ts"]

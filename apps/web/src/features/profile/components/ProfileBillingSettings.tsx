@@ -11,14 +11,19 @@ import {
     PAGE_SUBTITLES,
     blueButtonClass,
     listBoxClass,
-    listEmptyClass,
     listHeaderClass,
     listRowNoteClass,
     listRowTitleClass,
     listRowsClass,
     textLinkClass,
 } from './settingsStyles'
-import { SettingsEmptyArt, SettingsPage, SettingsSection } from './SettingsUi'
+import {
+    SettingsEmptyArt,
+    SettingsLoadError,
+    SettingsLoadErrorRow,
+    SettingsPage,
+    SettingsSection,
+} from './SettingsUi'
 
 import { billingAPI, type BillingTransaction } from '@/features/billing/api/billing'
 import {
@@ -29,7 +34,7 @@ import {
 import { profileAPI } from '@/features/profile/api/profile'
 import { ErrorAlert } from '@/shared/components/ui/ErrorAlert'
 import { downloadBlob } from '@/shared/lib/downloadBlob'
-import { formatListDate } from '@/shared/lib/format'
+import { formatListDate, formatUsd } from '@/shared/lib/format'
 import { isSkeletonPreviewActive } from '@/shared/lib/skeletonPreview'
 import { cn } from '@/shared/lib/utils'
 
@@ -41,8 +46,7 @@ interface ProfileBillingSettingsProps {
 }
 
 /** "$12.50", and "-$0.40" for a balance under zero (a run can take a little more than is left) */
-const formatMoney = (cents: number) =>
-    `${cents < 0 ? '-' : ''}$${(Math.abs(cents) / 100).toFixed(2)}`
+const formatMoney = formatUsd
 
 /** "+$10.00" for credits in, "-$5.00" for credits an admin took out */
 const formatChange = (cents: number) => `${cents < 0 ? '-' : '+'}${formatMoney(Math.abs(cents))}`
@@ -129,7 +133,7 @@ const HistoryHeader: React.FC = () => (
 const BillingHistory: React.FC = () => {
     const [limit, setLimit] = useState(10)
     const [offset, setOffset] = useState(0)
-    const { data, isLoading, error } = useBillingTransactions({ limit, offset })
+    const { data, isLoading, error, refetch } = useBillingTransactions({ limit, offset })
     const [receiptLoadingId, setReceiptLoadingId] = useState<string | null>(null)
     const [receiptError, setReceiptError] = useState<string | null>(null)
 
@@ -175,7 +179,10 @@ const BillingHistory: React.FC = () => {
                         <ProfileBillingHistorySkeleton />
                     </div>
                 ) : error ? (
-                    <div className={listEmptyClass}>History did not load. Reload the page.</div>
+                    <SettingsLoadErrorRow
+                        text="Could not load the history"
+                        onRetry={() => void refetch()}
+                    />
                 ) : items.length === 0 ? (
                     <SettingsEmptyArt art="payments" title="No payments yet" />
                 ) : (
@@ -278,6 +285,7 @@ export const ProfileBillingSettings: React.FC<ProfileBillingSettingsProps> = (pr
         data: overview,
         isLoading: isOverviewLoading,
         error: overviewError,
+        refetch: refetchOverview,
     } = useBillingOverview()
 
     const [showAddCreditsModal, setShowAddCreditsModal] = useState(false)
@@ -285,7 +293,17 @@ export const ProfileBillingSettings: React.FC<ProfileBillingSettingsProps> = (pr
     if (isOverviewLoading || isSkeletonPreviewActive()) {
         return (
             <>
-                <ProfileBillingSkeleton onAddCredits={() => setShowAddCreditsModal(true)} />
+                {/* E5: the two sections load beside the balance and hold their place in grey,
+                    so History is in its final place from the start */}
+                <ProfileBillingSkeleton
+                    onAddCredits={() => setShowAddCreditsModal(true)}
+                    middle={
+                        <>
+                            <FreeCreditsSection />
+                            <BillingLimitsSection />
+                        </>
+                    }
+                />
                 {showAddCreditsModal && (
                     <AddCreditsModal onClose={() => setShowAddCreditsModal(false)} />
                 )}
@@ -296,10 +314,10 @@ export const ProfileBillingSettings: React.FC<ProfileBillingSettingsProps> = (pr
     if (overviewError || !overview) {
         return (
             <SettingsPage title="Billing" subtitle={PAGE_SUBTITLES.billing}>
-                <p className="text-[13px] text-[#7B7A79]">
-                    Billing did not load. Reload the page to try again.
-                </p>
-                <ErrorAlert message={(overviewError as any)?.message || 'Billing did not load'} />
+                <SettingsLoadError
+                    title="Could not load billing"
+                    onRetry={() => void refetchOverview()}
+                />
             </SettingsPage>
         )
     }

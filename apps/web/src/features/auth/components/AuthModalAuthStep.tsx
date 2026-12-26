@@ -1,4 +1,3 @@
-import { Eye, EyeOff } from 'lucide-react'
 import React from 'react'
 
 import { AuthModalBrand } from './AuthModalBrand'
@@ -10,9 +9,11 @@ import {
     authPrimaryButtonClass,
     authTextLinkClass,
 } from './authModalStyles'
+import { AuthPasswordField } from './AuthPasswordField'
 
 import type { AuthModalAuthStepProps } from '@/features/auth/types'
 
+import { useFocusAfterError } from '@/features/auth/hooks/useFocusAfterError'
 import { getWebUrl } from '@/shared/config/env'
 
 const legalLinkClass =
@@ -31,6 +32,7 @@ export const AuthModalAuthStep: React.FC<AuthModalAuthStepProps> = ({
     errorMessage,
     isAuthPending,
     isGooglePending,
+    isGoogleOpening = false,
     isGithubPending,
     onEmailChange,
     onPasswordChange,
@@ -41,8 +43,21 @@ export const AuthModalAuthStep: React.FC<AuthModalAuthStepProps> = ({
     onToggleAuthMode,
 }) => {
     const isSignup = authMode === 'signup'
-    const [showPassword, setShowPassword] = React.useState(false)
     const emailRef = React.useRef<HTMLInputElement>(null)
+    const passwordRef = React.useRef<HTMLInputElement>(null)
+    useFocusAfterError(isAuthPending, Boolean(errorMessage), () => passwordRef.current?.focus())
+    // U6: the tab leaves for GitHub at once, so the button says so, as in onboarding
+    const [isGithubOpening, setIsGithubOpening] = React.useState(false)
+
+    // Back from GitHub can show this page again from the browser's memory: the button
+    // must not stay on "Opening GitHub…"
+    React.useEffect(() => {
+        const reset = (event: PageTransitionEvent) => {
+            if (event.persisted) setIsGithubOpening(false)
+        }
+        window.addEventListener('pageshow', reset)
+        return () => window.removeEventListener('pageshow', reset)
+    }, [])
 
     React.useEffect(() => {
         if (startsInEmail()) {
@@ -65,14 +80,21 @@ export const AuthModalAuthStep: React.FC<AuthModalAuthStepProps> = ({
             <div className="flex flex-col gap-2">
                 <button
                     type="button"
-                    onClick={onGithubLogin}
-                    disabled={isAuthPending || isGithubPending}
+                    onClick={() => {
+                        setIsGithubOpening(true)
+                        onGithubLogin()
+                    }}
+                    disabled={isAuthPending || isGithubPending || isGithubOpening}
                     className={authButtonClass}
                 >
                     <div className="absolute left-3.5 w-4 h-4 flex items-center justify-center">
                         <AuthModalGithubIcon />
                     </div>
-                    <span>Continue with GitHub</span>
+                    <span>
+                        {isGithubOpening || isGithubPending
+                            ? 'Opening GitHub…'
+                            : 'Continue with GitHub'}
+                    </span>
                 </button>
 
                 <button
@@ -84,7 +106,11 @@ export const AuthModalAuthStep: React.FC<AuthModalAuthStepProps> = ({
                     <div className="absolute left-3.5 w-4 h-4 flex items-center justify-center">
                         <AuthModalGoogleIcon />
                     </div>
-                    <span>Continue with Google</span>
+                    <span>
+                        {isGoogleOpening || isGooglePending
+                            ? 'Opening Google…'
+                            : 'Continue with Google'}
+                    </span>
                 </button>
             </div>
 
@@ -99,33 +125,23 @@ export const AuthModalAuthStep: React.FC<AuthModalAuthStepProps> = ({
                     placeholder="Email"
                     value={email}
                     onChange={(event) => onEmailChange(event.target.value)}
-                    disabled={isAuthPending}
+                    // U2: read-only, not off, while the check runs: the cursor stays in its field
+                    readOnly={isAuthPending}
                     className={authInputClass}
                 />
 
-                <div className="relative">
-                    <input
-                        id="auth-password"
-                        aria-label="Password"
-                        type={showPassword ? 'text' : 'password'}
-                        required
-                        minLength={isSignup ? 8 : undefined}
-                        autoComplete={isSignup ? 'new-password' : 'current-password'}
-                        placeholder="Password"
-                        value={password}
-                        onChange={(event) => onPasswordChange(event.target.value)}
-                        disabled={isAuthPending}
-                        className={`${authInputClass} pr-9`}
-                    />
-                    <button
-                        type="button"
-                        onClick={() => setShowPassword((shown) => !shown)}
-                        aria-label={showPassword ? 'Hide password' : 'Show password'}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[#737373] hover:text-[#EDEDED] transition-colors cursor-pointer"
-                    >
-                        {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
-                    </button>
-                </div>
+                <AuthPasswordField
+                    inputRef={passwordRef}
+                    id="auth-password"
+                    aria-label="Password"
+                    required
+                    minLength={isSignup ? 8 : undefined}
+                    autoComplete={isSignup ? 'new-password' : 'current-password'}
+                    placeholder="Password"
+                    value={password}
+                    onChange={(event) => onPasswordChange(event.target.value)}
+                    readOnly={isAuthPending}
+                />
 
                 {!isSignup && (
                     <button
@@ -165,7 +181,7 @@ export const AuthModalAuthStep: React.FC<AuthModalAuthStepProps> = ({
                 </button>
             </form>
 
-            <p className="mt-5 text-[11px] font-sans text-[#737373] text-center leading-relaxed">
+            <p className="mt-5 text-[12px] font-sans text-[#8F8E8D] text-center leading-relaxed">
                 By continuing, you agree to our{' '}
                 <a
                     href={`${getWebUrl()}/terms`}

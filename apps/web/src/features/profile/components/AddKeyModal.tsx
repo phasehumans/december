@@ -14,6 +14,7 @@ import { useByokList, useByokMutations } from '@/features/profile/hooks/useByokD
 import { useAddKeyDialog } from '@/features/profile/lib/addKeyDialog'
 import { Modal } from '@/shared/components/ui/Modal'
 import { ProviderLogo } from '@/shared/components/ui/ProviderLogo'
+import { errorText } from '@/shared/lib/apiErrorMessage'
 import { cn } from '@/shared/lib/utils'
 
 interface AddKeyModalProps {
@@ -26,9 +27,6 @@ interface AddKeyModalProps {
     /** runs once the key is saved, before the dialog closes */
     onSaved?: (credential: ByokCredential) => void
 }
-
-const errorText = (error: unknown, fallback: string) =>
-    error instanceof Error && error.message ? error.message : fallback
 
 /**
  * Add key: pick a provider, then paste its key. December checks the key with the provider
@@ -93,7 +91,7 @@ export const AddKeyModal: React.FC<AddKeyModalProps> = ({
             onSaved?.(credential)
             onClose()
         } catch (err) {
-            setFormError(errorText(err, 'December could not save this key. Try again.'))
+            setFormError(errorText(err, 'Could not save the key'))
         }
     }
 
@@ -135,7 +133,7 @@ export const AddKeyModal: React.FC<AddKeyModalProps> = ({
                                     key={provider.id}
                                     type="button"
                                     onClick={() => pickProvider(provider.id)}
-                                    className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg text-left text-[13px] text-[#D6D5C9] hover:bg-white/5 hover:text-white cursor-pointer"
+                                    className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg text-left text-[13px] text-[#D6D5C9] hover:bg-white/5 active:bg-white/5 hover:text-white cursor-pointer"
                                 >
                                     <span className="flex items-center gap-2.5 min-w-0">
                                         {/* the real logo in black and white, not in its brand colours */}

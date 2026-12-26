@@ -1,8 +1,15 @@
 import { Check, ChevronRight } from 'lucide-react'
 import React from 'react'
 
+import {
+    EDGE_GAP,
+    SIDE_MAX_HEIGHT,
+    needsStack,
+    placeStack,
+    visibleBox,
+} from '@/features/home/lib/sideListPlace'
 import { menuRowClass } from '@/features/sessions/components/SessionMenu'
-import { cssRect, viewportSize } from '@/shared/lib/pageZoom'
+import { cssRect } from '@/shared/lib/pageZoom'
 import { cn } from '@/shared/lib/utils'
 
 export interface CascadeItem {
@@ -34,13 +41,6 @@ interface CascadeMenuProps {
 
 // a little longer than a pointer needs to cross a row on the way to another one
 const HOVER_OPEN_MS = 120
-const SIDE_WIDTH = 230
-const SIDE_MAX_HEIGHT = 300
-const SIDE_MIN_HEIGHT = 140
-// the space between the menu and a side list that opens under it
-const SIDE_GAP = 6
-// the space kept between a side list and the edge of the window
-const EDGE_GAP = 12
 
 // the look of the ⋯ menus (T4): sessionMenuPanelClass without its width
 const panelClass =
@@ -54,9 +54,12 @@ const SIDE_TARGETS = 'input, button:not([disabled]), a[href]'
  * The side list opens when the pointer rests on a row, on a click, and with the Right
  * arrow. The Right arrow and Enter also move the keys into the side list: Up and Down
  * move between its rows, Enter picks one, and Left or Esc go back to the menu.
- * In a narrow window it opens under the menu.
- * The side list always stays inside the window: it starts level with its row and moves
- * up when it would pass the bottom edge, so it cannot make the page behind it scroll.
+ * With no room beside the menu it opens under the menu, or over the menu when the room
+ * under it is too small. The room is measured in the box that shows the menu (the chat
+ * column of a session, not the window), so no list goes under the workspace panel.
+ * The side list always stays inside that box: beside the menu it starts level with its row
+ * and moves up when it would pass the bottom edge, so it cannot make the page behind it
+ * scroll.
  */
 export const CascadeMenu: React.FC<CascadeMenuProps> = ({
     items,
@@ -73,7 +76,9 @@ export const CascadeMenu: React.FC<CascadeMenuProps> = ({
     const [openId, setOpenId] = React.useState<string | null>(null)
     const sideRef = React.useRef<HTMLDivElement>(null)
     const [sideTop, setSideTop] = React.useState(0)
-    const [isSideBelow, setIsSideBelow] = React.useState(false)
+    /** no room beside the menu: the list opens under or over it */
+    const [isStacked, setIsStacked] = React.useState(false)
+    const [stack, setStack] = React.useState({ isAbove: false, left: 24 })
     /** how far the open side list is moved up to stay inside the window */
     const [shift, setShift] = React.useState<{ id: string | null; px: number }>({
         id: null,
@@ -94,7 +99,7 @@ export const CascadeMenu: React.FC<CascadeMenuProps> = ({
         if (row && root) {
             setSideTop(row.offsetTop - 4)
             const rect = cssRect(root)
-            setIsSideBelow(rect.right + SIDE_WIDTH + 14 > viewportSize().width)
+            setIsStacked(needsStack(rect.right, visibleBox(root)))
         }
         setOpenId(id)
     }, [])
@@ -162,24 +167,32 @@ export const CascadeMenu: React.FC<CascadeMenuProps> = ({
         if (!openId || !root || !side) return
 
         const fit = () => {
-            const windowHeight = viewportSize().height
+            const box = visibleBox(root)
             // read from the layout, so the opening zoom of the menu does not change it
-            const parentTop = root.offsetParent ? cssRect(root.offsetParent).top : 0
-            const rootTop = parentTop + root.offsetTop
+            const parent = root.offsetParent ? cssRect(root.offsetParent) : null
+            const rootTop = (parent?.top ?? 0) + root.offsetTop
+            const rootLeft = (parent?.left ?? 0) + root.offsetLeft
 
-            if (isSideBelow) {
-                const top = rootTop + root.offsetHeight + SIDE_GAP
-                const room = windowHeight - EDGE_GAP - top
-                setSideMaxHeight(Math.max(SIDE_MIN_HEIGHT, Math.min(SIDE_MAX_HEIGHT, room)))
+            if (isStacked) {
+                const place = placeStack(
+                    { top: rootTop, bottom: rootTop + root.offsetHeight, left: rootLeft },
+                    box
+                )
+                setSideMaxHeight(place.maxHeight)
+                setStack((prev) =>
+                    prev.isAbove === place.isAbove && prev.left === place.left
+                        ? prev
+                        : { isAbove: place.isAbove, left: place.left }
+                )
                 return
             }
 
-            const maxHeight = Math.min(SIDE_MAX_HEIGHT, windowHeight - 2 * EDGE_GAP)
+            const maxHeight = Math.min(SIDE_MAX_HEIGHT, box.bottom - box.top - 2 * EDGE_GAP)
             setSideMaxHeight(maxHeight)
             const top = rootTop + sideTop
             const height = Math.min(side.offsetHeight, maxHeight)
-            const past = top + height - (windowHeight - EDGE_GAP)
-            const needed = Math.max(0, Math.min(past, top - EDGE_GAP))
+            const past = top + height - (box.bottom - EDGE_GAP)
+            const needed = Math.max(0, Math.min(past, top - box.top - EDGE_GAP))
             // only ever moves up while the list is open: a search that makes the list
             // shorter must not move the search box under the pointer
             setShift((prev) => {
@@ -196,7 +209,7 @@ export const CascadeMenu: React.FC<CascadeMenuProps> = ({
             observer?.disconnect()
             window.removeEventListener('resize', fit)
         }
-    }, [openId, sideTop, isSideBelow])
+    }, [openId, sideTop, isStacked])
 
     // the key listener reads the current rows and state through this ref
     const stateRef = React.useRef({
@@ -334,7 +347,7 @@ export const CascadeMenu: React.FC<CascadeMenuProps> = ({
                         menuRowClass,
                         'gap-3',
                         item.soon
-                            ? 'cursor-default hover:bg-transparent hover:text-[#EDEDEF]'
+                            ? 'cursor-default hover:bg-transparent active:bg-transparent hover:text-[#EDEDEF]'
                             : (activeIndex === index || openId === item.id) && 'bg-[#2A2A2A]'
                     )}
                 >
@@ -375,11 +388,17 @@ export const CascadeMenu: React.FC<CascadeMenuProps> = ({
                         // keeps its own colours and lights up its row
                         '[&_button:not([role=switch]):focus-visible]:bg-[#2A2A2A] [&_div:has(>[role=switch]:focus-visible)]:bg-[#2A2A2A]',
                         panelClass,
-                        isSideBelow ? 'left-6 top-[calc(100%+6px)]' : 'left-[calc(100%+6px)]'
+                        !isStacked
+                            ? 'left-[calc(100%+6px)]'
+                            : stack.isAbove
+                              ? 'bottom-[calc(100%+6px)]'
+                              : 'top-[calc(100%+6px)]'
                     )}
+                    data-side={!isStacked ? 'beside' : stack.isAbove ? 'above' : 'below'}
                     style={{
                         maxHeight: sideMaxHeight,
-                        top: isSideBelow ? undefined : sideTop - sideShift,
+                        top: isStacked ? undefined : sideTop - sideShift,
+                        left: isStacked ? stack.left : undefined,
                     }}
                 >
                     {openItem.side}

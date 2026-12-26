@@ -1,7 +1,8 @@
 import React from 'react'
 
 import { AuthModalBrand } from './AuthModalBrand'
-import { authInputClass, authPrimaryButtonClass } from './authModalStyles'
+import { authPrimaryButtonClass } from './authModalStyles'
+import { AuthPasswordField } from './AuthPasswordField'
 
 import type { AuthModalResetStepProps } from '@/features/auth/types'
 
@@ -25,10 +26,9 @@ export const AuthModalResetStep: React.FC<AuthModalResetStepProps> = ({
         </div>
 
         <form onSubmit={onSubmit} noValidate className="flex flex-col gap-2.5">
-            <input
+            <AuthPasswordField
                 id="reset-new-password"
                 aria-label="New password"
-                type="password"
                 required
                 autoFocus
                 minLength={8}
@@ -36,21 +36,18 @@ export const AuthModalResetStep: React.FC<AuthModalResetStepProps> = ({
                 placeholder="New password"
                 value={newPassword}
                 onChange={(event) => onNewPasswordChange(event.target.value)}
-                disabled={isPending}
-                className={authInputClass}
+                readOnly={isPending}
             />
-            <input
+            <AuthPasswordField
                 id="reset-confirm-password"
                 aria-label="Confirm new password"
-                type="password"
                 required
                 minLength={8}
                 autoComplete="new-password"
                 placeholder="Confirm new password"
                 value={confirmPassword}
                 onChange={(event) => onConfirmPasswordChange(event.target.value)}
-                disabled={isPending}
-                className={authInputClass}
+                readOnly={isPending}
             />
 
             {errorMessage && (

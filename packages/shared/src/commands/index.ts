@@ -79,8 +79,9 @@ export const COMMAND_LIST = [
     },
     {
         name: 'effort',
-        description: 'Set model reasoning depth (fast, deep)',
-        shortDescription: 'Fast or Deep',
+        // the levels of both apps today: Low, Medium, High, Extra high, Max
+        description: 'Set model reasoning depth (low to max)',
+        shortDescription: 'Low to max',
     },
     {
         name: 'exit',

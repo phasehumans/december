@@ -43,7 +43,7 @@ export const GoalPicture: React.FC<{
                                 isPhone ? 'h-[42px]' : 'h-11',
                                 on
                                     ? 'bg-[#252525] text-[#EDEDED]'
-                                    : 'text-[#B5B4B3] hover:bg-[#1F1F1F]'
+                                    : 'text-[#B5B4B3] hover:bg-[#1F1F1F] active:bg-[#1F1F1F]'
                             )}
                         >
                             {g.label}

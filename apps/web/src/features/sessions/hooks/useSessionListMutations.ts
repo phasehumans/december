@@ -11,7 +11,7 @@ type UseSessionListMutationsOptions = {
     onDeleteMutate: () => void
 }
 
-const getErrorMessage = (error: unknown, fallback: string) => {
+export const getErrorMessage = (error: unknown, fallback: string) => {
     if (error instanceof Error) {
         return error.message
     }

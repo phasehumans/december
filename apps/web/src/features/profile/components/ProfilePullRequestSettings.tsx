@@ -3,10 +3,17 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import React from 'react'
 
 import { PAGE_SUBTITLES } from './settingsStyles'
-import { SettingsInput, SettingsPage, SettingsRow, SettingsSection } from './SettingsUi'
+import {
+    SettingsInput,
+    SettingsLoadError,
+    SettingsPage,
+    SettingsRow,
+    SettingsSection,
+} from './SettingsUi'
 
 import { ChoiceGroup, Switch } from '@/features/connections/components/ConnectionsUi'
 import { profileAPI, type PullRequestSettings } from '@/features/profile/api/profile'
+import { errorText } from '@/shared/lib/apiErrorMessage'
 
 const pick = <T extends string>(...pairs: [T, string][]) =>
     pairs.map(([value, label]) => ({ value, label }))
@@ -20,9 +27,6 @@ const REVIEW = pick(['asked', 'When asked'], ['mine', 'My pull requests'], ['all
 // the same rule as the server: <prefix><session id> must be a branch name git allows
 const PREFIX_MAX_LENGTH = 40
 const PREFIX_ERROR = 'Git does not allow this branch name'
-
-const errorText = (error: unknown) =>
-    error instanceof Error && error.message ? error.message : 'Could not save'
 
 export const PULL_REQUEST_SETTINGS_KEY = ['pull-request-settings'] as const
 
@@ -68,7 +72,7 @@ export const ProfilePullRequestSettings: React.FC = () => {
     // a save that failed shows its error under the row it came from
     const failedPatch = save.isError ? save.variables : undefined
     const errorFor = (key: keyof PullRequestSettings) =>
-        failedPatch && key in failedPatch ? errorText(save.error) : undefined
+        failedPatch && key in failedPatch ? errorText(save.error, 'Could not save') : undefined
 
     // the branch prefix is typed here and saved when the field is left
     const savedPrefix = settingsQuery.data?.branchPrefix
@@ -83,7 +87,10 @@ export const ProfilePullRequestSettings: React.FC = () => {
         return (
             <SettingsPage title="Pull requests" subtitle={PAGE_SUBTITLES.pullRequests}>
                 {settingsQuery.isError && (
-                    <p className="text-[13px] text-[#7B7A79]">Could not load the settings.</p>
+                    <SettingsLoadError
+                        title="Could not load the settings"
+                        onRetry={() => void settingsQuery.refetch()}
+                    />
                 )}
             </SettingsPage>
         )
@@ -118,10 +125,8 @@ export const ProfilePullRequestSettings: React.FC = () => {
             <SettingsSection>
                 <SettingsRow
                     label="Work from GitHub comments"
-                    hint={
-                        errorFor('githubCommentsEnabled') ??
-                        (isPaused ? 'Replies, reviews and check fixes are paused' : undefined)
-                    }
+                    error={errorFor('githubCommentsEnabled')}
+                    hint={isPaused ? 'Replies, reviews and check fixes are paused' : undefined}
                 >
                     <Switch
                         label="Work from GitHub comments"
@@ -134,7 +139,7 @@ export const ProfilePullRequestSettings: React.FC = () => {
             <SettingsSection title="Opening" description="How December opens a pull request.">
                 <SettingsRow
                     label="Branch name starts with"
-                    hint={prefixError ?? errorFor('branchPrefix')}
+                    error={prefixError ?? errorFor('branchPrefix')}
                     stackOnPhone
                 >
                     <div
@@ -158,7 +163,7 @@ export const ProfilePullRequestSettings: React.FC = () => {
                 </SettingsRow>
                 {/* phones: every choice sits under its label, full width, and every switch
                     sits on the right of its row: one row layout (R11) */}
-                <SettingsRow label="Open as" hint={errorFor('prDraft')} stackOnPhone>
+                <SettingsRow label="Open as" error={errorFor('prDraft')} stackOnPhone>
                     <ChoiceGroup
                         label="Open as"
                         options={OPEN_AS}
@@ -167,7 +172,7 @@ export const ProfilePullRequestSettings: React.FC = () => {
                         fill
                     />
                 </SettingsRow>
-                <SettingsRow label="Opened by" hint={errorFor('prAuthor')} stackOnPhone>
+                <SettingsRow label="Opened by" error={errorFor('prAuthor')} stackOnPhone>
                     <ChoiceGroup
                         label="Opened by"
                         options={AUTHOR}
@@ -176,7 +181,7 @@ export const ProfilePullRequestSettings: React.FC = () => {
                         fill
                     />
                 </SettingsRow>
-                <SettingsRow label="Commits by" hint={errorFor('commitAuthor')} stackOnPhone>
+                <SettingsRow label="Commits by" error={errorFor('commitAuthor')} stackOnPhone>
                     <ChoiceGroup
                         label="Commits by"
                         options={COMMIT_AUTHOR}
@@ -193,7 +198,7 @@ export const ProfilePullRequestSettings: React.FC = () => {
             >
                 <SettingsRow
                     label="Answer review comments"
-                    hint={errorFor('reviewReplies')}
+                    error={errorFor('reviewReplies')}
                     stackOnPhone
                 >
                     <ChoiceGroup
@@ -207,7 +212,7 @@ export const ProfilePullRequestSettings: React.FC = () => {
                 </SettingsRow>
                 <SettingsRow
                     label="Fix failed checks on December pull requests"
-                    hint={errorFor('fixFailedChecks')}
+                    error={errorFor('fixFailedChecks')}
                 >
                     <Switch
                         label="Fix failed checks on December pull requests"
@@ -221,7 +226,7 @@ export const ProfilePullRequestSettings: React.FC = () => {
             <SettingsSection title="Review" description="Which pull requests December reviews.">
                 <SettingsRow
                     label="Review pull requests"
-                    hint={errorFor('autoReview')}
+                    error={errorFor('autoReview')}
                     stackOnPhone
                 >
                     <ChoiceGroup

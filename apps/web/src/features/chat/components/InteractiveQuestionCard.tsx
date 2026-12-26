@@ -49,6 +49,8 @@ export const InteractiveQuestionCard: React.FC<InteractiveQuestionCardProps> = (
         initialAnswer || null
     )
     const [isSubmitting, setIsSubmitting] = useState(false)
+    // review C2: the answer did not reach the server; the options stay
+    const [sendError, setSendError] = useState<string | null>(null)
 
     const isAnswered = Boolean(submittedAnswer) || disabled
 
@@ -70,6 +72,7 @@ export const InteractiveQuestionCard: React.FC<InteractiveQuestionCardProps> = (
 
     const submitFinalAnswer = async (answerPayload: string | string[]) => {
         setIsSubmitting(true)
+        setSendError(null)
         if (onSubmitAnswer) {
             onSubmitAnswer(answerPayload)
             setSubmittedAnswer(answerPayload)
@@ -92,16 +95,22 @@ export const InteractiveQuestionCard: React.FC<InteractiveQuestionCardProps> = (
                 // Intentionally swallowed: Socket unavailable fallback
             }
 
-            // 2. Submit via HTTP API for guaranteed delivery
-            await sessionAPI
-                .submitQuestionAnswer({
+            // 2. Submit via HTTP API for guaranteed delivery. The server takes the same
+            // answer two times (socket, then HTTP), so a refusal here is a real failure:
+            // the card stays open and says so (review C2)
+            try {
+                await sessionAPI.submitQuestionAnswer({
                     sessionId,
                     questionId,
                     answer: answerPayload,
                 })
-                .catch(() => {
-                    // Intentionally swallowed: HTTP fallback handled if socket already delivered
-                })
+            } catch (error) {
+                console.warn('[InteractiveQuestionCard] could not send the answer', error)
+                // one option was picked and sent at once: it is not picked any more
+                if (!Array.isArray(answerPayload)) setSelectedAnswers({})
+                setSendError('Could not send the answer. Try again.')
+                return
+            }
 
             setSubmittedAnswer(answerPayload)
             onAnswerSubmitted?.(answerPayload)
@@ -179,8 +188,11 @@ export const InteractiveQuestionCard: React.FC<InteractiveQuestionCardProps> = (
                                             onClick={() => handleOptionClick(qIdx, rawOpt, isMulti)}
                                             className={cn(
                                                 // MO5: the row gives under a press
-                                                'btn-press group flex w-full min-w-0 items-center gap-2.5 rounded-[8px] px-1.5 py-[5px] text-left max-md:min-h-9',
-                                                isSelected ? 'bg-[#232323]' : 'hover:bg-[#202020]',
+                                                // review C3: a long option wraps, its number stays on the first line
+                                                'btn-press group flex w-full min-w-0 items-start gap-2.5 rounded-[8px] px-1.5 py-[5px] text-left max-md:min-h-9',
+                                                isSelected
+                                                    ? 'bg-[#232323]'
+                                                    : 'hover:bg-[#202020] active:bg-[#202020]',
                                                 isSubmitting
                                                     ? 'cursor-default opacity-60'
                                                     : 'cursor-pointer'
@@ -189,7 +201,7 @@ export const InteractiveQuestionCard: React.FC<InteractiveQuestionCardProps> = (
                                             <span
                                                 aria-hidden
                                                 className={cn(
-                                                    'flex w-[18px] h-[18px] shrink-0 items-center justify-center text-[11.5px] tabular-nums transition-colors',
+                                                    'mt-px flex w-[18px] h-[18px] shrink-0 items-center justify-center text-[11.5px] tabular-nums transition-colors',
                                                     isMulti
                                                         ? cn(
                                                               'rounded-[5px] border',
@@ -213,14 +225,14 @@ export const InteractiveQuestionCard: React.FC<InteractiveQuestionCardProps> = (
                                             </span>
                                             <span
                                                 className={cn(
-                                                    'min-w-0 flex-1 truncate text-[13px] leading-[1.55]',
+                                                    'min-w-0 flex-1 break-words text-[13px] leading-[1.55]',
                                                     isSelected ? 'text-[#EDEDED]' : 'text-[#D6D5D4]'
                                                 )}
                                             >
                                                 {cleanLabel}
                                             </span>
                                             {isRecommended && (
-                                                <span className="shrink-0 text-[12px] text-[#7B7A79]">
+                                                <span className="shrink-0 text-[12px] leading-[20px] text-[#7B7A79]">
                                                     Recommended
                                                 </span>
                                             )}
@@ -238,7 +250,7 @@ export const InteractiveQuestionCard: React.FC<InteractiveQuestionCardProps> = (
                                     onClick={() => handleMultiSubmit(qIdx)}
                                     className={cn(
                                         primaryButtonClass,
-                                        'btn-press shrink-0 border border-[#EDEDED] disabled:opacity-40'
+                                        'btn-press shrink-0 border border-[#EDEDED] disabled:opacity-50'
                                     )}
                                 >
                                     {isSubmitting ? 'Sending…' : 'Submit'}
@@ -253,6 +265,11 @@ export const InteractiveQuestionCard: React.FC<InteractiveQuestionCardProps> = (
                     </div>
                 )
             })}
+            {sendError && !isAnswered && (
+                <span role="alert" className="text-[12px] leading-[1.5] text-[#F87171]">
+                    {sendError}
+                </span>
+            )}
         </div>
     )
 }

@@ -51,7 +51,9 @@ const AuthModalContent: React.FC<AuthModalProps> = ({
         githubLogin,
         isAuthPending,
         isGooglePending,
+        isGoogleOpening,
         isGithubPending,
+        otpNotice,
         isOtpPending,
         isResendPending,
         isForgotEmailPending,
@@ -78,13 +80,16 @@ const AuthModalContent: React.FC<AuthModalProps> = ({
 
     return (
         <div className="fixed inset-0 z-[100] bg-[#141414] flex flex-col items-center justify-center font-sans overflow-y-auto">
-            <CloseButton
-                onClick={onClose}
-                title="Close"
-                className="absolute top-5 right-5 z-50 outline-none"
-            />
+            {onClose && (
+                <CloseButton
+                    onClick={onClose}
+                    title="Close"
+                    className="absolute top-5 right-5 z-50 outline-none"
+                />
+            )}
             <div className="w-full flex items-center justify-center p-6 md:p-10 lg:p-12 relative bg-[#141414]">
-                <div className="w-full max-w-[340px] relative z-10 animate-fade-in">
+                {/* U5: each step fades in, as the steps of onboarding do */}
+                <div key={step} className="w-full max-w-[340px] relative z-10 animate-fade-in">
                     {step === 'auth' && (
                         <AuthModalAuthStep
                             authMode={authMode}
@@ -94,6 +99,7 @@ const AuthModalContent: React.FC<AuthModalProps> = ({
                             errorMessage={errorMessage}
                             isAuthPending={isAuthPending}
                             isGooglePending={isGooglePending}
+                            isGoogleOpening={isGoogleOpening}
                             isGithubPending={isGithubPending}
                             onEmailChange={setEmail}
                             onPasswordChange={setPassword}
@@ -110,6 +116,7 @@ const AuthModalContent: React.FC<AuthModalProps> = ({
                             title={step === 'otp' ? 'Verify your email' : 'Reset your password'}
                             otp={otp}
                             errorMessage={errorMessage}
+                            notice={otpNotice}
                             isPending={isOtpPending}
                             isResendPending={isResendPending}
                             onChangeOtp={handleOtpChange}

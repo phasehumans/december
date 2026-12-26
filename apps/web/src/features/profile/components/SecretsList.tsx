@@ -4,14 +4,12 @@ import React from 'react'
 import { ProfileSecretsSkeleton } from './ProfileSettingsSkeleton'
 import {
     listBoxClass,
-    listEmptyClass,
     listHeaderClass,
     listRowNoteClass,
     listRowsClass,
     SECRETS_GRID,
-    textLinkClass,
 } from './settingsStyles'
-import { SettingsEmptyArt } from './SettingsUi'
+import { SettingsEmptyArt, SettingsLoadError } from './SettingsUi'
 
 import type { SecretSummary } from '../api/secrets'
 import type { ListArtKind } from '@/features/sessions/components/ListParts'
@@ -146,12 +144,7 @@ export const SecretsList: React.FC<
         {isLoading ? (
             <ProfileSecretsSkeleton />
         ) : loadError ? (
-            <div className={`${listEmptyClass} flex items-center gap-2 flex-wrap`}>
-                <span>Secrets did not load.</span>
-                <button type="button" onClick={onRetry} className={textLinkClass}>
-                    Try again
-                </button>
-            </div>
+            <SettingsLoadError title="Could not load the secrets" onRetry={onRetry} />
         ) : secrets.length === 0 ? (
             <SettingsEmptyArt art={emptyArt} title={emptyText} page>
                 {emptyAction}

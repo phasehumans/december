@@ -5,11 +5,14 @@ import { authPrimaryButtonClass, authTextLinkClass } from './authModalStyles'
 
 import type { AuthModalOtpStepProps } from '@/features/auth/types'
 
+import { useFocusAfterError } from '@/features/auth/hooks/useFocusAfterError'
+
 export const AuthModalOtpStep: React.FC<AuthModalOtpStepProps> = ({
     email,
     title,
     otp,
     errorMessage,
+    notice = null,
     isPending,
     isResendPending,
     onChangeOtp,
@@ -20,6 +23,11 @@ export const AuthModalOtpStep: React.FC<AuthModalOtpStepProps> = ({
     onBack,
     setOtpInputRef,
 }) => {
+    const boxesRef = React.useRef<HTMLDivElement>(null)
+    useFocusAfterError(isPending, Boolean(errorMessage), () => {
+        const boxes = boxesRef.current?.querySelectorAll('input')
+        boxes?.[boxes.length - 1]?.focus()
+    })
     return (
         <div className="flex flex-col">
             <div className="flex flex-col items-center text-center mb-6">
@@ -32,7 +40,7 @@ export const AuthModalOtpStep: React.FC<AuthModalOtpStepProps> = ({
             </div>
 
             <form onSubmit={onSubmit} className="flex flex-col gap-3">
-                <div className="flex gap-2 justify-center">
+                <div ref={boxesRef} className="flex gap-2 justify-center">
                     {otp.map((digit, index) => (
                         <input
                             key={index}
@@ -45,13 +53,23 @@ export const AuthModalOtpStep: React.FC<AuthModalOtpStepProps> = ({
                             value={digit}
                             onChange={(event) => onChangeOtp(index, event.target.value)}
                             onKeyDown={(event) => onKeyDown(index, event)}
-                            onPaste={index === 0 ? onPaste : undefined}
-                            disabled={isPending}
+                            onPaste={(event) => onPaste(event, index)}
+                            // read-only, not off, while the check runs: the cursor stays (U2)
+                            readOnly={isPending}
                             autoFocus={index === 0}
-                            className="w-10 h-11 text-center font-mono text-lg font-medium bg-[#141414] border border-[#2A2A2A] rounded-md text-white caret-white outline-none focus:border-[#525252] transition-colors"
+                            className="w-10 h-11 text-center font-mono text-lg font-medium bg-[#141414] border border-[#2A2A2A] rounded-md text-white caret-white outline-none focus:border-[#5A5A5A] transition-colors"
                         />
                     ))}
                 </div>
+
+                {notice && !errorMessage && (
+                    <p
+                        role="status"
+                        className="font-sans text-[13px] text-[#8F8E8D] px-1 text-center"
+                    >
+                        {notice}
+                    </p>
+                )}
 
                 {errorMessage && (
                     <p className="font-sans text-[13px] text-[#F87171] px-1 text-center">

@@ -9,7 +9,7 @@ Type `/` in the prompt to see the list. Type `/help` to see the commands and key
 
 For December Cloud, see [Slash commands in December Cloud](#slash-commands-in-december-cloud).
 
-## Available Slash Commands
+## Available slash commands
 
 ### `/login`
 
@@ -48,7 +48,7 @@ Type `/effort` to open the menu, or type `/effort high` to set the level directl
 
 ### `/plugin`
 
-Opens the plugin view. Use it to install, turn on or off, and remove plugins, skills, and MCP servers. It also manages marketplaces. See [Plugins & Marketplaces](/docs/plugins/).
+Opens the plugin view. Use it to install, turn on or off, and remove plugins, skills, and MCP servers. It also manages marketplaces. See [Plugins](/docs/plugins/).
 
 In the **Installed** tab, press `f` to show all items, plugins only, skills only, or MCP servers only.
 
@@ -117,7 +117,7 @@ A rule can be:
 
 Project rules are in `.december/settings.json`. Global rules are in `~/.december/config.json`. When you select the **Yes, always allow** option in a permission prompt, December saves the exact command or file as a project rule.
 
-In `/permissions`, press `a` to add a project rule, `g` to add a global rule, `d` to remove the selected rule, and `m` to switch between always-proceed and always-ask.
+In `/permissions`, press `a` to add a project rule, `g` to add a global rule, and `d` to remove the selected rule. Press `m` to switch between always-proceed and always-ask.
 
 ### `/hooks`
 
@@ -148,7 +148,7 @@ December applies the changes when you save the file. When you move an action to 
 
 ### `/agents`
 
-Shows all your December sessions in one list: the sessions in your other terminals, your recent sessions, and your cloud sessions if you are signed in with December. The list puts the sessions that wait for you at the top, then the sessions that work, then the sessions that finished. Press `g` to group the list by repository.
+Shows all your December sessions in one list: the sessions in your other terminals and your recent sessions. If you are signed in with December, the list also shows your cloud sessions. The list puts the sessions that wait for you at the top, then the sessions that work, then the sessions that finished. Press `g` to group the list by repository.
 
 When the selected session waits for an approval or an answer, its options show under it. Press the number of an option to answer. The list then goes to the next session that waits for you. Press `space` to see the files that the selected session changed, with its model, time, and cost. If the session has a pull request, press `c` to see it. To read the chat, press `enter`.
 
@@ -170,7 +170,7 @@ When the selected session waits for an approval or an answer, its options show u
 
 Recent shows your other sessions, the newest first. Use the arrow keys to scroll. When a finished session is selected, the first line of its last answer shows under it.
 
-To open the list from the chat, press `ctrl+o`. It goes to the first session that waits for you. To open the list when December starts, run `december agents`. Add `--needs-you` to go to the first session that waits for you. When a session in another terminal waits for you, the status line under the prompt box and the title of the terminal tab show how many sessions wait.
+To open the list from the chat, press `ctrl+o`. It goes to the first session that waits for you. To open the list when December starts, run `december agents`. Add `--needs-you` to go to the first session that waits for you. When a session in another terminal waits for you, December shows how many sessions wait. The number is in the status line under the prompt box and in the title of the terminal tab.
 
 To use your sessions from a script or from another agent, run these commands:
 

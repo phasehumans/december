@@ -40,6 +40,24 @@ export const SCREEN_AREA_FILE_NAME = 'screen selection.png'
 export const attachmentLabel = (name: string): string =>
     /^screen[ _]selection\.png$/.test(name) ? 'screen selection' : name
 
+const attachmentKeys = new WeakMap<File, string>()
+let attachmentKeyCount = 0
+
+/**
+ * One React key for each attached file, the same for as long as the file is in the box. A
+ * chip fades in when it is added (A6): with its place in the list as the key, the chips after
+ * a removed one would fade in again
+ */
+export const attachmentKey = (file: File): string => {
+    let key = attachmentKeys.get(file)
+    if (!key) {
+        attachmentKeyCount += 1
+        key = `file-${attachmentKeyCount}`
+        attachmentKeys.set(file, key)
+    }
+    return key
+}
+
 const dispatch = <T>(name: string, detail: T): boolean => {
     if (typeof window === 'undefined') return false
     const event = new CustomEvent<T>(name, { detail, cancelable: true })

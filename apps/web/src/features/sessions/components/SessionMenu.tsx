@@ -25,7 +25,7 @@ import { cn } from '@/shared/lib/utils'
 // desktop: 13px rows with 16px icons, 215 wide, one list with no gaps, lines or headings.
 // phones: the same rows in a bottom sheet. order:
 //   open: Open pull request, New session in this repository, Copy link
-//   edit: Pin, Rename, Edit tags
+//   edit: Pin, Rename, Edit tag (one tag for each session: review M4)
 //   session: Session insights, Give feedback, Report session
 //   end: Stop session, Archive, Delete
 
@@ -77,7 +77,7 @@ export const SESSION_MENU_FIT_WIDTH = 260
 
 /** one row of a ⋯ menu: 13px text, a 16px icon in grey, the same hover in every menu */
 export const menuRowClass =
-    'flex w-full items-center gap-2.5 rounded-md pl-2.5 pr-3.5 py-[5px] text-left text-[13px] text-[#EDEDEF] whitespace-nowrap transition-colors hover:bg-[#2A2A2A] hover:text-white focus-visible:bg-[#2A2A2A] focus-visible:text-white outline-none cursor-pointer'
+    'flex w-full items-center gap-2.5 rounded-md pl-2.5 pr-3.5 py-[5px] text-left text-[13px] text-[#EDEDEF] whitespace-nowrap transition-colors hover:bg-[#2A2A2A] active:bg-[#2A2A2A] hover:text-white focus-visible:bg-[#2A2A2A] focus-visible:text-white outline-none cursor-pointer'
 
 const TONE_CLASS = {
     warn: 'text-[#E5B567] hover:text-[#F0CB86] focus-visible:text-[#F0CB86]',
@@ -117,7 +117,8 @@ export const MenuRow: React.FC<{ row: MenuRowSpec }> = ({ row }) => {
             className={cn(
                 menuRowClass,
                 row.tone && TONE_CLASS[row.tone],
-                row.disabled && 'opacity-45 cursor-default hover:bg-transparent'
+                row.disabled &&
+                    'opacity-50 cursor-default hover:bg-transparent active:bg-transparent'
             )}
         >
             <span className={cn('flex shrink-0', !row.tone && 'text-[#8E8D8C]')}>{row.icon}</span>
@@ -236,7 +237,7 @@ export const sessionMenuGroups = (props: SessionMenuProps): MenuRowSpec[][] => {
             },
             {
                 id: 'tags',
-                label: 'Edit tags',
+                label: 'Edit tag',
                 icon: <Tag className={menuIconClass} />,
                 onClick: onTags,
             },

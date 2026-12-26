@@ -462,7 +462,7 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
                     onClick={jumpToLatest}
                     aria-label="Jump to latest"
                     data-jump-latest
-                    className="absolute bottom-full right-1 z-40 mb-2 grid h-[30px] w-[30px] place-items-center rounded-full border border-[#2E2D2C] bg-[#1E1E1E] text-[#EDEDEF] shadow-lg shadow-black/40 cursor-pointer hover:bg-[#252525] transition-colors animate-chat-row-in"
+                    className="btn-press absolute bottom-full right-1 z-40 mb-2 grid h-[30px] w-[30px] place-items-center rounded-full border border-[#2E2D2C] bg-[#1E1E1E] text-[#EDEDEF] shadow-lg shadow-black/40 cursor-pointer hover:bg-[#252525] transition-colors animate-chat-row-in"
                 >
                     <ArrowDown size={14} strokeWidth={2} aria-hidden="true" />
                     {hasNewActivity && isGenerating && (
@@ -507,7 +507,7 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
                 </div>
 
                 {/* R1-A: the box stays over the iPhone home bar when December is installed */}
-                <div className="shrink-0 bg-[#141414] pt-2 px-2.5 pb-[max(10px,env(safe-area-inset-bottom))]">
+                <div className="shrink-0 bg-[#141414] pt-2 px-3.5 pb-[max(10px,env(safe-area-inset-bottom))]">
                     {promptInput}
                 </div>
             </div>

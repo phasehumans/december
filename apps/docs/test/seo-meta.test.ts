@@ -142,7 +142,7 @@ describe('apps/docs built HTML SEO & metadata verification', () => {
 
                 expect(html).toContain('rel="icon" type="image/svg+xml" href="/favicon.svg"')
                 expect(html).toContain('rel="alternate icon" href="/favicon.ico"')
-                expect(html).toContain('rel="apple-touch-icon" href="/favicon.png"')
+                expect(html).toContain('rel="apple-touch-icon" href="/apple-touch-icon.png"')
                 // no Google Fonts: its stylesheet held up the first paint (13 Dec 2026)
                 expect(html).not.toContain('fonts.googleapis.com')
                 expect(html).not.toContain('fonts.gstatic.com')

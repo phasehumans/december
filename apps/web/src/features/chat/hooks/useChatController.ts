@@ -1408,7 +1408,7 @@ export const useChatController = (
                     }
 
                     const message =
-                        error instanceof Error ? error.message : 'Failed to update project'
+                        error instanceof Error ? error.message : 'Could not update the session'
                     setProjectLoadError(message)
                     // steering can open a new answer in the middle of the run (#637)
                     setAssistantError(

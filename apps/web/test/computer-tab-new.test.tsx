@@ -9,6 +9,8 @@ if (!globalThis.document) {
 // the wallpaper PNG is a plain link here, as it is in the built page (Bun's transpiler cache
 // reads a picture as code on the second run of a large test file)
 mock.module('../assets/computer-wallpaper.png', () => ({ default: '/computer-wallpaper.png' }))
+mock.module('../assets/credits-out.webp', () => ({ default: '/credits-out.webp' }))
+mock.module('../assets/credits-added.webp', () => ({ default: '/credits-added.webp' }))
 mock.module('../assets/computer-wordmark.png', () => ({ default: '/computer-wordmark.png' }))
 
 // the stage reports a size, so the screen is watched
@@ -671,7 +673,7 @@ describe('RN4-B: the retry rule', () => {
         await waitFor(() => expect(card('computer-off').title).toBe('Computer is off'))
         expect(lib.getComputerScreen('s1').status).toBe('off')
         expect(hasCard('computer-lost')).toBe(false)
-        expect(card('computer-off').hasButton('Start')).toBe(true)
+        expect(card('computer-off').hasButton('Resume')).toBe(true)
         await wait(30)
         expect(api.ticket).toHaveBeenCalledTimes(1)
     })
@@ -1236,7 +1238,8 @@ describe('the state cards', () => {
         render(tab({ machineStatus: 'none' }))
         await waitFor(() => expect(card('computer-none').title).toBe('No computer yet'))
         expect(card('computer-none').lines).toEqual([])
-        expect(lineWords()).toBe('No computer yet')
+        // A12: the words show once, on the card
+        expect(lineWords()).toBe('')
         expect(hasCard('computer-ended')).toBe(false)
     })
 
@@ -1304,7 +1307,7 @@ describe('the state cards', () => {
     it('screen off: Start starts the screen', async () => {
         await live()
         act(() => lib.updateComputerScreen('s1', { status: 'off' }))
-        fireEvent.click(card('computer-off').button('Start'))
+        fireEvent.click(card('computer-off').button('Resume'))
         await waitFor(() => expect(api.start).toHaveBeenCalledTimes(1))
         expect(api.start.mock.calls[0]![0]).toBe('s1')
         expect(api.machineStart).toHaveBeenCalledTimes(0)
@@ -1328,7 +1331,7 @@ describe('AS1-B: a sleeping screen waits for Wake', () => {
         render(tab())
         await waitFor(() => expect(card('desktop-sleeping').title).toBe('Asleep'))
         expect(card('desktop-sleeping').lines).toEqual(['No step for 10 min'])
-        expect(card('desktop-sleeping').hasButton('Wake')).toBe(true)
+        expect(card('desktop-sleeping').hasButton('Resume')).toBe(true)
         expect(lineWords()).toBe('Asleep')
         await wait(40)
         expect(api.start).toHaveBeenCalledTimes(0)
@@ -1348,8 +1351,8 @@ describe('AS1-B: a sleeping screen waits for Wake', () => {
         api.state.mockResolvedValue({ status: 'sleeping' })
         api.start.mockResolvedValue({ status: 'live' })
         render(tab())
-        await waitFor(() => expect(card('desktop-sleeping').hasButton('Wake')).toBe(true))
-        fireEvent.click(card('desktop-sleeping').button('Wake'))
+        await waitFor(() => expect(card('desktop-sleeping').hasButton('Resume')).toBe(true))
+        fireEvent.click(card('desktop-sleeping').button('Resume'))
         await waitFor(() => expect(FakeRfb.all.length).toBe(1))
         expect(api.start).toHaveBeenCalledTimes(1)
         expect(hasCard('desktop-sleeping')).toBe(false)
@@ -1359,8 +1362,8 @@ describe('AS1-B: a sleeping screen waits for Wake', () => {
         api.state.mockResolvedValue({ status: 'sleeping' })
         api.start.mockRejectedValue(new Error('The worker is busy'))
         render(tab())
-        await waitFor(() => expect(card('desktop-sleeping').hasButton('Wake')).toBe(true))
-        fireEvent.click(card('desktop-sleeping').button('Wake'))
+        await waitFor(() => expect(card('desktop-sleeping').hasButton('Resume')).toBe(true))
+        fireEvent.click(card('desktop-sleeping').button('Resume'))
         await waitFor(() =>
             expect(card('desktop-sleeping').lines).toEqual([
                 'No step for 10 min',
@@ -1371,7 +1374,7 @@ describe('AS1-B: a sleeping screen waits for Wake', () => {
         await wait(40)
         expect(api.start).toHaveBeenCalledTimes(1)
         api.start.mockResolvedValue({ status: 'live' })
-        fireEvent.click(card('desktop-sleeping').button('Wake'))
+        fireEvent.click(card('desktop-sleeping').button('Resume'))
         await waitFor(() => expect(api.start).toHaveBeenCalledTimes(2))
         await waitFor(() => expect(FakeRfb.all.length).toBe(1))
     })

@@ -30,6 +30,7 @@ import { openSuperCrew } from '@/features/supercrew/lib/open'
 import { loadCrewArt } from '@/features/supercrew/office/crewArt'
 import { Icons } from '@/shared/components/ui/Icons'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
+import { SlidingMark, useSlidingMark } from '@/shared/components/ui/SlidingMark'
 import { formatRelativeTime } from '@/shared/lib/relativeTime'
 import { isSkeletonPreviewActive } from '@/shared/lib/skeletonPreview'
 import { readIsPhone, useIsPhone } from '@/shared/lib/useIsPhone'
@@ -111,7 +112,7 @@ export const homeRecentRows = (lists: (BackendSession[] | undefined)[]): Backend
 }
 
 const rowClass =
-    'flex items-center justify-between gap-3 w-full min-w-0 px-1.5 py-1.5 rounded-lg text-left hover:bg-[#1C1C1C] transition-colors outline-none cursor-pointer focus-visible:bg-[#1C1C1C]'
+    'flex items-center justify-between gap-3 w-full min-w-0 px-1.5 py-1.5 rounded-lg text-left hover:bg-[#1C1C1C] active:bg-[#1C1C1C] transition-colors outline-none cursor-pointer focus-visible:bg-[#1C1C1C]'
 const titleClass = 'truncate text-[12.5px] text-[#EDEDED] tracking-tight'
 const metaClass = 'shrink-0 whitespace-nowrap text-[11.5px] text-[#8F8E8D]'
 const emptyClass = 'px-1.5 py-3 text-[12.5px] text-[#8F8E8D]'
@@ -136,7 +137,7 @@ const LoadError: React.FC<{ what: string; onRetry: () => void }> = ({ what, onRe
         <button
             type="button"
             onClick={onRetry}
-            className="rounded-[7px] border border-[#383735] px-2 py-0.5 text-[12px] text-[#D6D5C9] hover:bg-[#1C1C1C] transition-colors outline-none cursor-pointer focus-visible:bg-[#1C1C1C]"
+            className="btn-press rounded-[7px] border border-[#383735] px-2 py-0.5 text-[12px] text-[#D6D5C9] hover:bg-[#1C1C1C] transition-colors outline-none cursor-pointer focus-visible:bg-[#1C1C1C]"
         >
             Try again
         </button>
@@ -155,7 +156,15 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
     const [tab, setTab] = React.useState<HomeTab>(readStartTab)
     const isPhone = useIsPhone()
 
-    const selectTab = (next: HomeTab) => setTab(next)
+    // A5: the grey mark slides to the chosen tab, and the content of a tab that was just
+    // chosen fades in. the content of the first tab on the page does not fade
+    const tabRowRef = React.useRef<HTMLDivElement | null>(null)
+    const tabMark = useSlidingMark(tabRowRef)
+    const [hasSwitched, setHasSwitched] = React.useState(false)
+    const selectTab = (next: HomeTab) => {
+        if (next !== tab) setHasSwitched(true)
+        setTab(next)
+    }
 
     // Recent: three short lists, merged. each reads again every 5 s while a row works
     const recentQuery = useSessions(RECENT_FILTERS, { refreshWhileWorking: true })
@@ -236,9 +245,14 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
         <div data-testid="home-tabs" className="mt-[18px] px-1.5 font-sans">
             <div className="mb-1.5 flex items-center justify-between gap-2">
                 <div
+                    ref={tabRowRef}
                     role="tablist"
-                    className="flex items-center gap-1 min-w-0 overflow-x-auto no-scrollbar [scrollbar-width:none]"
+                    // A25: the 7px above and under the tabs are inside the scrolling row (a
+                    // row that scrolls cuts the tap area of its tabs); the layout is the same.
+                    // z-[1]: the area stays over the content under the tabs
+                    className="relative z-[1] flex items-center gap-1 min-w-0 overflow-x-auto no-scrollbar [scrollbar-width:none] select-none py-[7px] -my-[7px]"
                 >
+                    <SlidingMark {...tabMark} className="rounded-lg bg-[#262626]" />
                     {TABS.map((item) => {
                         const count = countOf[item.id] ?? 0
                         return (
@@ -247,11 +261,13 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
                                 type="button"
                                 role="tab"
                                 aria-selected={tab === item.id}
+                                data-mark-on={tab === item.id ? '' : undefined}
                                 onClick={() => selectTab(item.id)}
                                 className={cn(
-                                    'flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium rounded-lg transition-colors outline-none cursor-pointer whitespace-nowrap',
+                                    // A25: 26px tall to look at, 40px to tap on a touch screen
+                                    'relative tap-area [--tap:7px] [--tap-l:2px] [--tap-r:2px] flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium rounded-lg transition-colors outline-none cursor-pointer whitespace-nowrap',
                                     tab === item.id
-                                        ? 'bg-[#262626] text-white'
+                                        ? cn('text-white', !tabMark.mark && 'bg-[#262626]')
                                         : 'text-[#8F8E8D] hover:text-[#D6D5C9]'
                                 )}
                             >
@@ -281,7 +297,12 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
                 )}
             </div>
 
-            <div role="tabpanel" {...prefetch}>
+            <div
+                key={tab}
+                role="tabpanel"
+                className={hasSwitched ? 'animate-tab-in' : undefined}
+                {...prefetch}
+            >
                 {tab === 'recent' &&
                     (isRecentLoading ? (
                         <LoadingRows />
@@ -378,7 +399,7 @@ export const HomeTabs: React.FC<HomeTabsProps> = ({ onOpenProject }) => {
                     // right (phones: under the text). the whole card opens Super Crew
                     <div
                         className={cn(
-                            'relative mt-0.5 flex overflow-hidden rounded-2xl border border-[#2A2928] bg-[#1E1E1E] transition-colors hover:bg-[#212121]',
+                            'relative mt-0.5 flex overflow-hidden rounded-2xl border border-[#2A2928] bg-[#1E1E1E] transition-colors hover:bg-[#212121] active:bg-[#212121]',
                             isPhone ? 'flex-col' : 'items-stretch'
                         )}
                     >

@@ -17,13 +17,15 @@ let searchMatches: {
     matchLength: number
 }[] = []
 let createError: Error | null = null
+// review R10: the file read fails while this is on
+let failRead = false
 
 mock.module('../src/features/preview/api/sessionFiles', () => ({
     sessionFilesAPI: {
-        getSessionFile: async (_sessionId: string, path: string) => ({
-            path,
-            content: files[path] ?? '',
-        }),
+        getSessionFile: async (_sessionId: string, path: string) => {
+            if (failRead) throw new Error('Could not load the file.')
+            return { path, content: files[path] ?? '' }
+        },
         listSessionFiles: async () => ({ files: Object.keys(files).sort(), truncated: false }),
         saveSessionFile: async (sessionId: string, path: string, content: string) => {
             calls.push({ name: 'save', args: [sessionId, path, content] })
@@ -90,6 +92,7 @@ beforeEach(() => {
     copied.length = 0
     searchMatches = []
     createError = null
+    failRead = false
     useAppStore.setState({ gitDiff: null, messages: [] })
 })
 
@@ -340,6 +343,9 @@ describe('tabs', () => {
         fireEvent.contextMenu(tabOf('src/app.ts'), { clientX: 40, clientY: 20 })
         fireEvent.click(screen.getByRole('menuitem', { name: 'Copy path' }))
         await waitFor(() => expect(copied).toEqual(['src/app.ts']))
+        // review R8: the menu stays and its row says "Path copied"
+        expect(await screen.findByRole('menuitem', { name: 'Path copied' })).not.toBeNull()
+        expect(screen.queryByRole('menuitem', { name: 'Copy path' })).toBeNull()
 
         fireEvent.contextMenu(tabOf('src/app.ts'), { clientX: 40, clientY: 20 })
         fireEvent.click(screen.getByRole('menuitem', { name: 'Close others' }))
@@ -399,6 +405,22 @@ describe('first open (I8)', () => {
         await openedText(/util/)
         await waitFor(() => expect(row('README.md')).toBeTruthy())
         expect(tabNames()).toEqual(['src/lib/util.ts'])
+    })
+})
+
+describe('review R10: a file that does not load', () => {
+    test('the drawing, the title and Try again, which reads the file again', async () => {
+        failRead = true
+        renderEditor({ request: { path: 'src/app.ts', id: 1 } })
+        const title = await screen.findByText('Could not load the file')
+        const state = title.closest('[data-testid="workspace-empty-state"]')!
+        expect(state.querySelector('svg')).not.toBeNull()
+        // the reason is the same as the title here: it is not said twice
+        expect(screen.queryByTestId('editor-load-reason')).toBeNull()
+        failRead = false
+        fireEvent.click(within(state as HTMLElement).getByRole('button', { name: 'Try again' }))
+        await openedText(/const a = 1/)
+        expect(screen.queryByText('Could not load the file')).toBeNull()
     })
 })
 
@@ -463,7 +485,7 @@ describe('Explorer menu', () => {
         await openedText(/const a = 1/)
         await openMenu('src/app.ts')
         fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
-        expect(screen.getByText('Delete app.ts?')).toBeTruthy()
+        expect(screen.getByText('Delete app.ts')).toBeTruthy()
         expect(calls.find((call) => call.name === 'delete')).toBeUndefined()
         fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
         await waitFor(() => expect(tabNames()).toEqual([]))

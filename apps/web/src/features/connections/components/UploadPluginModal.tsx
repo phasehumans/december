@@ -5,7 +5,7 @@ import { useConnectionsNav } from '../hooks/useConnectionsNav'
 import { usePlugins } from '../hooks/usePlugins'
 import { secretStateLabel, secretStateOf, usePluginSecrets } from '../hooks/usePluginSecrets'
 
-import { FormError, ModalActions, Spinner, fieldLabelClass } from './ConnectionsUi'
+import { FormError, ModalActions, SecondaryButton, Spinner, fieldLabelClass } from './ConnectionsUi'
 import { NameRows, RUNS_COMMANDS } from './Marketplace'
 
 import { Modal } from '@/shared/components/ui/Modal'
@@ -35,9 +35,13 @@ export const UploadPluginModal: React.FC<{ onClose: () => void }> = ({ onClose }
     const [error, setError] = React.useState<string | null>(null)
     // the answer for a file that is no longer the picked one is dropped
     const latest = React.useRef(0)
+    // A16: the app's outline button opens the hidden file field, the name shows beside it
+    const fileInputRef = React.useRef<HTMLInputElement>(null)
+    const [fileName, setFileName] = React.useState<string | null>(null)
 
     const pickFile = async (file: File | undefined) => {
         const turn = ++latest.current
+        setFileName(file?.name ?? null)
         setChecked(null)
         setError(null)
         setIsChecking(false)
@@ -114,13 +118,31 @@ export const UploadPluginModal: React.FC<{ onClose: () => void }> = ({ onClose }
                         Plugin .zip
                     </label>
                     <input
+                        ref={fileInputRef}
                         id="plugin-zip"
                         type="file"
                         accept=".zip,application/zip"
                         disabled={isPending}
+                        tabIndex={-1}
                         onChange={(e) => void pickFile(e.target.files?.[0])}
-                        className="min-w-0 text-[12.5px] text-[#9A9998] file:mr-2 file:px-3 file:py-1.5 file:rounded-lg file:border file:border-[#383736] file:bg-transparent file:text-[#D6D5C9] file:text-[12.5px] file:cursor-pointer"
+                        className="sr-only"
                     />
+                    <div className="flex items-center gap-2.5 min-w-0">
+                        <SecondaryButton
+                            disabled={isPending}
+                            onClick={() => fileInputRef.current?.click()}
+                        >
+                            Choose file
+                        </SecondaryButton>
+                        {fileName && (
+                            <span
+                                data-testid="plugin-zip-name"
+                                className="min-w-0 truncate text-[12.5px] text-[#9A9998]"
+                            >
+                                {fileName}
+                            </span>
+                        )}
+                    </div>
                 </div>
                 {isChecking && (
                     <span

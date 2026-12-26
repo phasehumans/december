@@ -4,10 +4,11 @@
 // (10 Dec 2026): no box around them, no label, no text and no names. Each logo is in its brand
 // colours (decided 12 Dec 2026), drawn by ProviderMark. A mark that is black in the brand takes
 // the dark text colour of the tile.
-// From sm up the tiles are a grid: tablets three rows of 14, wide screens whole rows of 20 like the tools
-// (the tiles after the last full row are hidden there, see wideRowsEnd).
+// From sm up the tiles are a grid of whole rows only: rows of 14 on tablets, rows of 20 on wide
+// screens like the tools. The tiles after the last full row are hidden (tabletRowsEnd, wideRowsEnd).
 // Phones (below sm) show the logos in two rows that move on their own, in opposite directions,
-// like the tools list (asked for on 12 Dec 2026): the logo-marquee classes of global.css.
+// like the tools list (asked for on 12 Dec 2026): the logo-marquee classes of global.css. Each row
+// moves at the one speed of all logo rows (lib/logo-marquee.ts).
 // The name of each provider is in the text for screen readers and in the dark tooltip of the
 // tools grid (LogoTooltip), with "Your own key" under it. Anthropic says "Your own key or
 // credits": credits run the Claude models only (WALLET_MODELS in packages/shared).
@@ -17,6 +18,7 @@
 // Each copy of a logo gives its gradients their own ids (idSuffix), so no id is on the page two
 // times.
 import { landingProviders, type ByokProvider } from '../lib/byok-providers';
+import { marqueeSeconds } from '../lib/logo-marquee';
 import LogoTooltip from './LogoTooltip.astro';
 import ProviderMark from './ProviderMark.astro';
 
@@ -25,10 +27,14 @@ const detailOf = (provider: ByokProvider) =>
 
 const half = Math.ceil(landingProviders.length / 2);
 // wide screens show whole rows of 20 only: the tiles after the last full row are hidden there
-// (asked for on 12 Dec 2026: "remove that extra 2 providers icon"); tablets and phones show all.
+// (asked for on 12 Dec 2026: "remove that extra 2 providers icon"); phones show all.
 // 22 Dec 2026: four rows were tried and the user kept three rows
 const wideRowsEnd = Math.floor(landingProviders.length / 20) * 20;
+// tablets (sm to lg) show whole rows of 14 only, for the same reason
+const tabletRowsEnd = Math.floor(landingProviders.length / 14) * 14;
 const phoneRows = [landingProviders.slice(0, half), landingProviders.slice(half)];
+// a phone tile is 44px (size-11) and the gap after it is 8px (gap-2)
+const PHONE_TILE_PITCH = 52;
 ---
 
 <ul
@@ -42,6 +48,7 @@ const phoneRows = [landingProviders.slice(0, half), landingProviders.slice(half)
       data-tip-detail={detailOf(provider)}
       class:list={[
         'flex items-center justify-center aspect-square min-w-0 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] transition-colors',
+        index >= tabletRowsEnd && 'sm:max-lg:hidden',
         index >= wideRowsEnd && 'lg:hidden',
       ]}
     >
@@ -60,7 +67,7 @@ const phoneRows = [landingProviders.slice(0, half), landingProviders.slice(half)
 <div class="mt-4 sm:hidden -mx-6 grid gap-2 text-[#090a0f]" data-logo-marquee>
   {phoneRows.map((row, rowIndex) => (
     <div class="logo-marquee-row overflow-hidden">
-      <div class={`logo-marquee-track flex w-max ${rowIndex === 1 ? 'logo-marquee-reverse' : ''}`}>
+      <div class={`logo-marquee-track flex w-max ${rowIndex === 1 ? 'logo-marquee-reverse' : ''}`} style={`animation-duration: ${marqueeSeconds(row.length, PHONE_TILE_PITCH)}s`}>
         {[0, 1].map((copy) => (
           <ul
             class="logo-marquee-copy flex shrink-0 gap-2 pr-2"
@@ -85,8 +92,8 @@ const phoneRows = [landingProviders.slice(0, half), landingProviders.slice(half)
 </div>
 
 <div class="mt-4 sm:mt-5 flex flex-wrap items-center gap-x-5 gap-y-2">
-  <a href="/docs/integrations/#all-providers" class="inline-flex items-center gap-1.5 font-mono text-xs font-medium text-[#090a0f] hover:text-[#0066f5] transition-colors">
+  <a href="/docs/integrations/#all-providers" class="group inline-flex items-center gap-1.5 font-mono text-xs font-medium text-[#090a0f] hover:text-[#0066f5] transition-colors">
     All providers
-    <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg>
+    <svg class="w-3 h-3 transition-transform group-hover:translate-x-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg>
   </a>
 </div>

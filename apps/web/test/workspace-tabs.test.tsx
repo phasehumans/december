@@ -96,7 +96,9 @@ beforeEach(() => {
     setPhone(false)
     scrolled.length = 0
     Element.prototype.scrollIntoView = function (this: Element) {
-        scrolled.push(this.getAttribute('data-testid') ?? '')
+        // a workspace tab also scrolls itself into view (review A33); these tests follow the diff files
+        const id = this.getAttribute('data-testid')
+        if (id) scrolled.push(id)
     } as typeof Element.prototype.scrollIntoView
 })
 

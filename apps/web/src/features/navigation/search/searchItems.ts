@@ -2,6 +2,8 @@ import { DOCS_INDEX } from './docsIndex.generated'
 
 import type { BackendSession } from '@/features/sessions/api/session'
 
+import { formatDay } from '@/shared/lib/format'
+
 export type SearchGroup =
     | 'Sessions'
     | 'This session'
@@ -218,17 +220,17 @@ export const sessionRepoLabel = (session: BackendSession): string | null => {
     return last || null
 }
 
-/** "now", "12m", "5h", "3d", then "Nov 4" */
+/** the words of the lists (T17): "just now", "12m ago", "5h ago", "3d ago", then "Nov 4" */
 export const compactTime = (iso?: string | null, now = Date.now()): string | null => {
     if (!iso) return null
     const date = new Date(iso)
     if (isNaN(date.getTime())) return null
     const mins = Math.floor(Math.max(0, now - date.getTime()) / 60000)
-    if (mins < 1) return 'now'
-    if (mins < 60) return `${mins}m`
+    if (mins < 1) return 'just now'
+    if (mins < 60) return `${mins}m ago`
     const hours = Math.floor(mins / 60)
-    if (hours < 24) return `${hours}h`
+    if (hours < 24) return `${hours}h ago`
     const days = Math.floor(hours / 24)
-    if (days < 7) return `${days}d`
-    return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+    if (days < 7) return `${days}d ago`
+    return formatDay(date)
 }
