@@ -91,9 +91,12 @@ export const PluginsTab: React.FC<{ itemId?: string }> = ({ itemId }) => {
     )
 }
 
-/** true when the tool gives nothing until the user signs in to it (again) */
+/**
+ * true when the tool gives nothing until the user signs in to it (again). a server from before
+ * the sign-in sends no `signIn` at all, and the web can be live before the server is
+ */
 const needsSignIn = (plugin: ApiPlugin) =>
-    plugin.signIn !== null && plugin.signIn.state !== 'signed_in'
+    Boolean(plugin.signIn) && plugin.signIn?.state !== 'signed_in'
 
 const SIGN_IN_FAILED = 'Could not sign in. Try again.'
 

@@ -777,7 +777,8 @@ describe('Plugins with a sign-in', () => {
     test('says in the list that a sign-in is missing or ended, and nothing for a plugin with none', async () => {
         plugins = [
             plugin('notion', { signIn: { state: 'ended', account: 'asha@example.com' } }),
-            plugin('release'),
+            // an older server sends no signIn
+            plugin('release', { signIn: undefined }),
         ]
         renderAt('/settings/connections/plugins')
         expect(within(await rowOf('notion')).queryByText('Needs a sign-in')).not.toBeNull()

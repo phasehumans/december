@@ -35,7 +35,7 @@ export type ApiPlugin = {
     /** environment values the plugin needs (add them as secrets) */
     env: string[]
     /** null for a plugin that needs no sign-in */
-    signIn: ApiPluginSignIn | null
+    signIn?: ApiPluginSignIn | null
     updateAvailable: boolean
     fileCount: number
     sizeBytes: number
