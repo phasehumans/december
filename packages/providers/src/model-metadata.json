@@ -1,6 +1,6 @@
 {
     "source": "models.dev (MIT, github.com/sst/models.dev)",
-    "generated": "2026-12-25",
+    "generated": "2026-12-26",
     "providers": {
         "abacus": {
             "qwen/qwen3.8-flash-next": ["Qwen3.8 Flash Next", 1000000, 21, "2026-08-27"],
@@ -1163,7 +1163,9 @@
                 21
             ],
             "deepseek-ai/deepseek-v4-pro": ["DeepSeek V4 Pro", 1000000, 5, "2026-04-24", 20],
+            "tencent/hy4.1-flash-tee": ["Hy4.1 Flash TEE", 1048576, 21, "2026-12-24", 4],
             "moonshotai/kimi-k2.7-code": ["Kimi K2.7 Code", 262144, 21, "2026-06-12"],
+            "moonshotai/kimi-k3.1-pro-tee": ["Kimi K3.1 Pro TEE", 1048576, 21, "2026-10-23", 21],
             "moonshotai/kimi-k3-tee": ["Kimi K3 TEE", 1048576, 21, "2026-07-16"]
         },
         "cline-pass": {
@@ -4870,6 +4872,7 @@
             "solar-mini-4-5": ["Solar Mini 4.5", 524288, 5, "2026-12-03", 31]
         },
         "venice": {
+            "kimi-k3-2-flash": ["Kimi K3.2 Flash", 1000000, 21, "2026-12-22", 23],
             "openai-gpt-61-sol": ["GPT-6.1 Sol", 1050000, 21, "2026-09-29", 31],
             "gemini-3-5-flash-lite": ["Gemini 3.5 Flash-Lite", 1000000, 21, "2026-07-21", 7],
             "z-ai-glm-5-3": ["GLM 5.3", 1000000, 5, "2026-08-14"],
@@ -5681,7 +5684,7 @@
             "kimi-k2.8-preview": ["Kimi K2.8 Preview", 1048576, 29, "2026-09-11", 21]
         },
         "wafer.ai": {
-            "kimi-k3.1-pro": ["Kimi K3.1 Pro", 770000, 21, "2026-10-23", 20],
+            "kimi-k3.1-pro": ["Kimi K3.1 Pro", 1048576, 21, "2026-10-23", 20],
             "deepseek-v4-flash-0423": ["DeepSeek V4 Flash 0423", 1048576, 5, "2026-04-23", 21],
             "deepseek-v4.1-flash": ["DeepSeek V4.1 Flash", 1048576, 21, "2026-09-10", 21],
             "deepseek-v4-flash-0731-fast": [
@@ -5696,10 +5699,10 @@
             "glm-5.2": ["GLM-5.2", 1048576, 5, "2026-06-16", 21],
             "qwen3.8-27b": ["Qwen3.8 27B", 262144, 21, "2026-08-14", 11],
             "qwen4-35b-a3b": ["Qwen4 35B-A3B", 262144, 5, "2026-12-04", 13],
-            "kimi-k3.1-pro-us": ["Kimi K3.1 Pro (US)", 770000, 21, "2026-10-23", 20],
+            "kimi-k3.1-pro-us": ["Kimi K3.1 Pro (US)", 1048576, 21, "2026-10-23", 20],
             "deepseek-v4.1-flash-1214": ["DeepSeek V4.1 Flash 1214", 1048576, 21, "2026-12-14", 21],
             "glm-5.3-flash": ["GLM-5.3-Flash", 1048576, 21, "2026-08-26", 21],
-            "glm-5.4": ["GLM-5.4", 262144, 5, "2026-11-23", 21],
+            "glm-5.4": ["GLM-5.4", 1048576, 5, "2026-11-23", 21],
             "glm-5.3": ["GLM-5.3", 1048576, 5, "2026-08-14", 21],
             "deepseek-v4.1-flash-1017": ["DeepSeek V4.1 Flash 1017", 1048576, 21, "2026-10-17", 21],
             "deepseek-v4-pro": ["DeepSeek V4 Pro 0813", 1048576, 5, "2026-08-13", 21]

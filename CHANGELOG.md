@@ -1,3 +1,32 @@
+## [0.4.29] - 2026-12-26
+
+### Features
+
+- One page socket, account memory and skills, /cloud, time worked, vertex us and eu
+- _(docs,shared)_ All skills page, git-guardrails and using-december-skills (#675)
+- _(server,web,worker,cli)_ Sign in to mcp servers with oauth, 11 new plugins (#671)
+- _(server,web,worker)_ The running filter shows sessions with a computer that is on
+
+### Bug Fixes
+
+- _(web)_ No computer line in the phone chat, computer window stays above the iphone home bar
+- _(server,web)_ Remove pull request viewed boxes, skip the old github token column (#656)
+- _(database)_ Drop the old github token column (#656)
+- _(worker)_ Screen benchmark cleanup no longer stops its own shell (#667)
+- _(web)_ The plugins page works with a server from before the sign-in (#671)
+- _(web)_ The admin panel says changed credits, not added
+- _(ci)_ Publish daily model details with the checkout login
+- _(ci)_ The windows cli tests do not hang on a server that never answers
+- _(cli)_ The shared sign-in test does not need an order of folders (#671)
+- _(tools)_ The file mode test skips windows (#671)
+- _(cli)_ The account skills test passes with the temp folder of windows
+- _(worker,web)_ A resume with no free computer stays paused and says why
+
+### Miscellaneous Tasks
+
+- A deploy waits for ci of the same commit, provider tests run in their own job
+- Merge origin/main
+
 ## [0.4.28] - 2026-12-25
 
 ### Features
@@ -28,6 +57,7 @@
 ### Miscellaneous Tasks
 
 - Use the bun version of package.json in every workflow
+- _(release)_ V0.4.28
 
 ## [0.4.27] - 2026-12-24
 

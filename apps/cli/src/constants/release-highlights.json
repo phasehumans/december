@@ -1,9 +1,9 @@
 {
-    "version": "0.4.28",
-    "title": "What's New in v0.4.28",
+    "version": "0.4.29",
+    "title": "What's New in v0.4.29",
     "bullets": [
-        "Download ripgrep when the computer has none",
-        "Tell the model when it opens one file again and again"
+        "One page socket, account memory and skills, /cloud, time worked, vertex us and eu",
+        "All skills page, git-guardrails and using-december-skills"
     ],
     "url": "https://trydecember.com/docs/changelog"
 }
