@@ -110,6 +110,27 @@ function parseHeaderList(headerList?: string[]): Record<string, string> | undefi
     return Object.keys(headers).length > 0 ? headers : undefined
 }
 
+/** signs in to a server in the browser and prints how it went */
+export async function printMcpSignIn(data: { name: string; serverUrl: string }): Promise<void> {
+    const { name, serverUrl } = data
+    const { signInToMcpServer } = await import('../auth/mcp-sign-in')
+    try {
+        const { account } = await signInToMcpServer({
+            name,
+            serverUrl,
+            onOpen: (url) =>
+                console.log(`\nSign in to ${name} in your browser. If it did not open:\n${url}`),
+        })
+        console.log(`\n\x1b[32m✓\x1b[0m Signed in to ${name}${account ? ` as ${account}` : ''}.\n`)
+    } catch (error) {
+        const why = error instanceof Error ? error.message : String(error)
+        console.error(
+            `\n\x1b[31mError:\x1b[0m Not signed in: ${why}. Try again with "december mcp login ${name}".\n`
+        )
+        process.exitCode = 1
+    }
+}
+
 export async function handleMcpCommand(options?: HandleMcpCommandOptions): Promise<void> {
     const {
         loadMcpConfig,
@@ -118,6 +139,10 @@ export async function handleMcpCommand(options?: HandleMcpCommandOptions): Promi
         removeMcpServerConfig,
         getMcpServerConfig,
         listMcpServersWithScope,
+        localSignedInFetch,
+        readLocalMcpSignIn,
+        removeLocalMcpSignIn,
+        signInUrlOf,
     } = await import('@december/tools')
 
     const action = (options?.action || 'list').toLowerCase().trim()
@@ -136,6 +161,33 @@ export async function handleMcpCommand(options?: HandleMcpCommandOptions): Promi
     const CYAN = '\x1b[36m'
 
     switch (action) {
+        case 'login':
+        case 'logout': {
+            if (!name) {
+                console.error(`\n${RED}Error:${RESET} Name an MCP server.`)
+                console.log(`Usage: december mcp ${action} <name>\n`)
+                process.exitCode = 1
+                return
+            }
+            const found = await getMcpServerConfig(name)
+            const serverUrl = found ? signInUrlOf(found.config) : null
+            if (!serverUrl) {
+                const why = found ? 'does not need a sign-in' : 'not found'
+                console.error(`\n${RED}✗${RESET} MCP server "${name}" ${why}.\n`)
+                process.exitCode = 1
+                return
+            }
+            if (action === 'logout') {
+                const removed = await removeLocalMcpSignIn(serverUrl)
+                console.log(
+                    `\n${GREEN}✓${RESET} ${removed ? 'Signed out of' : 'Not signed in to'} "${name}".\n`
+                )
+                return
+            }
+            await printMcpSignIn({ name, serverUrl })
+            return
+        }
+
         case 'add': {
             if (!name || !target) {
                 console.error(
@@ -268,7 +320,10 @@ export async function handleMcpCommand(options?: HandleMcpCommandOptions): Promi
                 configMap[s.name] = s.config
             }
 
-            const manager = new McpClientManager({ workspaceDir: process.cwd() })
+            const manager = new McpClientManager({
+                workspaceDir: process.cwd(),
+                signedInFetch: localSignedInFetch,
+            })
             const results = await manager.connectAll(configMap)
 
             for (const item of allServers) {
@@ -294,6 +349,10 @@ export async function handleMcpCommand(options?: HandleMcpCommandOptions): Promi
 
                 if (info?.error) {
                     console.log(`    ${RED}Error: ${info.error}${RESET}`)
+                    const serverUrl = signInUrlOf(item.config)
+                    if (serverUrl && !(await readLocalMcpSignIn(serverUrl))) {
+                        console.log(`    Sign in with "december mcp login ${item.name}".`)
+                    }
                 }
 
                 if (info?.tools && info.tools.length > 0) {

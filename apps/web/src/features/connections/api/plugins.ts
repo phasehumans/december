@@ -10,6 +10,14 @@ export type ApiPluginMcpServer = {
     target: string
 }
 
+/** the browser sign-in of a plugin whose server takes no key (#671) */
+export type ApiPluginSignIn = {
+    /** ended: the tool stopped the sign-in, so the user must sign in again */
+    state: 'signed_in' | 'signed_out' | 'ended'
+    /** the email or name, when the tool gave one */
+    account: string | null
+}
+
 export type ApiPlugin = {
     name: string
     /** the brand name of a marketplace plugin ("GitHub"); the name for any other */
@@ -26,6 +34,8 @@ export type ApiPlugin = {
     mcpServers: ApiPluginMcpServer[]
     /** environment values the plugin needs (add them as secrets) */
     env: string[]
+    /** null for a plugin that needs no sign-in */
+    signIn: ApiPluginSignIn | null
     updateAvailable: boolean
     fileCount: number
     sizeBytes: number
@@ -82,6 +92,8 @@ export type ApiMarketplacePlugin = {
     /** the names of the secrets it needs to start */
     env: string[]
     secrets: ApiCatalogSecret[]
+    /** the user signs in to it in the browser */
+    needsSignIn: boolean
     mcpServers: string[]
     servers: ApiCatalogServer[]
     /** `from` is the repository of a skill that December did not write */
@@ -157,6 +169,17 @@ const updatePlugin = (name: string) =>
 const uninstallPlugin = (name: string) =>
     apiRequest<{ deleted: boolean }>(pluginPath(name), { method: 'DELETE' })
 
+const signInPath = (name: string) => `/connections/sign-ins/${encodeURIComponent(name)}`
+
+/** the address of the tool's sign-in page. it sends the browser back to the plugin's page */
+const startSignIn = async (name: string) => {
+    const data = await apiRequest<{ url: string }>(signInPath(name), { method: 'POST' })
+    return data.url
+}
+
+const signOut = (name: string) =>
+    apiRequest<{ signedOut: boolean }>(signInPath(name), { method: 'DELETE' })
+
 export const pluginsAPI = {
     listPlugins,
     listMarketplace,
@@ -166,4 +189,6 @@ export const pluginsAPI = {
     setPluginEnabled,
     updatePlugin,
     uninstallPlugin,
+    startSignIn,
+    signOut,
 }

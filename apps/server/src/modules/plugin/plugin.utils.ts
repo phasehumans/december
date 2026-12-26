@@ -10,6 +10,7 @@ import {
 import { PLUGIN_FILES } from '@december/shared/plugin-files'
 
 import { AppError } from '../../shared/appError'
+import { toPublicSignIn } from '../mcpsignin/mcpsignin.utils'
 
 import type {
     ParsedPlugin,
@@ -19,6 +20,7 @@ import type {
     PluginSkill,
     RepoArchiveEntry,
 } from './plugin.types'
+import type { SignInRow } from '../mcpsignin/mcpsignin.types'
 import type { BuiltInMarketplaceEntry } from '@december/shared'
 
 /** a plugin on the account takes at most this much, so a cloud session writes it quickly */
@@ -389,7 +391,12 @@ export const catalogPlugin = (
         mcpServers[name] =
             'command' in config
                 ? { command: config.command, args: [...config.args], env: { ...config.env } }
-                : { url: config.url, transport: config.transport, headers: config.headers ?? {} }
+                : {
+                      url: config.url,
+                      transport: config.transport,
+                      headers: config.headers ?? {},
+                      ...(config.auth ? { auth: config.auth } : {}),
+                  }
     }
     const skillFiles = entry.remote ? remote : builtInFiles(entry.name)
     const plugin = {
@@ -484,8 +491,8 @@ export const sourceLabel = (
     return `${plugin.source}${plugin.path ? `/${plugin.path}` : ''}${plugin.ref ? `#${plugin.ref}` : ''}`
 }
 
-/** a plugin as the api returns it: no files and no skill text */
-export const toPublicPlugin = (plugin: PluginRecord) => {
+/** a plugin as the api returns it: no files, no skill text and no token */
+export const toPublicPlugin = (plugin: PluginRecord, signIns: SignInRow[]) => {
     const entry = plugin.sourceKind === 'marketplace' ? findCatalogEntry(plugin.name) : null
     return {
         name: plugin.name,
@@ -500,6 +507,7 @@ export const toPublicPlugin = (plugin: PluginRecord) => {
         skills: readSkills(plugin.skills),
         mcpServers: readServers(plugin.mcpServers),
         env: entry ? (entry.env ?? []) : readServerSecrets(plugin.mcpServers),
+        signIn: toPublicSignIn(plugin, signIns),
         updateAvailable: Boolean(entry && plugin.version && entry.version !== plugin.version),
         fileCount: plugin.fileCount,
         sizeBytes: plugin.sizeBytes,
@@ -544,6 +552,10 @@ export const toMarketplaceListing = (installed: PluginRecord[]) => ({
                         setting: Boolean(secret.setting),
                         optional: Boolean(secret.optional),
                     })),
+                    // the install asks for a sign-in in the browser, not for a key
+                    needsSignIn: Object.values(entry.mcpServers).some(
+                        (server) => 'url' in server && server.auth === 'oauth'
+                    ),
                     mcpServers: Object.keys(entry.mcpServers),
                     servers: Object.entries(entry.mcpServers).map(([name, server]) => ({
                         name,

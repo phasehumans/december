@@ -116,6 +116,8 @@ const catalogEntry = (name: string): Omit<BuiltInMarketplaceEntry, 'env'> => {
                         ...config,
                         ...(type ? { transport: type } : {}),
                         ...(cloudArgs ? { cloudArgs } : {}),
+                        // december.json names the servers the user signs in to in the browser
+                        ...(december.signIn?.includes(server) ? { auth: 'oauth' } : {}),
                     } as CatalogMcpServer,
                 ]
             })

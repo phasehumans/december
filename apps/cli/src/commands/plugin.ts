@@ -1,3 +1,5 @@
+import { printMcpSignIn } from './workspace'
+
 const GREEN = '\x1b[38;2;110;231;183m'
 const RED = '\x1b[38;2;252;165;165m'
 const YELLOW = '\x1b[38;2;253;224;71m'
@@ -53,6 +55,7 @@ function installScope(scope?: string): 'user' | 'project' | null {
 }
 
 export async function handlePluginCommand(options: HandlePluginCommandOptions = {}): Promise<void> {
+    const { pluginSignIns, endUnusedSignIns } = await import('../auth/mcp-sign-in')
     const tools = await import('@december/tools')
     const shared = await import('@december/shared')
     const action = (options.action || 'list').toLowerCase().trim()
@@ -190,6 +193,15 @@ export async function handlePluginCommand(options: HandlePluginCommandOptions = 
                     )
                 }
                 console.log('')
+                const signIns = await pluginSignIns({ pluginId: plugin.id, workspaceDir })
+                for (const { name, serverUrl, isSignedIn } of signIns) {
+                    if (isSignedIn) continue
+                    if (process.stdin.isTTY && process.stdout.isTTY) {
+                        await printMcpSignIn({ name, serverUrl })
+                    } else {
+                        console.log(`Sign in with "december mcp login ${name}".\n`)
+                    }
+                }
                 return
             }
 
@@ -197,8 +209,15 @@ export async function handlePluginCommand(options: HandlePluginCommandOptions = 
             case 'remove': {
                 const name = needTarget('uninstall <name>')
                 if (!name) return
+                const target = (await manager.getInstalledPlugins()).find(
+                    (p) => p.id === name || p.name === name
+                )
+                const signIns = target
+                    ? await pluginSignIns({ pluginId: target.id, workspaceDir })
+                    : []
                 const removed = await manager.uninstallPlugin(name)
                 if (!removed) return fail(`No plugin named "${name}" is installed.`)
+                await endUnusedSignIns({ signIns, workspaceDir })
                 console.log(`\n${GREEN}✓${RESET} Uninstalled ${BOLD}${name}${RESET}\n`)
                 return
             }

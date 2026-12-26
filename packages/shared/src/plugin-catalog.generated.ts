@@ -3070,18 +3070,20 @@ export const CATALOG_PLUGINS: Omit<BuiltInMarketplaceEntry, 'env'>[] = [
         "description": "Issues, stack traces and fixes",
         "category": "Monitoring",
         "author": "December",
-        "version": "1.0.1",
-        "docs": "https://docs.sentry.io/api/",
+        "version": "1.1.0",
+        "docs": "https://docs.sentry.io/product/sentry-mcp/",
         "keyUrl": "https://sentry.io/settings/account/api/auth-tokens/",
         "secrets": [
             {
                 "name": "SENTRY_AUTH_TOKEN",
-                "label": "Sentry auth token"
+                "label": "Sentry auth token",
+                "optional": true
             },
             {
                 "name": "SENTRY_ORG",
                 "label": "Sentry organization slug",
-                "setting": true
+                "setting": true,
+                "optional": true
             },
             {
                 "name": "SENTRY_URL",
@@ -3090,7 +3092,13 @@ export const CATALOG_PLUGINS: Omit<BuiltInMarketplaceEntry, 'env'>[] = [
                 "optional": true
             }
         ],
-        "mcpServers": {},
+        "mcpServers": {
+            "sentry": {
+                "url": "https://mcp.sentry.dev/mcp",
+                "transport": "http",
+                "auth": "oauth"
+            }
+        },
         "skills": [
             {
                 "name": "fix-sentry-issue",
@@ -3208,6 +3216,182 @@ export const CATALOG_PLUGINS: Omit<BuiltInMarketplaceEntry, 'env'>[] = [
             "skills": [
                 "skills/slack-gif-creator"
             ]
+        }
+    },
+    {
+        "name": "airtable",
+        "title": "Airtable",
+        "description": "Bases, tables and records",
+        "category": "Databases",
+        "author": "Airtable",
+        "version": "1.0.0",
+        "docs": "https://support.airtable.com/docs/using-the-airtable-mcp-server",
+        "mcpServers": {
+            "airtable": {
+                "url": "https://mcp.airtable.com/mcp",
+                "transport": "http",
+                "auth": "oauth"
+            }
+        }
+    },
+    {
+        "name": "calendly",
+        "title": "Calendly",
+        "description": "Event types, bookings and free times",
+        "category": "Work & chat",
+        "author": "Calendly",
+        "version": "1.0.0",
+        "docs": "https://developer.calendly.com/calendly-mcp-server",
+        "mcpServers": {
+            "calendly": {
+                "url": "https://mcp.calendly.com",
+                "transport": "http",
+                "auth": "oauth"
+            }
+        }
+    },
+    {
+        "name": "clerk",
+        "title": "Clerk",
+        "description": "Apps, users and organizations",
+        "category": "Cloud & deploys",
+        "author": "Clerk",
+        "version": "1.0.0",
+        "docs": "https://clerk.com/docs/guides/ai/mcp/clerk-mcp-server",
+        "mcpServers": {
+            "clerk": {
+                "url": "https://mcp.clerk.com/mcp",
+                "transport": "http",
+                "auth": "oauth"
+            }
+        }
+    },
+    {
+        "name": "confluence",
+        "title": "Confluence",
+        "description": "Pages, spaces and search",
+        "category": "Work & chat",
+        "author": "Atlassian",
+        "version": "1.0.0",
+        "docs": "https://support.atlassian.com/atlassian-rovo-mcp-server/docs/getting-started-with-the-atlassian-remote-mcp-server/",
+        "mcpServers": {
+            "atlassian": {
+                "url": "https://mcp.atlassian.com/v2/mcp",
+                "transport": "http",
+                "auth": "oauth"
+            }
+        }
+    },
+    {
+        "name": "gitlab",
+        "title": "GitLab",
+        "description": "Issues, merge requests and pipelines",
+        "category": "Code & CI",
+        "author": "GitLab",
+        "version": "1.0.0",
+        "docs": "https://docs.gitlab.com/user/gitlab_duo/model_context_protocol/mcp_server/",
+        "mcpServers": {
+            "gitlab": {
+                "url": "https://gitlab.com/api/v4/mcp",
+                "transport": "http",
+                "auth": "oauth"
+            }
+        }
+    },
+    {
+        "name": "jira",
+        "title": "Jira",
+        "description": "Issues, projects and sprints",
+        "category": "Work & chat",
+        "author": "Atlassian",
+        "version": "1.0.0",
+        "docs": "https://support.atlassian.com/atlassian-rovo-mcp-server/docs/getting-started-with-the-atlassian-remote-mcp-server/",
+        "mcpServers": {
+            "atlassian": {
+                "url": "https://mcp.atlassian.com/v2/mcp",
+                "transport": "http",
+                "auth": "oauth"
+            }
+        }
+    },
+    {
+        "name": "miro",
+        "title": "Miro",
+        "description": "Boards, diagrams and notes",
+        "category": "Work & chat",
+        "author": "Miro",
+        "version": "1.0.0",
+        "docs": "https://developers.miro.com/docs/miro-mcp",
+        "mcpServers": {
+            "miro": {
+                "url": "https://mcp.miro.com/",
+                "transport": "http",
+                "auth": "oauth"
+            }
+        }
+    },
+    {
+        "name": "mixpanel",
+        "title": "Mixpanel",
+        "description": "Events, funnels and reports",
+        "category": "Monitoring",
+        "author": "Mixpanel",
+        "version": "1.0.0",
+        "docs": "https://docs.mixpanel.com/docs/features/mcp",
+        "mcpServers": {
+            "mixpanel": {
+                "url": "https://mcp.mixpanel.com/mcp",
+                "transport": "http",
+                "auth": "oauth"
+            }
+        }
+    },
+    {
+        "name": "notion",
+        "title": "Notion",
+        "description": "Pages, databases and search",
+        "category": "Work & chat",
+        "author": "Notion",
+        "version": "1.0.0",
+        "docs": "https://developers.notion.com/docs/get-started-with-mcp",
+        "mcpServers": {
+            "notion": {
+                "url": "https://mcp.notion.com/mcp",
+                "transport": "http",
+                "auth": "oauth"
+            }
+        }
+    },
+    {
+        "name": "prisma",
+        "title": "Prisma",
+        "description": "Postgres databases and backups",
+        "category": "Databases",
+        "author": "Prisma",
+        "version": "1.0.0",
+        "docs": "https://www.prisma.io/docs/ai/tools/mcp-server",
+        "mcpServers": {
+            "prisma": {
+                "url": "https://mcp.prisma.io/mcp",
+                "transport": "http",
+                "auth": "oauth"
+            }
+        }
+    },
+    {
+        "name": "todoist",
+        "title": "Todoist",
+        "description": "Tasks, projects and due dates",
+        "category": "Work & chat",
+        "author": "Doist",
+        "version": "1.0.0",
+        "docs": "https://developer.todoist.com/api/v1/",
+        "mcpServers": {
+            "todoist": {
+                "url": "https://ai.todoist.net/mcp",
+                "transport": "http",
+                "auth": "oauth"
+            }
         }
     }
 ]

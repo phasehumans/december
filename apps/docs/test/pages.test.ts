@@ -490,7 +490,7 @@ describe('apps/docs page content & layout tests', () => {
             }
             expect(
                 sectionHtml.match(
-                    /class="hidden sm:inline [^"]*">(Open source|70\+ providers|No subscription)</g
+                    /class="hidden sm:inline [^"]*">(Any model|70\+ providers|No subscription)</g
                 )?.length
             ).toBe(3)
             // phones: one row a plan, the name, the caption and the tag on the left and the price on the
@@ -511,7 +511,7 @@ describe('apps/docs page content & layout tests', () => {
             }
             expect(
                 sectionHtml.match(
-                    /<span class="sm:hidden mt-1.5 font-mono text-\[11px\] text-\[#87b2f4\] font-medium">(Open source|70\+ providers|No subscription)</g
+                    /<span class="sm:hidden mt-1.5 font-mono text-\[11px\] text-\[#87b2f4\] font-medium">(Any model|70\+ providers|No subscription)</g
                 )?.length
             ).toBe(3)
             expect(
@@ -888,19 +888,20 @@ describe('apps/docs page content & layout tests', () => {
             ]) {
                 expect(names).toContain(name)
             }
-            // their servers need a sign-in in a browser, which December does not have, or are no longer maintained
+            // a sign-in in the browser (#671)
+            for (const name of ['Notion', 'GitLab', 'Jira', 'Confluence', 'Sentry', 'Prisma']) {
+                expect(names).toContain(name)
+            }
+            // their sign-in pages do not take December, or the servers are no longer maintained
             for (const name of [
-                'Notion',
                 'Figma',
                 'Vercel',
-                'GitLab',
                 'PagerDuty',
                 'Atlassian',
-                'Jira',
                 'Asana',
+                'Razorpay',
                 // HubSpot is in: its local server takes a private app token (20 Dec 2026)
                 'Webflow',
-                'Prisma',
                 'Auth0',
                 'Snyk',
                 'CircleCI',
@@ -1107,13 +1108,19 @@ describe('apps/docs page content & layout tests', () => {
             const organizationId = 'https://trydecember.com/#organization'
 
             expect(organization?.['@id']).toBe(organizationId)
-            expect(organization?.founder).toEqual({ '@id': 'https://trydecember.com/me/#person' })
+            // only the name and the links: the full person data is on /me (issue 675)
+            expect(organization?.founder).toEqual({
+                '@type': 'Person',
+                '@id': 'https://trydecember.com/me/#person',
+                name: 'Chetan Sonawane',
+                url: 'https://trydecember.com/me/',
+            })
             expect(application?.author).toEqual({ '@id': organizationId })
             expect(application?.creator).toEqual({ '@id': organizationId })
             expect(application?.publisher).toEqual({ '@id': organizationId })
-            expect(graph.some((node) => node['@id'] === 'https://trydecember.com/me/#person')).toBe(
-                true
-            )
+            expect(graph.some((node) => node['@type'] === 'Person')).toBe(false)
+            const me = readFileSync(join(distDir, 'me/index.html'), 'utf-8')
+            expect(me).toContain('"@id":"https://trydecember.com/me/#person"')
         })
     })
 

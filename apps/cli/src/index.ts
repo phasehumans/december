@@ -432,7 +432,10 @@ async function main() {
         const workspaceDir = parsedArgs.scope
             ? path.resolve(process.cwd(), parsedArgs.scope)
             : process.cwd()
-        const mcpClientManager = new toolsModule.McpClientManager({ workspaceDir })
+        const mcpClientManager = new toolsModule.McpClientManager({
+            workspaceDir,
+            signedInFetch: toolsModule.localSignedInFetch,
+        })
         const mcpConfigs = await toolsModule.loadMcpConfig({ workspaceDir })
         if (Object.keys(mcpConfigs).length > 0) {
             await mcpClientManager.connectAll(mcpConfigs).catch(() => {
@@ -691,7 +694,10 @@ async function main() {
     const targetWorkspaceDir = parsedArgs.scope
         ? path.resolve(process.cwd(), parsedArgs.scope)
         : process.cwd()
-    const mcpClientManager = new toolsModule.McpClientManager({ workspaceDir: targetWorkspaceDir })
+    const mcpClientManager = new toolsModule.McpClientManager({
+        workspaceDir: targetWorkspaceDir,
+        signedInFetch: toolsModule.localSignedInFetch,
+    })
     toolsModule
         .loadMcpConfig({ workspaceDir: targetWorkspaceDir })
         .then(async (mcpConfigs) => {
@@ -789,6 +795,43 @@ async function main() {
     const userEmail = getHeaderAccount(config, providerConfig)
 
     let differentialApp: DifferentialApp
+
+    /**
+     * Opens the sign-in of a hosted server in the browser and connects it after that (#671).
+     * False when the server needs none, or has one. A server that ended it needs a new one.
+     */
+    const signInAndConnect = async (name: string): Promise<boolean> => {
+        const tools = await import('@december/tools')
+        const { signInToMcpServer } = await import('./auth/mcp-sign-in')
+        const config = mcpClientManager.getServer(name)?.config
+        const serverUrl = config ? tools.signInUrlOf(config) : null
+        if (!config || !serverUrl || (await tools.readLocalMcpSignIn(serverUrl))) return false
+        await signInToMcpServer({
+            name,
+            serverUrl,
+            onOpen: () => differentialApp.showToast(`Sign in to ${name} in your browser.`, 'info'),
+        })
+        await mcpClientManager.startServer(name, config)
+        agent?.registerMcpServerTools(name)
+        return true
+    }
+
+    /** a new plugin: the menu goes on while the user signs in */
+    const signInToPlugin = (plugin: { components: { mcpServers: Array<{ name: string }> } }) => {
+        for (const { name } of plugin.components.mcpServers) {
+            signInAndConnect(name)
+                .then((isNew) => {
+                    if (isNew) differentialApp.showToast(`Signed in to ${name}.`, 'success')
+                })
+                .catch((error: unknown) => {
+                    const why = error instanceof Error ? error.message : String(error)
+                    differentialApp.showToast(
+                        `Not signed in to ${name}: ${why}. Restart it in /mcp to try again.`,
+                        'error'
+                    )
+                })
+        }
+    }
 
     /**
      * G1: reads the active provider's model list again when the cached one is older than 24h,
@@ -2434,6 +2477,7 @@ async function main() {
         },
         onRestartMcpServer: async (name: string) => {
             agent?.unregisterMcpServerTools(name)
+            if (await signInAndConnect(name)) return
             await mcpClientManager.restartServer(name)
             agent?.registerMcpServerTools(name)
         },
@@ -2565,6 +2609,7 @@ async function main() {
             const pluginManager = new PluginManager({ workspaceDir: targetWorkspaceDir })
             const installed = await pluginManager.installPlugin(id, { scope })
             await syncPluginMcpServers(installed, installed.enabled)
+            if (installed.enabled) signInToPlugin(installed)
             return { name: installed.name }
         },
         onInstallPluginFromSource: async (source, scope) => {
@@ -2587,8 +2632,12 @@ async function main() {
             const { PluginManager } = await import('@december/tools')
             const pluginManager = new PluginManager({ workspaceDir: targetWorkspaceDir })
             const installed = (await pluginManager.getInstalledPlugins()).find((p) => p.id === id)
+            const { pluginSignIns, endUnusedSignIns } = await import('./auth/mcp-sign-in')
+            const place = { workspaceDir: targetWorkspaceDir }
+            const signIns = await pluginSignIns({ pluginId: id, ...place })
             if (installed) await syncPluginMcpServers(installed, false)
             await pluginManager.uninstallPlugin(id)
+            await endUnusedSignIns({ signIns, ...place })
         },
         onAddMarketplace: async (source) => {
             const { MarketplaceRegistry } = await import('@december/tools')

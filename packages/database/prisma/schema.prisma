@@ -87,6 +87,7 @@ model User {
   pullRequestSettings PullRequestSettings?
   skills              UserSkill[]
   mcpServers          UserMcpServer[]
+  mcpSignIns          UserMcpSignIn[]
   agentMemories       UserMemory[]
   plugins             UserPlugin[]
   ownedTeam           Team?
@@ -1122,7 +1123,7 @@ model UserMcpServer {
   url              String
   // http (streamable http) or sse
   transport        String    @default("http")
-  // none or header; oauth sign-in is not supported yet
+  // none or header; only the plugins of the marketplace have a sign-in (UserMcpSignIn)
   auth             String    @default("none")
   // the headers as encrypted json; headerKeys shows the names without the values
   encryptedHeaders String?
@@ -1140,6 +1141,40 @@ model UserMcpServer {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, name])
+}
+
+// a user's sign-in to a hosted mcp server with oauth (#671), by the address of the server:
+// the token goes to that address and to no other, and two plugins of one server share it
+model UserMcpSignIn {
+  id              String    @id @default(uuid())
+  userId          String
+  serverUrl       String
+  // the tokens and the client as encrypted json (McpSignIn in packages/tools)
+  encryptedSignIn String
+  // the email or name for "Signed in as"; not every server gives one
+  account         String?
+  // the server ended the sign-in: the user must sign in again
+  endedAt         DateTime?
+  // a run that renews the tokens holds the row until then: a refresh token works once
+  renewingUntil   DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, serverUrl])
+}
+
+// december's own client at the sign-in page of an mcp server, made by dynamic registration.
+// all users share it: some servers take only a few registrations an hour from one address
+model McpOAuthClient {
+  id                     String   @id @default(uuid())
+  authorizationServerUrl String
+  redirectUrl            String
+  encryptedClient        String
+  createdAt              DateTime @default(now())
+
+  @@unique([authorizationServerUrl, redirectUrl])
 }
 
 // a plugin installed on the account, in the cli's plugin format (plugin.json, skills/,

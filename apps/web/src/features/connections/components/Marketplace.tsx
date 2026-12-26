@@ -505,7 +505,7 @@ export const InstallPluginModal: React.FC<{
                 <FormError>{error}</FormError>
                 <ModalActions
                     onCancel={onClose}
-                    submitLabel="Install"
+                    submitLabel={shown?.needsSignIn ? 'Install and sign in' : 'Install'}
                     submitDisabled={!filled}
                     isPending={isPending}
                 />

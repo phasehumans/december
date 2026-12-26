@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, test, spyOn } from 'bun:test'
 import React from 'react'
 
 if (!globalThis.document) {
@@ -36,6 +36,7 @@ const plugin = (name: string, extra: Record<string, unknown> = {}) => ({
     ],
     mcpServers: [{ name: 'docs', transport: 'stdio', target: 'node server.js' }],
     env: [],
+    signIn: null,
     updateAvailable: false,
     fileCount: 4,
     sizeBytes: 2048,
@@ -74,6 +75,7 @@ const catalogEntry = (name: string, installed = false) => ({
                   },
               ]
             : [],
+    needsSignIn: name === 'notion',
     mcpServers: [name],
     servers: [
         name === 'github'
@@ -147,6 +149,13 @@ const fakeServer = (async (input: RequestInfo | URL, init?: RequestInit) => {
                 marketplaces: [{ name: 'december-official', description: 'd', plugins: catalog }],
             },
         })
+    }
+    if (path.startsWith('/connections/sign-ins/')) {
+        if (method === 'POST') return reply(200, { data: { url: 'https://mcp.notion.com/go' } })
+        plugins = plugins.map((row) =>
+            row.signIn ? { ...row, signIn: { state: 'signed_out', account: null } } : row
+        )
+        return reply(200, { data: { signedOut: true } })
     }
     if (path.startsWith('/connections/plugins/upload/check')) {
         const { name, version, skills, mcpServers } = plugin('tools')
@@ -712,5 +721,73 @@ describe('plugin page', () => {
     test('a plugin that is not installed says so', async () => {
         renderAt('/settings/connections/plugins/nothing')
         expect(await screen.findByText('Plugin not found')).toBeDefined()
+    })
+})
+
+// a tool with no key: the user signs in to it in the browser (#671)
+describe('Plugins with a sign-in', () => {
+    const signedIn = { state: 'signed_in', account: 'asha@example.com' }
+    let opened: string[] = []
+    let assignSpy: ReturnType<typeof spyOn>
+
+    beforeEach(() => {
+        opened = []
+        assignSpy = spyOn(window.location, 'assign').mockImplementation(((url: string) => {
+            opened.push(url)
+        }) as never)
+    })
+    afterEach(() => assignSpy.mockRestore())
+
+    test('installs, then goes to the sign-in page of the tool', async () => {
+        catalog = [catalogEntry('notion')]
+        renderAt('/settings/connections/plugins')
+        fireEvent.click(await screen.findByRole('button', { name: 'Notion details' }))
+        fireEvent.click(screen.getAllByRole('button', { name: 'Install' }).at(-1)!)
+        fireEvent.click(await screen.findByRole('button', { name: 'Install and sign in' }))
+        await waitFor(() => expect(opened).toEqual(['https://mcp.notion.com/go']))
+        expect(writes().map(({ method, path }) => `${method} ${path}`)).toEqual([
+            'POST /connections/plugins',
+            'POST /connections/sign-ins/notion',
+        ])
+    })
+
+    test('keeps the plugin when the sign-in page does not open', async () => {
+        catalog = [catalogEntry('notion')]
+        failNext = { match: '/sign-ins/', status: 502, message: 'Could not open the sign-in page.' }
+        renderAt('/settings/connections/plugins')
+        fireEvent.click(await screen.findByRole('button', { name: 'Notion details' }))
+        fireEvent.click(screen.getAllByRole('button', { name: 'Install' }).at(-1)!)
+        fireEvent.click(await screen.findByRole('button', { name: 'Install and sign in' }))
+        await screen.findByText(/Could not open the sign-in page/)
+        expect(opened).toEqual([])
+        await rowOf('notion')
+    })
+
+    test('shows who is signed in, and signs out', async () => {
+        plugins = [plugin('notion', { signIn: signedIn })]
+        renderAt('/settings/connections/plugins/notion')
+        await screen.findByText('Signed in as asha@example.com')
+        fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+        await screen.findByText('Not signed in')
+        expect(shows('Needs a sign-in')).toBe(true)
+        fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+        await waitFor(() => expect(opened).toEqual(['https://mcp.notion.com/go']))
+    })
+
+    test('says in the list that a sign-in is missing or ended, and nothing for a plugin with none', async () => {
+        plugins = [
+            plugin('notion', { signIn: { state: 'ended', account: 'asha@example.com' } }),
+            plugin('release'),
+        ]
+        renderAt('/settings/connections/plugins')
+        expect(within(await rowOf('notion')).queryByText('Needs a sign-in')).not.toBeNull()
+        expect(within(await rowOf('release')).queryByText('Needs a sign-in')).toBeNull()
+    })
+
+    test('says when a sign-in did not work, and takes it out of the address', async () => {
+        plugins = [plugin('notion', { signIn: { state: 'signed_out', account: null } })]
+        renderAt('/settings/connections/plugins/notion?signin=error')
+        await screen.findByText('Could not sign in. Try again.')
+        await waitFor(() => expect(location()).toBe('/settings/connections/plugins/notion'))
     })
 })

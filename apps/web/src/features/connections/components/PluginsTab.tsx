@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, FolderGit2, Power, RefreshCw, Upload } from 'lucide-react'
 import React from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useSearchParams } from 'react-router-dom'
 
 import { useConnectionsNav } from '../hooks/useConnectionsNav'
 import { usePlugins } from '../hooks/usePlugins'
@@ -47,7 +47,7 @@ import {
 import { PluginSecretModal } from './PluginSecretModal'
 import { UploadPluginModal } from './UploadPluginModal'
 
-import type { ApiMarketplacePlugin, ApiPlugin } from '../api/plugins'
+import type { ApiMarketplacePlugin, ApiPlugin, ApiPluginSignIn } from '../api/plugins'
 
 import { SECRETS_KEY, secretsAPI } from '@/features/profile/api/secrets'
 import { SettingsSectionHeading } from '@/features/profile/components/SettingsPageHeader'
@@ -91,12 +91,39 @@ export const PluginsTab: React.FC<{ itemId?: string }> = ({ itemId }) => {
     )
 }
 
+/** true when the tool gives nothing until the user signs in to it (again) */
+const needsSignIn = (plugin: ApiPlugin) =>
+    plugin.signIn !== null && plugin.signIn.state !== 'signed_in'
+
+const SIGN_IN_FAILED = 'Could not sign in. Try again.'
+
+/** the message of a sign-in that came back with an error. it goes away with a reload */
+const useSignInError = (): string | null => {
+    const [searchParams, setSearchParams] = useSearchParams()
+    const failed = searchParams.get('signin') === 'error'
+    const [error, setError] = React.useState<string | null>(failed ? SIGN_IN_FAILED : null)
+    React.useEffect(() => {
+        if (!failed) return
+        setError(SIGN_IN_FAILED)
+        setSearchParams(
+            (prev) => {
+                const next = new URLSearchParams(prev)
+                next.delete('signin')
+                return next
+            },
+            { replace: true }
+        )
+    }, [failed, setSearchParams])
+    return error
+}
+
 /**
- * I1-A: the line under an installed plugin is its status. Off is grey; a missing secret and
- * an update are amber, the secret first since the plugin does not start without it
+ * I1-A: the line under an installed plugin is its status. Off is grey; a missing sign-in or
+ * secret and an update are amber, the update last since the plugin starts without it
  */
 const statusOf = (plugin: ApiPlugin, missing: string[]): { line: string; tone: RowTone } => {
     if (!plugin.enabled) return { line: 'Off', tone: 'off' }
+    if (needsSignIn(plugin)) return { line: 'Needs a sign-in', tone: 'warn' }
     if (missing.length > 0) {
         return { line: missing.length === 1 ? 'Needs a secret' : 'Needs secrets', tone: 'warn' }
     }
@@ -123,6 +150,7 @@ const PluginsList: React.FC = () => {
         setEnabled,
         uninstall,
         update,
+        signIn,
     } = usePlugins({ withMarketplace: true })
     const { secrets, ready: secretsReady, missingFor } = usePluginSecrets()
     const [query, setQuery] = React.useState('')
@@ -132,7 +160,7 @@ const PluginsList: React.FC = () => {
     const [addingSecret, setAddingSecret] = React.useState<string | null>(null)
     const [busy, setBusy] = React.useState<string | null>(null)
     const [justInstalled, setJustInstalled] = React.useState<string | null>(null)
-    const [actionError, setActionError] = React.useState<string | null>(null)
+    const [actionError, setActionError] = React.useState<string | null>(useSignInError())
 
     /** runs a change from a row; a change the server refuses shows above the list */
     const run = async (name: string, change: () => Promise<unknown>, fallback: string) => {
@@ -203,6 +231,10 @@ const PluginsList: React.FC = () => {
         setInstalling(null)
         setDetails(null)
         setJustInstalled(entry.name)
+        // the plugin is installed also when the sign-in page does not open: its row asks again
+        if (entry.needsSignIn) {
+            await run(entry.name, () => signIn(entry.name), 'Could not open the sign-in page')
+        }
     }
 
     const pluginMenu = (plugin: ApiPlugin) => [
@@ -282,7 +314,9 @@ const PluginsList: React.FC = () => {
                                     const missing = plugin.enabled ? missingFor(plugin.env) : []
                                     const status = statusOf(plugin, missing)
                                     const done =
-                                        plugin.name === justInstalled && missing.length === 0
+                                        plugin.name === justInstalled &&
+                                        missing.length === 0 &&
+                                        !needsSignIn(plugin)
                                     return (
                                         <FlatRow
                                             key={plugin.name}
@@ -421,15 +455,25 @@ const serverNote = (server: ApiPlugin['mcpServers'][number]) => {
     return `MCP server · ${shortUrl(server.target)}`
 }
 
+type PageAction = 'update' | 'uninstall' | 'switch' | 'sign-in'
+
+/** "Signed in as asha@example.com", or "Signed in" when the tool gave no name */
+const signInLabel = ({ state, account }: ApiPluginSignIn) => {
+    if (state === 'ended') return 'Sign-in ended'
+    if (state === 'signed_out') return 'Not signed in'
+    return account ? `Signed in as ${account}` : 'Signed in'
+}
+
 const PluginPage: React.FC<{ itemId: string }> = ({ itemId }) => {
     const { toTab } = useConnectionsNav()
-    const { plugins, isLoading, loadFailed, setEnabled, update, uninstall } = usePlugins()
+    const { plugins, isLoading, loadFailed, setEnabled, update, uninstall, signIn, signOut } =
+        usePlugins()
     const { secrets, ready: secretsReady, missingFor } = usePluginSecrets()
     const [isUninstalling, setIsUninstalling] = React.useState(false)
     const [addingSecret, setAddingSecret] = React.useState<string | null>(null)
-    const [busy, setBusy] = React.useState<'update' | 'uninstall' | 'switch' | null>(null)
+    const [busy, setBusy] = React.useState<PageAction | null>(null)
     const [notice, setNotice] = React.useState<string | null>(null)
-    const [error, setError] = React.useState<string | null>(null)
+    const [error, setError] = React.useState<string | null>(useSignInError())
 
     const back = <BackLink label="Plugins" onClick={() => toTab('plugins')} />
     const plugin = plugins.find((row) => row.name === itemId)
@@ -450,11 +494,7 @@ const PluginPage: React.FC<{ itemId: string }> = ({ itemId }) => {
         )
     }
 
-    const act = async (
-        kind: 'update' | 'uninstall' | 'switch',
-        change: () => Promise<void>,
-        fallback: string
-    ) => {
+    const act = async (kind: PageAction, change: () => Promise<void>, fallback: string) => {
         setError(null)
         setNotice(null)
         setBusy(kind)
@@ -468,6 +508,11 @@ const PluginPage: React.FC<{ itemId: string }> = ({ itemId }) => {
     }
 
     const missing = missingFor(plugin.env)
+    const serverNeeds = needsSignIn(plugin)
+        ? 'Needs a sign-in'
+        : missing.length > 0
+          ? needsWords(missing)
+          : null
     const logo = logoForPlugin(plugin)
     const facts = [
         {
@@ -587,12 +632,10 @@ const PluginPage: React.FC<{ itemId: string }> = ({ itemId }) => {
                                         <span
                                             className={cn(
                                                 'text-[12.5px]',
-                                                missing.length > 0
-                                                    ? 'text-[#E5B567]'
-                                                    : 'text-[#7B7A79]'
+                                                serverNeeds ? 'text-[#E5B567]' : 'text-[#7B7A79]'
                                             )}
                                         >
-                                            {missing.length > 0 ? needsWords(missing) : 'Ready'}
+                                            {serverNeeds ?? 'Ready'}
                                         </span>
                                     )}
                                 </ItemRow>
@@ -610,6 +653,38 @@ const PluginPage: React.FC<{ itemId: string }> = ({ itemId }) => {
                     )}
                 </ListBox>
             </section>
+
+            {plugin.signIn && (
+                <section className="flex flex-col mb-7" aria-label="Sign-in">
+                    <SettingsSectionHeading title="Sign-in" />
+                    <ListBox>
+                        <ListRows>
+                            <ItemRow name={signInLabel(plugin.signIn)}>
+                                <SecondaryButton
+                                    small
+                                    disabled={busy !== null}
+                                    onClick={() =>
+                                        void (needsSignIn(plugin)
+                                            ? act(
+                                                  'sign-in',
+                                                  () => signIn(plugin.name),
+                                                  'Could not open the sign-in page'
+                                              )
+                                            : act(
+                                                  'sign-in',
+                                                  () => signOut(plugin.name),
+                                                  'Could not sign out'
+                                              ))
+                                    }
+                                >
+                                    {busy === 'sign-in' && <Spinner />}
+                                    {needsSignIn(plugin) ? 'Sign in' : 'Sign out'}
+                                </SecondaryButton>
+                            </ItemRow>
+                        </ListRows>
+                    </ListBox>
+                </section>
+            )}
 
             {plugin.env.length > 0 && (
                 <section className="flex flex-col mb-7" aria-label="Secrets">

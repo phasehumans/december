@@ -119,9 +119,15 @@ export function normalizeMcpServerConfig(name: string, raw: any): McpServerConfi
                       Object.entries(raw.headers).map(([k, v]) => [k, String(v ?? '')])
                   )
                 : undefined
+        // without this a server that names its transport was opened as sse, the default
+        const kind = raw.transport ?? raw.type
+        const transport =
+            kind === 'http' || kind === 'streamable-http' ? 'http' : kind === 'sse' ? 'sse' : null
 
         return {
             url: urlCandidate.trim(),
+            ...(transport ? { transport } : {}),
+            ...(raw.auth === 'oauth' ? { auth: 'oauth' as const } : {}),
             ...(headers ? { headers } : {}),
             ...(disabled ? { disabled } : {}),
             ...(description ? { description } : {}),

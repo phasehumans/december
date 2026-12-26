@@ -18,6 +18,8 @@ export interface McpServerSseConfig {
     headers?: Record<string, string>
     /** sse (the default) or http: the streamable http transport of newer servers */
     transport?: 'sse' | 'http'
+    /** oauth: the user signs in to the server in the browser, and the token is sent for them */
+    auth?: 'oauth'
     /** tool names of this server the agent does not get */
     disabledTools?: string[]
     disabled?: boolean

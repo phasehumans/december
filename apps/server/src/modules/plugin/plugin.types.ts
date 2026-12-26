@@ -76,7 +76,13 @@ export interface PluginSkill {
 
 export type PluginMcpConfig =
     | { command: string; args: string[]; env: Record<string, string> }
-    | { url: string; transport: 'http' | 'sse'; headers: Record<string, string> }
+    | {
+          url: string
+          transport: 'http' | 'sse'
+          headers: Record<string, string>
+          /** the user signs in to it in the browser. only a marketplace plugin has it (#671) */
+          auth?: 'oauth'
+      }
 
 /** a plugin read from its files, before it is saved */
 export interface ParsedPlugin {

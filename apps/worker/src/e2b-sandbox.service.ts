@@ -2561,6 +2561,7 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
                     }),
                     cwd: workspaceDir || '/workspace',
                     secrets: toSecretEnvs(secrets),
+                    userId,
                 }).catch((error: unknown) => {
                     console.warn(
                         `[AGENT EXECUTION] plugin mcp servers skipped for '${sessionId}':`,

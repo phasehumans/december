@@ -8,8 +8,9 @@
  * A server runs as a command, or is hosted at an address. `${NAME}` in an argument, an
  * address or a header is filled in from the secret NAME: in a cloud session from the
  * Secrets page, in the cli from the environment. A header whose secret is not set is
- * not sent. Not here: servers that need a sign-in in the browser (OAuth), Docker, or a
- * key file (review HGBwnW5mucPUui2mjTvhir).
+ * not sent. A hosted server with `auth: 'oauth'` has no key: the user signs in to it in the
+ * browser (#671). Such a server is here only when it lets December register by itself. Not
+ * here: servers that need Docker or a key file (review HGBwnW5mucPUui2mjTvhir).
  */
 import { CATALOG_PLUGINS } from './plugin-catalog.generated'
 
@@ -23,7 +24,13 @@ export type CatalogMcpServer =
            * (a headless Chromium at a fixed path) */
           cloudArgs?: string[]
       }
-    | { url: string; transport: 'http' | 'sse'; headers?: Record<string, string> }
+    | {
+          url: string
+          transport: 'http' | 'sse'
+          headers?: Record<string, string>
+          /** the user signs in to the server in the browser, in place of a key */
+          auth?: 'oauth'
+      }
 
 /** a value a plugin reads from the Secrets page (or the environment, in the cli) */
 export interface CatalogSecret {
@@ -112,6 +119,7 @@ export const catalogServerConfig = (
     return {
         url: server.url,
         transport: server.transport,
+        ...(server.auth ? { auth: server.auth } : {}),
         ...(server.headers ? { headers: { ...server.headers } } : {}),
     }
 }

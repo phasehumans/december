@@ -76,7 +76,7 @@ const viaOf = (server: CatalogMcpServer) =>
     'command' in server ? [server.command, ...server.args].join(' ') : server.url
 
 // the plugins with a logo of their own, in the order of the marketplace
-const plugins = BUILT_IN_MARKETPLACE.plugins
+const listed = BUILT_IN_MARKETPLACE.plugins
     .filter((plugin) => !HIDDEN_PLUGINS.has(plugin.name))
     .flatMap((plugin) => {
         const key = logoForCatalogName(plugin.name)
@@ -90,6 +90,7 @@ const plugins = BUILT_IN_MARKETPLACE.plugins
                 title: plugin.title,
                 via: viaOf(server),
                 docs: plugin.docs ?? '',
+                needsSignIn: 'auth' in server && server.auth === 'oauth',
                 logo: better ? (better.art as LogoArt) : LOGOS[key],
             },
         ]
@@ -98,11 +99,22 @@ const plugins = BUILT_IN_MARKETPLACE.plugins
 /** the plugins for wide screens only: they fill one more row of 20 */
 const WIDE_COUNT = 10
 
+// the tools with a sign-in in the browser are ones that people know, so they are not in the
+// row for wide screens only: they come before it
+const withKeys = listed.filter((plugin) => !plugin.needsSignIn)
+const plugins = [
+    ...withKeys.slice(0, -WIDE_COUNT),
+    ...listed.filter((plugin) => plugin.needsSignIn),
+    ...withKeys.slice(-WIDE_COUNT),
+]
+
 /** the plugins of the page, each with the command or the address of its server */
-export const landingServers: LandingServer[] = plugins.map((plugin, index) => ({
-    ...plugin,
-    wideOnly: index >= plugins.length - WIDE_COUNT,
-}))
+export const landingServers: LandingServer[] = plugins.map(
+    ({ needsSignIn: _, ...plugin }, index) => ({
+        ...plugin,
+        wideOnly: index >= plugins.length - WIDE_COUNT,
+    })
+)
 
 interface Later {
     title: string
@@ -114,26 +126,14 @@ interface Later {
 // 11 Dec 2026: the product adds them later, and the page shows their logos now. Each is a tool
 // that Devin lists as a connector. When December connects to one, add it to the marketplace.
 const LATER: Later[] = [
-    // their servers need a sign-in in a browser, which December does not have
-    { title: 'GitLab', app: 'gitlab' },
-    { title: 'Notion', app: 'notion' },
+    // their sign-in pages take only the apps they know, and December is not one of them yet
     { title: 'Vercel', app: 'vercel' },
-    { title: 'Sentry', app: 'sentry' },
     { title: 'Asana', mark: 'asana' },
     { title: 'PagerDuty', mark: 'pagerduty' },
-    { title: 'Prisma', mark: 'prisma' },
-    { title: 'Snyk', mark: 'snyk' },
     { title: 'Razorpay', mark: 'razorpay' },
-    { title: 'Miro', mark: 'miro' },
-    { title: 'Todoist', mark: 'todoist' },
-    { title: 'Mixpanel', mark: 'mixpanel' },
-    { title: 'Calendly', mark: 'calendly' },
-    { title: 'Clerk', mark: 'clerk' },
-    // the local server needs the desktop app and a paid seat
     { title: 'Figma', app: 'figma' },
-    // a token works only when an admin of the site allows it
-    { title: 'Jira', mark: 'jira' },
-    { title: 'Confluence', mark: 'confluence' },
+    // the hosted server did not answer (26 Dec 2026)
+    { title: 'Snyk', mark: 'snyk' },
     // the local server is deprecated
     { title: 'CircleCI', mark: 'circleci' },
     // the server has no package to run: a user must download and build it
@@ -150,7 +150,6 @@ const LATER: Later[] = [
     { title: 'Pinecone', mark: 'pinecone' },
     // their docs are not read yet
     { title: 'Bitbucket', mark: 'bitbucket' },
-    { title: 'Airtable', mark: 'airtable' },
 ]
 
 export const landingLater: { title: string; logo: LogoArt }[] = LATER.flatMap(

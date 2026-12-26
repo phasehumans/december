@@ -21,6 +21,7 @@ import connectionRouter from './modules/connection/connection.routes'
 import githubAppRouter from './modules/githubapp/githubapp.routes'
 import integrationsRouter from './modules/integration/integration.routes'
 import machineRouter, { machineWarmRouter } from './modules/machine/machine.routes'
+import mcpSignInRouter from './modules/mcpsignin/mcpsignin.routes'
 import memoryRouter from './modules/memory/memory.routes'
 import notificationRouter from './modules/notification/notification.routes'
 import platformRouter from './modules/platform/platform.routes'
@@ -148,6 +149,7 @@ app.use('/api/v1/secrets', secretsRouter)
 app.use('/api/v1/connections/memory', memoryRouter)
 // plugins of the connections page, before the rest of /connections
 app.use('/api/v1/connections/plugins', pluginRouter)
+app.use('/api/v1/connections/sign-ins', mcpSignInRouter)
 app.use('/api/v1/connections', connectionRouter)
 app.use('/api/v1/byok', byokRouter)
 app.use('/api/v1/githubapp', githubAppRouter)

@@ -159,6 +159,8 @@ async function deleteAccount(userId: string) {
         prisma.providerCredential.deleteMany({ where: { userId } }),
         prisma.secret.deleteMany({ where: { userId } }),
         prisma.userMcpServer.deleteMany({ where: { userId } }),
+        // so are the tokens of the tools the user signed in to
+        prisma.userMcpSignIn.deleteMany({ where: { userId } }),
         // what the agent remembered about the user goes too
         prisma.userMemory.deleteMany({ where: { userId } }),
         // kept browser logins (DV2-B) are secrets too; the service removes their files

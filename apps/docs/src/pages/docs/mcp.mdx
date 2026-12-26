@@ -33,6 +33,10 @@ Use these commands to manage servers:
 - `december mcp list` shows each server, its scope, and its status.
 - `december mcp get <name>` shows the configuration of one server.
 - `december mcp remove <name>` removes a server.
+- `december mcp login <name>` signs you in to a server in your browser.
+- `december mcp logout <name>` signs you out.
+
+December saves the sign-in in `~/.december/mcp-sign-ins.json`. Only your user account can read the file. The sign-ins of the terminal and of December Cloud are separate.
 
 ## Configure servers in a file
 
@@ -76,7 +80,9 @@ Both files use the standard `mcpServers` format:
 ### Server fields
 
 - `command`, `args`, `env`, `cwd`: December starts a local process and talks to it over stdio.
-- `url`, `headers`: December connects to a remote server over SSE.
+- `url`, `headers`: December connects to a remote server.
+- `transport`: Set to `http` or `sse` for a remote server. The default is `sse`.
+- `auth`: Set to `oauth` for a remote server that you sign in to in your browser.
 - `disabled`: Set to `true` to keep the server in the file but not connect to it.
 - `eager`: Set to `true` to load all the tools of the server when the session starts. See [Tool loading](#tool-loading).
 

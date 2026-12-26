@@ -1,6 +1,9 @@
 import { BUILT_IN_MARKETPLACE_NAME } from '@december/shared'
 
 import { AppError } from '../../shared/appError'
+import { mcpSignInRepository } from '../mcpsignin/mcpsignin.repository'
+import { mcpSignInService } from '../mcpsignin/mcpsignin.service'
+import { signInUrlOfPlugin } from '../mcpsignin/mcpsignin.utils'
 
 import { pluginGithub } from './plugin.github'
 import { pluginRepository } from './plugin.repository'
@@ -26,6 +29,7 @@ import type {
     InstallPlugin,
     InstallPluginUpload,
     PluginByName,
+    PluginRecord,
     PluginSaveData,
     PluginUpload,
     SaveDataInput,
@@ -33,6 +37,12 @@ import type {
     UserRef,
 } from './plugin.types'
 import type { BuiltInMarketplaceEntry } from '@december/shared'
+
+/** a saved plugin for the web, with the state of its sign-in */
+const toAnswer = async (data: { userId: string; plugin: PluginRecord }) => {
+    const { userId, plugin } = data
+    return toPublicPlugin(plugin, await mcpSignInRepository.findSignIns(userId))
+}
 
 const notFound = (name: string) => new AppError(`No plugin named ${name} is installed.`, 404)
 
@@ -126,8 +136,11 @@ const isUniqueError = (error: unknown) => (error as { code?: string })?.code ===
 
 const listPlugins = async (data: UserRef) => {
     const { userId } = data
-    const plugins = await pluginRepository.findPlugins(userId)
-    return { plugins: plugins.map(toPublicPlugin) }
+    const [plugins, signIns] = await Promise.all([
+        pluginRepository.findPlugins(userId),
+        mcpSignInRepository.findSignIns(userId),
+    ])
+    return { plugins: plugins.map((plugin) => toPublicPlugin(plugin, signIns)) }
 }
 
 const listMarketplace = async (data: UserRef) => {
@@ -150,7 +163,7 @@ const installPlugin = async (data: InstallPlugin) => {
     }
     try {
         const plugin = await pluginRepository.createPlugin(userId, save)
-        return { plugin: toPublicPlugin(plugin) }
+        return { plugin: await toAnswer({ userId, plugin }) }
     } catch (error) {
         // two installs of one plugin at the same time: the second one finds the first
         if (isUniqueError(error)) {
@@ -211,11 +224,11 @@ const installPluginUpload = async (data: InstallPluginUpload) => {
     })
     if (existing) {
         const plugin = await pluginRepository.replacePlugin(existing.id, save)
-        return { plugin: toPublicPlugin(plugin) }
+        return { plugin: await toAnswer({ userId, plugin }) }
     }
     try {
         const plugin = await pluginRepository.createPlugin(userId, save)
-        return { plugin: toPublicPlugin(plugin) }
+        return { plugin: await toAnswer({ userId, plugin }) }
     } catch (error) {
         // two installs of one plugin at the same time: the second one finds the first
         if (isUniqueError(error)) throw isTaken()
@@ -228,7 +241,7 @@ const setPluginEnabled = async (data: SetPluginEnabled) => {
     const existing = await pluginRepository.findPlugin(userId, name)
     if (!existing) throw notFound(name)
     const plugin = await pluginRepository.setPluginEnabled(existing.id, enabled)
-    return { plugin: toPublicPlugin(plugin) }
+    return { plugin: await toAnswer({ userId, plugin }) }
 }
 
 /**
@@ -249,7 +262,7 @@ const updatePlugin = async (data: PluginByName) => {
         const entry = findCatalogEntry(existing.name)
         if (!entry) throw new AppError(`${name} is no longer in ${existing.source}.`, 404)
         if (existing.version === entry.version)
-            return { plugin: toPublicPlugin(existing), changed: false }
+            return { plugin: await toAnswer({ userId, plugin: existing }), changed: false }
         save = toSaveData({
             plugin: await readCatalogPlugin({ entry }),
             sourceKind: 'marketplace',
@@ -269,7 +282,7 @@ const updatePlugin = async (data: PluginByName) => {
         }
         const { plugin, commitSha } = await readGithubPlugin(source)
         if (commitSha && commitSha === existing.commitSha) {
-            return { plugin: toPublicPlugin(existing), changed: false }
+            return { plugin: await toAnswer({ userId, plugin: existing }), changed: false }
         }
         save = toSaveData({
             plugin,
@@ -285,13 +298,18 @@ const updatePlugin = async (data: PluginByName) => {
         ...save,
         name: existing.name,
     })
-    return { plugin: toPublicPlugin(plugin), changed: true }
+    return { plugin: await toAnswer({ userId, plugin }), changed: true }
 }
 
 const uninstallPlugin = async (data: PluginByName) => {
     const { userId, name } = data
+    const existing = await pluginRepository.findPlugin(userId, name)
     const { count } = await pluginRepository.deletePlugin(userId, name)
-    if (count === 0) throw notFound(name)
+    if (!existing || count === 0) throw notFound(name)
+    const serverUrl = signInUrlOfPlugin(existing)
+    if (serverUrl) {
+        await mcpSignInService.removeUnusedSignIns({ userId, serverUrls: [serverUrl] })
+    }
     return { deleted: true }
 }
 

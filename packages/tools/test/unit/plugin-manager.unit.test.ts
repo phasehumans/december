@@ -401,7 +401,11 @@ describe('PluginManager (Unit)', () => {
     it('installs the skills of a built-in plugin, with scripts that run and no download', async () => {
         const plugin = await manager.installPlugin('sentry')
         expect(plugin.components.skills.map((s) => s.name)).toEqual(['fix-sentry-issue'])
-        expect(plugin.components.mcpServers).toEqual([])
+        expect(plugin.components.mcpServers[0]?.config).toEqual({
+            url: 'https://mcp.sentry.dev/mcp',
+            transport: 'http',
+            auth: 'oauth',
+        })
         const script = path.join(plugin.dirPath, 'skills/fix-sentry-issue/scripts/sentry.mts')
         const { mode } = await fs.stat(script)
         // windows has no mark for a file that can run

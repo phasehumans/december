@@ -11,6 +11,7 @@ import { checkMcpUrl } from '@december/shared'
 import { McpClientManager, createGuardedMcpFetch } from '@december/tools'
 
 import { envInt } from './env-number'
+import { signedInFetchOf } from './mcp-sign-in'
 import { secretEnvsOf } from './sandbox-secrets'
 import { shellQuote } from './shell-quote'
 
@@ -223,6 +224,8 @@ export type UrlServerConfig = {
     url: string
     transport: 'http' | 'sse'
     headers: Record<string, string>
+    /** the user signed in to it in the browser: the run sends their token (#671) */
+    auth?: 'oauth'
 }
 
 export type PluginServer = {
@@ -299,6 +302,7 @@ export const pluginMcpServers = (data: {
                         url: raw.url,
                         transport: raw.transport === 'http' ? 'http' : 'sse',
                         headers: stringRecord(raw.headers),
+                        ...(raw.auth === 'oauth' ? { auth: 'oauth' as const } : {}),
                     },
                 })
             }
@@ -422,8 +426,12 @@ export const connectPluginMcpServers = async (data: {
     servers: PluginServer[]
     cwd: string
     secrets: Record<string, string>
+    /** whose sign-ins the hosted servers with a browser sign-in use */
+    userId?: string
     timeoutMs?: number
     makeTransport?: (server: PluginServer & { config: StdioServerConfig }) => any
+    /** the fetch of the hosted servers: the guarded one, or a fake server of a test */
+    remoteFetch?: typeof guardedMcpFetch
 }): Promise<Array<{ name: string; status: 'connected' | 'error' }>> => {
     const {
         agent,
@@ -431,18 +439,21 @@ export const connectPluginMcpServers = async (data: {
         servers,
         cwd,
         secrets,
+        userId,
         timeoutMs = envInt('PLUGIN_MCP_CONNECT_TIMEOUT_MS', 30_000),
         makeTransport,
+        remoteFetch = guardedMcpFetch,
     } = data
     if (servers.length === 0) return []
     if (!agent.mcpClientManager) {
         agent.mcpClientManager = new McpClientManager({
             registry: agent.deferredRegistry,
             workspaceDir: cwd,
-            remoteFetch: guardedMcpFetch,
+            remoteFetch,
         })
     }
     const manager = agent.mcpClientManager
+    if (userId) manager.setSignedInFetch(signedInFetchOf({ userId, fetch: remoteFetch }))
 
     const connectOne = async (server: PluginServer): Promise<'connected' | 'error'> => {
         const { name, config } = server
@@ -473,10 +484,13 @@ export const connectPluginMcpServers = async (data: {
             const url = fillSecrets(config.url, secrets)
             const checked = checkMcpUrl(url)
             if (checked.ok === false) return 'error'
+            // with no user there is no sign-in, so the server would only refuse
+            if (config.auth === 'oauth' && !userId) return 'error'
             const headers = fillHeaders(config.headers, secrets)
             attempt = manager.connectServer(name, {
                 url,
                 transport: config.transport,
+                ...(config.auth ? { auth: config.auth } : {}),
                 ...(Object.keys(headers).length > 0 ? { headers } : {}),
                 eager: true,
             } as any)

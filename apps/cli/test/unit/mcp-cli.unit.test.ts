@@ -48,6 +48,7 @@ describe('CLI MCP Integration (Unit)', () => {
     it('should include mcp command in help text', () => {
         const help = getHelpText('1.0.0')
         expect(help).toContain('december mcp [status|list]')
+        expect(help).toContain('december mcp login <name>')
     })
 
     it('should display configured MCP servers in help text when options provided', () => {

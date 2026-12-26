@@ -323,6 +323,7 @@ Usage:
   december switch [provider]        Switch active provider and restore remembered model
   december plugin [list|install]    Manage plugins, skills, MCP servers, and marketplaces
   december mcp [status|list]        Inspect configured and connected MCP servers and tools
+  december mcp login <name>         Sign in to an MCP server in your browser (logout to sign out)
   december update [--check]         Update December CLI to the latest version (--check only reports)
   december doctor [--fix]           Inspect installations, health, and resolve PATH collisions
   december changelog                Open changelog in your browser

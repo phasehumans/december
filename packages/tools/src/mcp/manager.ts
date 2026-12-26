@@ -6,6 +6,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { McpConnectRefusedError, MCP_REFUSAL_REASONS } from './guarded-fetch'
 import { createMcpTool, formatMcpContent } from './tool-adapter'
 
+import type { McpFetch } from './oauth'
 import type { McpServerConfig, McpServerInfo } from './types'
 import type { DeferredToolRegistry } from '../deferred-registry'
 import type { Tool, ToolExecuteContext } from '@december/shared'
@@ -18,7 +19,12 @@ export interface McpClientManagerOptions {
      * The fetch of every url server (http and sse). A cloud run passes the guarded
      * fetch here (`createGuardedMcpFetch`); with none, the global fetch is used.
      */
-    remoteFetch?: (url: string | URL, init?: RequestInit) => Promise<Response>
+    remoteFetch?: McpFetch
+    /**
+     * The fetch of a server the user signs in to (`auth: 'oauth'`), which sends the token.
+     * It is asked for each connect, so a new sign-in works on the next start of the server.
+     */
+    signedInFetch?: (config: McpServerConfig) => McpFetch | undefined
 }
 
 /**
@@ -63,12 +69,18 @@ export class McpClientManager {
     private eagerTools: Map<string, Tool> = new Map()
     private registry?: DeferredToolRegistry
     private workspaceDir?: string
-    private remoteFetch?: McpClientManagerOptions['remoteFetch']
+    private remoteFetch?: McpFetch
+    private signedInFetch?: McpClientManagerOptions['signedInFetch']
 
     constructor(options?: McpClientManagerOptions) {
         this.registry = options?.registry
         this.workspaceDir = options?.workspaceDir
         this.remoteFetch = options?.remoteFetch
+        this.signedInFetch = options?.signedInFetch
+    }
+
+    public setSignedInFetch(signedInFetch: McpClientManagerOptions['signedInFetch']): void {
+        this.signedInFetch = signedInFetch
     }
 
     public setRegistry(registry: DeferredToolRegistry): void {
@@ -133,9 +145,12 @@ export class McpClientManager {
                     )
                 }
                 const requestInit = sseConfig.headers ? { headers: sseConfig.headers } : undefined
+                const fetchFn =
+                    (sseConfig.auth === 'oauth' ? this.signedInFetch?.(config) : undefined) ??
+                    this.remoteFetch
                 const transportOptions = {
                     requestInit,
-                    ...(this.remoteFetch ? { fetch: this.remoteFetch } : {}),
+                    ...(fetchFn ? { fetch: fetchFn } : {}),
                 }
                 transport =
                     sseConfig.transport === 'http'

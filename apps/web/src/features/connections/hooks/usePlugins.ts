@@ -113,6 +113,20 @@ export const usePlugins = (options: { withMarketplace?: boolean } = {}) => {
         [change, refreshOthers]
     )
 
+    /** leaves december for the sign-in page of the tool, which comes back to the plugin */
+    const signIn = React.useCallback(async (name: string) => {
+        window.location.assign(await pluginsAPI.startSignIn(name))
+    }, [])
+
+    const signOut = React.useCallback(
+        async (name: string) => {
+            await pluginsAPI.signOut(name)
+            // two plugins of one tool share a sign-in, so the whole list is read again
+            await queryClient.invalidateQueries({ queryKey: CONNECTIONS_PLUGINS_KEY, exact: true })
+        },
+        [queryClient]
+    )
+
     return {
         plugins: query.data ?? [],
         isLoading: query.isPending,
@@ -125,5 +139,7 @@ export const usePlugins = (options: { withMarketplace?: boolean } = {}) => {
         setEnabled,
         update,
         uninstall,
+        signIn,
+        signOut,
     }
 }
