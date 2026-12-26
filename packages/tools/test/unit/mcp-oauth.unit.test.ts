@@ -247,7 +247,8 @@ describe('mcp sign-ins of the cli (#671)', () => {
         expect(await readLocalMcpSignIn(fake.serverUrl)).toBeNull()
         await saveLocalMcpSignIn(await signInTo(fake))
         const file = path.join(dir, 'mcp-sign-ins.json')
-        expect(fs.statSync(file).mode & 0o777).toBe(0o600)
+        // windows has no such mode: the folder of the user is private there
+        if (process.platform !== 'win32') expect(fs.statSync(file).mode & 0o777).toBe(0o600)
         expect(fs.readdirSync(dir)).toEqual(['mcp-sign-ins.json'])
 
         expect(await removeLocalMcpSignIn(fake.serverUrl, fake.fetch)).toBe(true)
