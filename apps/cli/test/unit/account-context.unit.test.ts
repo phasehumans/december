@@ -378,8 +378,11 @@ describe('loadAccountStart', () => {
             '---\nname: deploy\ndescription: local deploy\n---\n\nLocal steps.'
         )
         const skills = new SkillDiscoveryEngine({ workspaceDir, homeDir: home }).discoverAllSkills()
+        // the built-in skills are listed too when the home folder does not look like a test's,
+        // as the temp folder of windows
+        const found = skills.filter((skill) => skill.origin !== 'builtin')
         expect(
-            skills.map((skill) => [skill.name, skill.origin, skill.metadata.description])
+            found.map((skill) => [skill.name, skill.origin, skill.metadata.description])
         ).toEqual([
             ['deploy', 'workspace', 'local deploy'],
             ['notes', 'account', 'account notes'],
