@@ -91,26 +91,37 @@ describe('mcp sign-in from the cli (#671)', () => {
         expect(() => shellSafeUrl('file:///etc/passwd')).toThrow()
     })
 
-    it('an installed plugin asks for a sign-in, and the last uninstall ends it', async () => {
-        const place = { workspaceDir: dir }
-        const manager = new PluginManager(place)
-        await manager.installPlugin('jira', { scope: 'user' })
-        await manager.installPlugin('confluence', { scope: 'user' })
-        const serverUrl = 'https://mcp.atlassian.com/v2/mcp'
-        fs.writeFileSync(
-            path.join(dir, '.december', 'mcp-sign-ins.json'),
-            JSON.stringify({ [serverUrl]: { serverUrl, accessToken: 'a', metadata: {} } })
-        )
-        const signIns = await pluginSignIns({ pluginId: 'jira', ...place })
-        expect(signIns).toEqual([{ name: 'atlassian', serverUrl, isSignedIn: true }])
+    // jira and confluence have one server, and the folder that is read first owns it
+    for (const [first, last] of [
+        ['jira', 'confluence'],
+        ['confluence', 'jira'],
+    ] as const) {
+        it(`two plugins share a sign-in: ${first} goes and it stays, ${last} goes and it ends`, async () => {
+            const place = { workspaceDir: dir }
+            const manager = new PluginManager(place)
+            await manager.installPlugin(first, { scope: 'user' })
+            await manager.installPlugin(last, { scope: 'user' })
+            const serverUrl = 'https://mcp.atlassian.com/v2/mcp'
+            fs.writeFileSync(
+                path.join(dir, '.december', 'mcp-sign-ins.json'),
+                JSON.stringify({ [serverUrl]: { serverUrl, accessToken: 'a', metadata: {} } })
+            )
+            const signInsOf = (pluginId: string) => pluginSignIns({ pluginId, ...place })
+            expect([...(await signInsOf(first)), ...(await signInsOf(last))]).toEqual([
+                { name: 'atlassian', serverUrl, isSignedIn: true },
+            ])
 
-        await manager.uninstallPlugin('jira')
-        await endUnusedSignIns({ signIns, ...place })
-        expect(await readLocalMcpSignIn(serverUrl)).not.toBeNull()
-        await manager.uninstallPlugin('confluence')
-        await endUnusedSignIns({ signIns, ...place })
-        expect(await readLocalMcpSignIn(serverUrl)).toBeNull()
-    })
+            for (const [name, isLeft] of [
+                [first, true],
+                [last, false],
+            ] as const) {
+                const signIns = await signInsOf(name)
+                await manager.uninstallPlugin(name)
+                await endUnusedSignIns({ signIns, ...place })
+                expect((await readLocalMcpSignIn(serverUrl)) !== null).toBe(isLeft)
+            }
+        })
+    }
 
     it('mcp login and logout name the servers they can use', async () => {
         await new PluginManager({ workspaceDir: dir }).installPlugin('notion', { scope: 'user' })
