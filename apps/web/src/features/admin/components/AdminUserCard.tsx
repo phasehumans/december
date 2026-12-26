@@ -69,7 +69,7 @@ const WALLET_LABELS: Record<WalletProvider, string> = {
     RAZORPAY: 'Paid, Razorpay',
     COINBASE: 'Paid, crypto',
     GRANT: 'Free credits',
-    ADJUSTMENT: 'Added by admin',
+    ADJUSTMENT: 'Changed by admin',
     REFERRAL: 'Referral',
 }
 
@@ -80,7 +80,7 @@ const SIGNUP_LABELS: Record<AdminUserDetails['account']['signupMethod'], string>
 }
 
 const ADMIN_ACTIONS: Record<string, string> = {
-    'credits.adjust': 'Added credits',
+    'credits.adjust': 'Changed credits',
     'credit_request.approve': 'Approved the $5 request',
     'credit_request.reject': 'Rejected the $5 request',
 }
