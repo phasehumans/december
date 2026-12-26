@@ -66,18 +66,13 @@ jobs:
               run: |
                   git config user.name "github-actions[bot]"
                   git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-                  mkdir -p "$RUNNER_TEMP/models-data-repo"
+                  # a worktree shares the login that checkout saved in this repo, a new repo has none
                   if [ "${{ steps.prev.outputs.exists }}" = "true" ]; then
-                      git worktree add "$RUNNER_TEMP/models-data-repo" FETCH_HEAD
-                      cd "$RUNNER_TEMP/models-data-repo"
-                      git checkout -B models-data
+                      git worktree add -B models-data "$RUNNER_TEMP/models-data-repo" FETCH_HEAD
                   else
-                      cd "$RUNNER_TEMP/models-data-repo"
-                      git init -b models-data
-                      git config user.name "github-actions[bot]"
-                      git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-                      git remote add origin "$(git -C "$GITHUB_WORKSPACE" remote get-url origin)"
+                      git worktree add --orphan -b models-data "$RUNNER_TEMP/models-data-repo"
                   fi
+                  cd "$RUNNER_TEMP/models-data-repo"
                   cp "$RUNNER_TEMP/model-metadata.json" model-metadata.json
                   git add model-metadata.json
                   git commit -m "chore(models): update daily model metadata"
