@@ -1,5 +1,10 @@
 #!/bin/sh
 [ -n "$CI" ] && exit 0
+set -e
 
 echo "Running local pre-push typecheck verification..."
 bun run typecheck
+
+echo "Running the provider and model tests..."
+(cd packages/providers && bun run test)
+(cd apps/cli && bun test test/models.test.ts)

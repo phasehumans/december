@@ -9,8 +9,10 @@ on:
             - main
     workflow_dispatch:
 
+# a new push to a pull request cancels its old run. each commit on main keeps its own run:
+# the deploy of that commit waits for it (deploy.yml)
 concurrency:
-    group: ci-${{ github.ref }}
+    group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
     cancel-in-progress: true
 
 jobs:
@@ -36,23 +38,13 @@ jobs:
             - name: Verify TypeScript types
               run: bun run typecheck
 
-            - name: Verify Model Provider Catalog
-              run: bun run models:check
-
-            - name: Run Model Unit Tests
-              # test/isolated runs in its own bun process: the other provider tests replace the
-              # sdks with mock.module, which would hide the real requests it inspects
-              run: |
-                  bun test apps/cli/test/models.test.ts packages/providers/test/unit packages/providers/test/integration
-                  bun test packages/providers/test/isolated
-
     tests:
         name: Tests (${{ matrix.suite }})
         runs-on: ubuntu-latest
         strategy:
             fail-fast: false
             matrix:
-                suite: [packages/tools, packages/agent, apps/cli]
+                suite: [packages/providers, packages/tools, packages/agent, apps/cli]
 
         steps:
             - name: Checkout repository
@@ -78,6 +70,12 @@ jobs:
               working-directory: apps/cli
               run: bun run build
 
+            - name: Verify Model Provider Catalog
+              if: matrix.suite == 'packages/providers'
+              run: bun run models:check
+
+            # packages/providers runs each test folder in its own bun process: the integration
+            # tests replace the sdks with mock.module, and that would reach the other tests
             - name: Run tests
               working-directory: ${{ matrix.suite }}
               run: bun run test

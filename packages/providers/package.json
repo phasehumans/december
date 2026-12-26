@@ -6,7 +6,7 @@
     "private": true,
     "scripts": {
         "typecheck": "tsc --noEmit",
-        "test": "bun test test/unit test/integration && bun test test/isolated",
+        "test": "bun run test:unit && bun run test:integration",
         "test:unit": "bun test test/unit && bun test test/isolated",
         "test:integration": "bun test test/integration"
     },

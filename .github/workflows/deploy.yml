@@ -18,6 +18,32 @@ concurrency:
     cancel-in-progress: false
 
 jobs:
+    # production changes only when CI passed for the same commit. the images build meanwhile.
+    # a manual run (workflow_dispatch) skips this, to ship a fix that cannot wait
+    ci-passed:
+        name: Wait for CI
+        if: github.event_name == 'push'
+        runs-on: ubuntu-latest
+        timeout-minutes: 45
+        permissions:
+            actions: read
+        steps:
+            - name: Wait for the CI run of this commit
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  RUNS: repos/${{ github.repository }}/actions/workflows/ci.yml/runs?head_sha=${{ github.sha }}&event=push&per_page=1
+              run: |
+                  while true; do
+                    # a failed read is tried again; the job stops after 45 minutes
+                    state=$(gh api "$RUNS" --jq '.workflow_runs[0] | "\(.status) \(.conclusion)"' || echo "unread")
+                    echo "CI: $state"
+                    case "$state" in
+                      "completed success") exit 0 ;;
+                      completed*) echo "::error::CI did not pass for this commit, so it is not deployed"; exit 1 ;;
+                    esac
+                    sleep 15
+                  done
+
     build-and-push:
         name: Build & Push Images (GHCR)
         runs-on: ubuntu-latest
@@ -76,7 +102,8 @@ jobs:
 
     deploy:
         name: Deploy to EC2
-        needs: build-and-push
+        needs: [ci-passed, build-and-push]
+        if: ${{ !cancelled() && needs.build-and-push.result == 'success' && (needs.ci-passed.result == 'success' || needs.ci-passed.result == 'skipped') }}
         runs-on: ubuntu-latest
         environment:
             name: Production (AWS)
