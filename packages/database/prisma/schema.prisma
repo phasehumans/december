@@ -21,8 +21,6 @@ model User {
   otpHash                String?
   otpAttempts            Int           @default(0)
   githubId               String?       @unique
-  // not used any more (#656), all rows are null: the client skips it, the next deploy drops it
-  githubToken            String?       @ignore
   githubUsername         String?
   githubConnected        Boolean       @default(false)
   githubAppInstall       Boolean       @default(false)
