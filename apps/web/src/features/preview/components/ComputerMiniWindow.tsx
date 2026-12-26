@@ -31,6 +31,7 @@ import { cn } from '@/shared/lib/utils'
  * RN2-B: it shows the session's one stream, the same one as the Computer tab.
  * C1-A (2026-12-21): phones get it too, 132 px wide over the tabs below the phone tab row, with
  * Fold always shown (no hover on a phone) and a drag place of its own.
+ * D3-A (2026-12-26): on a phone it stays above the iPhone home bar, as the prompt box does.
  */
 
 const WIDTH = 420
@@ -92,24 +93,38 @@ const readPlace = (key: string): MiniPlace => {
     return START_PLACE
 }
 
-/** keeps the window inside the pane and under the tab bar */
+// env() is not readable from code: the box carries it as a variable, which computes to pixels
+const SAFE_BOTTOM_VAR = '--mini-safe-bottom'
+const SAFE_BOTTOM_STYLE = {
+    [SAFE_BOTTOM_VAR]: 'env(safe-area-inset-bottom, 0px)',
+} as React.CSSProperties
+
+/** the least space under the window: the margin, or the home bar when that is higher (D3-A) */
+const bottomMinOf = (box: HTMLElement | null): number => {
+    if (!box) return MARGIN
+    const inset = parseFloat(window.getComputedStyle(box).getPropertyValue(SAFE_BOTTOM_VAR))
+    return Number.isFinite(inset) ? Math.max(MARGIN, inset) : MARGIN
+}
+
+/** keeps the window inside the pane, under the tab bar and above the home bar */
 const clampPlace = (
     place: MiniPlace,
     pane: { width: number; height: number },
     size: { width: number; height: number },
-    topMin: number = TOP_MIN
+    topMin: number = TOP_MIN,
+    bottomMin: number = MARGIN
 ): MiniPlace => {
     const right = Math.max(MARGIN, Math.min(place.right, pane.width - size.width - MARGIN))
     if (place.top !== undefined) {
         return {
             right,
-            top: Math.max(topMin, Math.min(place.top, pane.height - size.height - MARGIN)),
+            top: Math.max(topMin, Math.min(place.top, pane.height - size.height - bottomMin)),
         }
     }
     return {
         right,
         bottom: Math.max(
-            MARGIN,
+            bottomMin,
             Math.min(place.bottom ?? MARGIN, pane.height - size.height - topMin)
         ),
     }
@@ -298,7 +313,7 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, on
             drag.start.top !== undefined
                 ? { right: drag.start.right - dx, top: drag.start.top + dy }
                 : { right: drag.start.right - dx, bottom: (drag.start.bottom ?? MARGIN) - dy }
-        drag.last = clampPlace(moved, paneSize(), boxSize(), topMin)
+        drag.last = clampPlace(moved, paneSize(), boxSize(), topMin, bottomMinOf(boxRef.current))
         setPlace(drag.last)
     }
 
@@ -330,7 +345,7 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, on
             )
             const rect = cssRect(box)
             setPlace((current) => {
-                const next = clampPlace(current, paneRect, rect, topMin)
+                const next = clampPlace(current, paneRect, rect, topMin, bottomMinOf(box))
                 return samePlace(next, current) ? current : next
             })
         }
@@ -355,7 +370,7 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, on
                 data-testid="computer-mini-pill"
                 onClick={() => fold(false)}
                 className="absolute z-[30] flex max-w-[260px] items-center gap-2 rounded-full border border-[#313131] bg-[#1F1F1F] py-1 pl-1 pr-3 text-[11.5px] text-[#D6D5D4] shadow-[0_6px_16px_rgba(0,0,0,0.35)] transition-colors hover:bg-[#262626] hover:text-[#EDEDEF] outline-none focus-visible:border-white/15 cursor-pointer font-sans"
-                style={placeStyle(place)}
+                style={{ ...(isPhone && SAFE_BOTTOM_STYLE), ...placeStyle(place) }}
             >
                 {/* the screen's last picture; with none yet, a grey screen mark (not a black blot) */}
                 <span className="relative flex h-[22px] w-[34px] shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#2A2A2A] text-[#8E8D8C]">
@@ -405,7 +420,7 @@ const MiniWindow: React.FC<ComputerMiniWindowProps> = ({ sessionId, lastStep, on
                 }
             }}
             className="group absolute z-[30] overflow-hidden rounded-[8px] border border-[#333] bg-black shadow-[0_10px_26px_rgba(0,0,0,0.65)] cursor-pointer select-none touch-none outline-none focus-visible:border-[#555] font-sans"
-            style={{ width, height, ...placeStyle(place) }}
+            style={{ width, height, ...(isPhone && SAFE_BOTTOM_STYLE), ...placeStyle(place) }}
         >
             {picture && (
                 <img

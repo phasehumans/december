@@ -772,6 +772,63 @@ describe('the small window on other tabs (DT3-A)', () => {
         }
     })
 
+    test('D3-A: on a phone it starts above the iPhone home bar, and a drag stays above it', () => {
+        const realMatchMedia = window.matchMedia
+        window.matchMedia = ((query: string) => ({
+            matches: query.includes('max-width'),
+            media: query,
+            onchange: null,
+            addEventListener: () => {},
+            removeEventListener: () => {},
+            addListener: () => {},
+            removeListener: () => {},
+            dispatchEvent: () => false,
+        })) as unknown as typeof window.matchMedia
+        // happy-dom has no env(): the box's variable reads as the 34 px of an iPhone
+        const readStyle = window.getComputedStyle.bind(window)
+        spies.push(
+            spyOn(window, 'getComputedStyle').mockImplementation(((element: Element) => {
+                const style = readStyle(element)
+                if (element.getAttribute('data-testid') !== 'computer-mini-window') return style
+                return new Proxy(style, {
+                    get: (target, key) =>
+                        key === 'getPropertyValue'
+                            ? (name: string) =>
+                                  name === '--mini-safe-bottom'
+                                      ? '34px'
+                                      : target.getPropertyValue(name)
+                            : Reflect.get(target, key),
+                })
+            }) as typeof window.getComputedStyle),
+            spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+                this: HTMLElement
+            ) {
+                const isBox = this.getAttribute('data-testid') === 'computer-mini-window'
+                return new DOMRect(0, 0, isBox ? 132 : 390, isBox ? 100 : 700)
+            })
+        )
+        try {
+            render(
+                <ComputerMiniWindow
+                    sessionId={SESSION}
+                    machineStatus="ready"
+                    lastStep={null}
+                    onOpen={() => {}}
+                />
+            )
+            const mini = screen.getByTestId('computer-mini-window')
+            expect(mini.style.bottom).toBe('34px')
+            fireEvent.pointerDown(mini, { button: 0, clientX: 300, clientY: 600 })
+            fireEvent.pointerMove(mini, { clientX: 300, clientY: 540 })
+            expect(mini.style.bottom).toBe('94px')
+            fireEvent.pointerMove(mini, { clientX: 300, clientY: 690 })
+            fireEvent.pointerUp(mini, { clientX: 300, clientY: 690 })
+            expect(mini.style.bottom).toBe('34px')
+        } finally {
+            window.matchMedia = realMatchMedia
+        }
+    })
+
     test('it starts at the bottom right on every tab, as on Artifacts', () => {
         renderWorkspace()
         emitAgentEvent(computerStep('mini-step-6'))

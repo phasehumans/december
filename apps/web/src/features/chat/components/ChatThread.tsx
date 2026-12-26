@@ -7,7 +7,6 @@ import { AssistantTurn } from './AssistantTurn'
 import { ChatMessage } from './ChatMessage'
 import { ChatPromptInput } from './ChatPromptInput'
 import { ChatScrollRuler, USER_MESSAGE_ATTR } from './ChatScrollRuler'
-import { ComputerChatLine } from './ComputerChatLine'
 import { LiveLine } from './LiveLine'
 import { PlanStrip } from './PlanStrip'
 import { NotPushedLine, PullRequestCard, useChatPullRequest } from './PullRequestCard'
@@ -475,12 +474,6 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
                 </button>
             )}
             <QueuedMessages sessionId={projectId} isWorking={isWorking} />
-            {/* MB5-B: the agent uses the computer; phones only (the hidden desktop chat of a
-                phone page does not show it). It sits over the notice and the plan, which are
-                joined to the box */}
-            {mode === 'mobile' && (
-                <ComputerChatLine sessionId={projectId} isGenerating={isGenerating} />
-            )}
             {/* a notice and the plan sit on the box like the strip under the Home box: their
                 bottom edge tucks behind its top */}
             {!isPlanReady && notice}
