@@ -82,7 +82,9 @@ export function shimmer(
     reduceMotion?: boolean
 ): TextSegment[] {
     if (reduceMotion || reduced) return [{ text: value, style: { fg: base } }]
-    const n = value.length
+    // By characters, not UTF-16 units: a thought can hold an emoji
+    const chars = [...value]
+    const n = chars.length
     const pos = (Math.floor(Math.max(0, elapsed) / 60) % (n + 14)) - 3
     const segments: TextSegment[] = []
     let run = ''
@@ -95,7 +97,7 @@ export function shimmer(
             run = ''
         }
         runColor = color
-        run += value[i]
+        run += chars[i]
     }
     if (run) segments.push({ text: run, style: { fg: runColor } })
     return segments

@@ -1,39 +1,56 @@
 import { describe, expect, it } from 'bun:test'
 
-import { extractThoughtTopic, formatThought } from '../../src/utils/thought'
+import { newestSentence } from '../../src/utils/thought'
 
-describe('formatThought & extractThoughtTopic', () => {
-    it('formats raw thought by stripping markdown scaffolding and list bullets', () => {
-        const raw = `
-### Goal Understanding:
-* **Goal Understanding:** Analyzing the websocket gateway
-* Need to review socket handlers
-`
-        const cleaned = formatThought(raw)
-        expect(cleaned).toContain('Analyzing the websocket gateway')
-        expect(cleaned).toContain('Need to review socket handlers')
-        expect(cleaned).not.toContain('###')
-        expect(cleaned).not.toContain('**')
+describe('newestSentence', () => {
+    it('is empty until a sentence is complete, never half of one (C1)', () => {
+        expect(newestSentence('')).toBe('')
+        expect(newestSentence('The')).toBe('')
+        expect(newestSentence('The token is read too')).toBe('')
+        expect(newestSentence('The token is read too early. Now')).toBe(
+            'The token is read too early'
+        )
+        expect(newestSentence('The token is read too early\nNow')).toBe(
+            'The token is read too early'
+        )
     })
 
-    it('extracts concise topic sentence and lowercases leading character', () => {
-        const raw = `
-Let me check the implementation of token verification.
-I need to inspect the auth headers in the request.
-`
-        const topic = extractThoughtTopic(raw)
-        expect(topic).toBe('inspect the auth headers in the request')
+    it('keeps file names whole, also when the text stops at their dot (E1)', () => {
+        const first = 'The test is slow. Look at session.'
+        expect(newestSentence(first)).toBe('The test is slow')
+        expect(newestSentence(`${first}ts to see where it loads. `)).toBe(
+            'Look at session.ts to see where it loads'
+        )
+        expect(newestSentence('Use a cache, e.g. redis or v1.2 of it. ')).toBe(
+            'Use a cache, e.g. redis or v1.2 of it'
+        )
     })
 
-    it('truncates very long topics exceeding max length', () => {
-        const raw =
-            'I need to thoroughly investigate the exact mechanism through which the credentials are refreshed across all providers'
-        const topic = extractThoughtTopic(raw)
-        expect(topic.length).toBeLessThanOrEqual(48)
-        expect(topic.endsWith('…')).toBe(true)
+    it('takes the last sentence at the end of the text once it has stopped', () => {
+        const text = 'The fix is in place. Run the auth tests.'
+        expect(newestSentence(text)).toBe('The fix is in place')
+        expect(newestSentence(text, true)).toBe('Run the auth tests')
+        expect(newestSentence('The fix is in place. Run the', true)).toBe('The fix is in place')
     })
 
-    it('returns empty string for empty input', () => {
-        expect(extractThoughtTopic('')).toBe('')
+    it('shows a heading until the first sentence after it is complete (E2)', () => {
+        expect(newestSentence('**Checking the ses')).toBe('')
+        expect(newestSentence('## Checking the ses')).toBe('')
+        expect(newestSentence('**Checking the session**')).toBe('Checking the session')
+        expect(newestSentence('## Checking the session\n\nThe token')).toBe('Checking the session')
+        expect(newestSentence('**Checking the session**\n\nThe token is early. ')).toBe(
+            'The token is early'
+        )
+    })
+
+    it('removes markdown marks, skips code and very short pieces', () => {
+        expect(newestSentence('- Read `session.ts` **first**\n')).toBe('Read session.ts first')
+        expect(newestSentence('2. Run the tests\n')).toBe('Run the tests')
+        expect(newestSentence('Look at this code:\n```ts\nconst a = 1\nfoo.bar()\n')).toBe(
+            'Look at this code'
+        )
+        expect(newestSentence('The token is early. Right. ')).toBe('The token is early')
+        expect(newestSentence('Is the token stale? ')).toBe('Is the token stale?')
+        expect(newestSentence('令牌读取得太早了。现在')).toBe('令牌读取得太早了')
     })
 })

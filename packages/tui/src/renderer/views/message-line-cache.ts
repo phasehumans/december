@@ -55,10 +55,10 @@ export const INTERRUPT_MARKER = 'Interrupted · What should December do instead?
 const MAX_DIFF_ROWS = 12
 /** Rows of a new file shown under its step (S6) */
 const MAX_NEW_FILE_ROWS = 8
-/** Most rows a thought takes in the chat; the rest is in the full view (TX1-A) */
-const MAX_THOUGHT_ROWS = 5
-
-/** What the chat shows of the model's thoughts: up to 5 rows, all of it, or nothing (H2-A) */
+/**
+ * Where the model's thoughts show: short is the newest sentence in the loader, full is the
+ * whole text in the chat, off is nowhere (V1-A)
+ */
 export type ThinkingDisplay = 'short' | 'full' | 'off'
 
 export interface LayoutOptions {
@@ -97,41 +97,26 @@ function isAttachedNotice(m: MessageItem | undefined): boolean {
     )
 }
 
-/** Messages that draw nothing in the chat: plan updates (L19), and thoughts that are off or empty */
+/** Messages that draw nothing in the chat: plan updates (L19), and thoughts outside full */
 function isHidden(m: MessageItem, thinking: ThinkingDisplay): boolean {
     if (m.role === 'thinking') {
-        return thinking === 'off' || thoughtParagraphs(m.content || m.text || '').length === 0
+        return thinking !== 'full' || thoughtParagraphs(m.content || m.text || '').length === 0
     }
     return isToolMessage(m) && kindOf(m) === 'plan'
 }
 
 /**
  * A thought in the model's own words (TX): italic, at the left edge, mid grey while it comes
- * in and dark grey after. Short shows the first rows as one text, full keeps the paragraphs.
+ * in and dark grey after.
  */
-function thoughtLines(msg: MessageItem, width: number, thinking: ThinkingDisplay): FormattedLine[] {
+function thoughtLines(msg: MessageItem, width: number): FormattedLine[] {
     const style = {
         fg: msg.isStreaming ? THEME.colors.muted : THEME.colors.dim,
         italic: true,
     }
     const paragraphs = thoughtParagraphs(sanitizeText(msg.content || msg.text || ''))
     const room = Math.max(10, width - THEME.padding.paddingRight)
-    if (thinking === 'full') {
-        return paragraphs.flatMap((text) => wrapSegments([{ text, style }], room))
-    }
-    const rows = wrapSegments([{ text: paragraphs.join(' '), style }], room)
-    if (rows.length <= MAX_THOUGHT_ROWS) return rows
-    const shown = rows.slice(0, MAX_THOUGHT_ROWS)
-    const lastRow = shown[MAX_THOUGHT_ROWS - 1]!
-    const last = lastRow.map((seg) => seg.text).join('')
-    shown[MAX_THOUGHT_ROWS - 1] = [
-        {
-            text: `${sliceToWidth(last, room - 1).trimEnd()}…`,
-            style,
-            wrap: lineWrap(lastRow),
-        },
-    ]
-    return shown
+    return paragraphs.flatMap((text) => wrapSegments([{ text, style }], room))
 }
 
 function truncate(text: string, max: number): string {
@@ -1244,7 +1229,11 @@ export class MessageLineCache {
 
     private thinking: ThinkingDisplay = 'short'
 
-    /** Sets what the chat shows of the thoughts (H2-A) */
+    get thinkingDisplay(): ThinkingDisplay {
+        return this.thinking
+    }
+
+    /** Sets where the thoughts show (V1-A) */
     setThinkingDisplay(value: ThinkingDisplay): void {
         if (value === this.thinking) return
         this.thinking = value
@@ -1389,7 +1378,7 @@ export class MessageLineCache {
             }
             if (m.role === 'thinking') {
                 blocks.push({
-                    lines: thoughtLines(m, width, this.thinking),
+                    lines: thoughtLines(m, width),
                     isStep: false,
                     isThought: true,
                 })

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 
+import { stringWidth } from '../../src/renderer/cell'
 import {
     ActivityTracker,
     activitySentence,
@@ -246,10 +247,13 @@ describe('activity line (L0)', () => {
     })
 
     it('names a quiet provider only after 45 seconds, in grey (W2-A)', () => {
-        const at = (over: Partial<ActivityInput>) =>
-            new ActivityTracker().getLines(input(over), 100)[0]!
-        expect(text(at({ now: T0 + 9000, firstTokenAt: 0, lastActivityAt: 0 }))).toBe(
-            '✱ Thinking…  9s'
+        const tracker = new ActivityTracker()
+        const at = (over: Partial<ActivityInput>) => tracker.getLines(input(over), 100)[0]!
+        // T2-A: the time of "Thinking" comes after 10 seconds
+        at({ now: T0, firstTokenAt: 0, lastActivityAt: 0 })
+        expect(text(at({ now: T0 + 9000, firstTokenAt: 0, lastActivityAt: 0 }))).toBe('✱ Thinking…')
+        expect(text(at({ now: T0 + 10_000, firstTokenAt: 0, lastActivityAt: 0 }))).toBe(
+            '✱ Thinking…  10s'
         )
         expect(text(at({ now: T0 + 64_000, lastActivityAt: T0 + 40_000 }))).toBe(
             '✱ Thinking…  1m 04s'
@@ -302,23 +306,90 @@ describe('activity line (L0)', () => {
         expect(lines[0]![0]!.style?.fg).toBe(THEME.colors.warning)
     })
 
-    it('says only "Thinking" while a thought comes in: its text is in the chat (TX2-A)', () => {
-        const lines = new ActivityTracker().getLines(
-            input({
-                messages: [
-                    { role: 'user', content: 'x' },
-                    {
-                        role: 'thinking',
-                        content: '**Session TTL**\nThe TTL is set in createSession.',
-                        isStreaming: true,
-                    },
-                ],
-                now: T0 + 10_000,
-                lastActivityAt: T0 + 9000,
-            }),
-            100
-        )
-        expect(lines.map(text)).toEqual(['✱ Thinking…  10s'])
+    describe('the thought in the loader (L1-B)', () => {
+        const FIRST = 'The token is read too early.'
+        const SECOND = 'Await the refresh first.'
+        const thinking = (content: string): MessageItem => ({
+            role: 'thinking',
+            content,
+            isStreaming: true,
+        })
+        /** Draws one tracker again and again, as the app does */
+        const live = (width = 100) => {
+            const tracker = new ActivityTracker()
+            return (at: number, messages: MessageItem[], over: Partial<ActivityInput> = {}) => {
+                const now = T0 + at
+                const all = [{ role: 'user', content: 'x' }, ...messages]
+                return tracker
+                    .getLines(input({ messages: all, now, lastActivityAt: now, ...over }), width)
+                    .map(text)
+            }
+        }
+
+        it('shows each complete sentence for 2.5 seconds, with no time', () => {
+            const draw = live()
+            const msg = thinking('The token')
+            expect(draw(4000, [msg])).toEqual(['✱ Thinking…'])
+            msg.content = `${FIRST} Await`
+            expect(draw(5000, [msg])).toEqual(['✱ The token is read too early…'])
+            msg.content = `${FIRST} ${SECOND} Then`
+            expect(draw(6000, [msg])).toEqual(['✱ The token is read too early…'])
+            expect(draw(7500, [msg])).toEqual(['✱ Await the refresh first…'])
+            // two minutes in one thought: still no time and no "still on it"
+            expect(draw(150_000, [msg])).toEqual(['✱ Await the refresh first…'])
+        })
+
+        it('shows the last sentence when the thought has stopped', () => {
+            const draw = live()
+            const msg = thinking(FIRST)
+            expect(draw(1000, [msg])).toEqual(['✱ Thinking…'])
+            expect(draw(1500, [msg])).toEqual(['✱ The token is read too early…'])
+        })
+
+        it('gives its place to the words of a step, and does not come back after it (K1-B)', () => {
+            const draw = live()
+            const msg = thinking(`${FIRST} `)
+            draw(4000, [msg])
+            const step = running('edit_file', { path: 'src/a.ts' })
+            expect(draw(5000, [msg, step])).toEqual(['✱ Editing src/a.ts…  5s'])
+            step.toolCall!.status = 'success'
+            expect(draw(6000, [msg, step])).toEqual(['✱ Thinking…'])
+        })
+
+        it('is cut at the edge of the window, by columns (C2-B)', () => {
+            const long = `${'The token is read too early '.repeat(6).trim()}. `
+            const line = live(40)(4000, [thinking(long)])[0]!
+            expect(line).toHaveLength(40)
+            expect(line.endsWith('…')).toBe(true)
+            const wide = live(20)(4000, [thinking('令牌读取得太早了所以测试失败。')])[0]!
+            expect(stringWidth(wide)).toBeLessThanOrEqual(20)
+        })
+
+        it('has no step of the plan beside it: the plan is under it', () => {
+            const items = [
+                { text: 'one', status: 'in_progress' as const },
+                { text: 'two', status: 'pending' as const },
+            ]
+            const lines = live()(4000, [thinking(`${FIRST} `)], { seededPlan: items })
+            expect(lines[0]).toBe('✱ The token is read too early…')
+            expect(lines).toHaveLength(3)
+        })
+
+        it('says only "Thinking" when the thoughts show in the chat or nowhere (V1-A)', () => {
+            const draw = live()
+            const over = { hideThought: true }
+            expect(draw(4000, [thinking(`${FIRST} `)], over)).toEqual(['✱ Thinking…'])
+            expect(draw(14_000, [thinking(`${FIRST} `)], over)).toEqual(['✱ Thinking…  14s'])
+        })
+
+        it('names a quiet provider in place of an old thought', () => {
+            const draw = live()
+            const msg = thinking(`${FIRST} `)
+            draw(4000, [msg])
+            expect(draw(60_000, [msg], { lastActivityAt: T0 + 4000 })).toEqual([
+                '✱ Thinking…  1m 00s · no reply for 56s',
+            ])
+        })
     })
 
     it('adds "still on it" after 2 minutes in one phase (W5.4)', () => {
@@ -467,11 +538,9 @@ describe('activity line (L0)', () => {
                     100
                 )[0]
             )
-        expect(at(['done', 'in_progress', 'pending', 'pending'])).toBe(
-            '✱ Thinking…  12s · step 2 of 4'
-        )
-        expect(at(['done', 'done'])).toBe('✱ Thinking…  12s')
-        expect(at(['in_progress'])).toBe('✱ Thinking…  12s')
+        expect(at(['done', 'in_progress', 'pending', 'pending'])).toBe('✱ Thinking…  step 2 of 4')
+        expect(at(['done', 'done'])).toBe('✱ Thinking…')
+        expect(at(['in_progress'])).toBe('✱ Thinking…')
     })
 
     it('keeps the words of a thought and removes only markdown marks (TX6)', () => {

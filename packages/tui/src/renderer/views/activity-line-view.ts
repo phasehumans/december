@@ -1,5 +1,6 @@
 import { THEME } from '../../theme'
 import { toRelativePath } from '../../utils/terminal-link'
+import { newestSentence } from '../../utils/thought'
 import {
     agentRole,
     classifyTool,
@@ -84,6 +85,8 @@ export interface ActivityInput {
     retry?: RetryInfo
     /** Checklist from an approved /plan, shown until the agent sends update_plan (F2) */
     seededPlan?: PlanItem[]
+    /** The thoughts show in the chat or nowhere, so the loader only says "Thinking" (V1-A) */
+    hideThought?: boolean
     reduceMotion?: boolean
     /** CJK locales draw some glyphs 2 cells wide, so the glyph set changes */
     wideAmbiguous?: boolean
@@ -98,6 +101,12 @@ const STAR_FRAMES_NARROW = ['.', '*', '✱', '✲', '✱', '*']
 const QUIET_MS = 45_000
 const LONG_PHASE_MS = 120_000
 const DETAIL_REFRESH_MS = 12_000
+/** A thought sentence stays at least this long, so it can be read */
+const THOUGHT_HOLD_MS = 2_500
+/** A thought that did not grow for this long has a complete last sentence */
+const THOUGHT_SETTLED_MS = 400
+/** "Thinking" with no thought to show gets its time after this long (T2-A) */
+const THINKING_TIME_MS = 10_000
 
 /** W1-D: a plain sentence for the phase */
 export function activitySentence(phase: ActivityPhase, detail?: string): string {
@@ -472,6 +481,17 @@ export class ActivityTracker {
     /** The sentence on screen and when it came, so its shimmer starts at the first letter (S3) */
     private sentence = ''
     private sentenceSince = 0
+    /** The thought sentence in the loader and when it came (L1-B) */
+    private thought = ''
+    private thoughtSince = 0
+    /** The live thought as last read, so its text is only split when it changes */
+    private thoughtSeen: {
+        message: MessageItem
+        length: number
+        at: number
+        settled: boolean
+    } | null = null
+    private newestThought = ''
     /** Plan steps seen as not done, and when each one was ticked after that (S5) */
     private planOpen = new Set<string>()
     private planDoneAt = new Map<string, number>()
@@ -485,6 +505,14 @@ export class ActivityTracker {
         this.phaseSince = 0
         this.detail = undefined
         this.detailSince = 0
+        this.clearThought()
+    }
+
+    private clearThought(): void {
+        this.thought = ''
+        this.thoughtSince = 0
+        this.thoughtSeen = null
+        this.newestThought = ''
     }
 
     /** Every line of the activity block: the activity line, the plan, queued messages */
@@ -522,6 +550,8 @@ export class ActivityTracker {
             this.detail = detected.detail
             this.detailSince = now
         }
+
+        this.updateThought(input, detected.phase)
 
         const plan = currentPlan(input.messages)
         const items = plan.length > 0 ? plan : (input.seededPlan ?? [])
@@ -575,6 +605,33 @@ export class ActivityTracker {
         return { turn: lines, queued: queuedLines }
     }
 
+    /**
+     * The sentence the loader shows of the live thought. It is always complete (C1), it goes
+     * when a step starts (K1-B), and the next one takes its place at once (M1-B).
+     */
+    private updateThought(input: ActivityInput, phase: ActivityPhase): void {
+        const { now } = input
+        const last = input.messages[input.messages.length - 1]
+        if (phase !== 'thinking' || input.hideThought || last?.role !== 'thinking') {
+            this.clearThought()
+            return
+        }
+        const content = last.content || last.text || ''
+        let seen = this.thoughtSeen
+        if (!seen || seen.message !== last || seen.length !== content.length) {
+            seen = { message: last, length: content.length, at: now, settled: false }
+            this.thoughtSeen = seen
+            this.newestThought = newestSentence(content)
+        } else if (!seen.settled && now - seen.at >= THOUGHT_SETTLED_MS) {
+            seen.settled = true
+            this.newestThought = newestSentence(content, true)
+        }
+        if (!this.newestThought || this.newestThought === this.thought) return
+        if (this.thought && now - this.thoughtSince < THOUGHT_HOLD_MS) return
+        this.thought = this.newestThought
+        this.thoughtSince = now
+    }
+
     private activityLine(
         input: ActivityInput,
         phase: ActivityPhase,
@@ -611,11 +668,17 @@ export class ActivityTracker {
 
         let sentence = activitySentence(
             phase,
-            // The thought itself is in the chat, so the line does not repeat its topic (TX2-A)
             phase === 'retrying' || phase === 'thinking' ? undefined : this.detail
         )
         if (phase === 'thinking' && noTokenYet && input.isColdStart && !quiet)
             sentence = 'Warming up'
+        // L1-B: the thought is the sentence, cut at the edge (C2-B), with nothing beside it (T1).
+        // A quiet provider goes first: then the thought is old
+        const thought = quiet ? '' : this.thought
+        if (thought) {
+            const room = Math.max(10, width) - 3
+            sentence = stringWidth(thought) > room ? sliceToWidth(thought, room) : thought
+        }
         // a lost connection says so while it waits. The try itself does not know yet
         const networkRetry = phase === 'retrying' && retry?.network ? retry : undefined
         const trying = (networkRetry?.nextAt ?? 0) <= now
@@ -625,7 +688,11 @@ export class ActivityTracker {
         // L11: a retry names its reason after the sentence, then the countdown and attempt
         const detailText =
             phase === 'retrying' && retry && !networkRetry ? ` · ${retry.reason}` : ''
-        if (activeMs >= 3000 && phase !== 'retrying') meta.push(formatElapsed(activeMs))
+        const showTime =
+            phase === 'thinking'
+                ? quiet || now - this.phaseSince >= THINKING_TIME_MS
+                : activeMs >= 3000 && phase !== 'retrying'
+        if (showTime) meta.push(formatElapsed(activeMs))
         if (phase === 'retrying' && retry) {
             if (retry.nextAt !== undefined && !(networkRetry && trying)) {
                 meta.push(`next try in ${Math.max(0, Math.ceil((retry.nextAt - now) / 1000))}s`)
@@ -652,8 +719,8 @@ export class ActivityTracker {
         const glyphWidth = 2
         const fits = (s: string, m: string) =>
             glyphWidth + s.length + 1 + detailText.length + (m ? 2 + m.length : 0) <= available
-        let metaText = meta.join(' · ')
-        if (!fits(sentence, metaText)) {
+        let metaText = thought ? '' : meta.join(' · ')
+        if (!thought && !fits(sentence, metaText)) {
             const room =
                 available -
                 glyphWidth -
@@ -690,7 +757,12 @@ export class ActivityTracker {
         }
         return [
             { text: `${glyph} `, style: { fg: warn ? THEME.colors.warning : THEME.colors.brand } },
-            ...shimmer(`${sentence}…`, now - this.sentenceSince, base, input.reduceMotion),
+            ...shimmer(
+                /[?!]$/.test(sentence) ? sentence : `${sentence}…`,
+                now - this.sentenceSince,
+                base,
+                input.reduceMotion
+            ),
             ...(detailText ? [{ text: detailText, style: { fg: THEME.colors.dim } }] : []),
             ...(metaText ? [{ text: `  ${metaText}`, style: { fg: THEME.colors.dim } }] : []),
         ]

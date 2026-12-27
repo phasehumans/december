@@ -726,7 +726,7 @@ export interface DifferentialAppOptions extends DifferentialScreenOptions {
     promptHistory?: PromptHistory
     /** Ctrl+G: opens the text in the user's editor; the result replaces the prompt (C3) */
     onEditPrompt?: (text: string) => Promise<string>
-    /** What the chat shows of the model's thoughts; unset means short (H2-A) */
+    /** Where the model's thoughts show; unset means short, in the loader (V1-A) */
     showThinking?: ThinkingDisplay
     /** #617: December waits on the user, or a long turn finished (runs the Notification hook) */
     onAttention?: (event: AttentionEvent) => void
@@ -1895,7 +1895,7 @@ export class DifferentialApp {
         this.lastStreamActivityAt = Date.now()
     }
 
-    /** What the chat shows of the model's thoughts (the "Show thinking" setting, H2-A) */
+    /** Where the model's thoughts show (the "Show thinking" setting, V1-A) */
     setThinkingDisplay(value: ThinkingDisplay): void {
         this.lineCache.setThinkingDisplay(value)
         this.render()
@@ -10672,6 +10672,7 @@ export class DifferentialApp {
                 contextTokens: this.getEffectiveContextTokens(),
                 retry: this.retryInfo,
                 seededPlan: this.seededPlan?.items,
+                hideThought: this.lineCache.thinkingDisplay !== 'short',
                 reduceMotion: Boolean(process.env.NO_COLOR || process.env.DECEMBER_REDUCE_MOTION),
                 wideAmbiguous: /^(zh|ja|ko)/i.test(locale),
             },

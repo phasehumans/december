@@ -1,99 +1,4 @@
-/**
- * Clean up and extract concise thought topics from raw model thinking strings.
- * Ported from the React & Ink bot message component.
- */
-
-export function formatThought(raw: string): string {
-    if (!raw) return ''
-
-    const lines = raw.split(/\r?\n/)
-    const cleanedLines: string[] = []
-
-    for (const line of lines) {
-        let trimmed = line.trim()
-        if (!trimmed) continue
-
-        // 1. Strip section scaffolding labels like:
-        //    *  **Goal Understanding:** ...
-        //    *  **Goal Understanding**: ...
-        //    **Goal Understanding:** ...
-        //    ### Goal Understanding: ...
-        //    * Goal Understanding: ...
-        trimmed = trimmed
-            .replace(/^[*•-]*\s*\*\*([^*]+)\*\*:?\s*/i, '')
-            .replace(/^#{1,4}\s*([^:\n]+):?\s*/i, '')
-            .replace(
-                /^[*•-]*\s*(?:goal understanding|analysis|next steps|approach|plan|execution plan|thoughts?|reasoning):\s*/i,
-                ''
-            )
-
-        // If the line was ONLY a standalone header with no subsequent text on that line, skip it
-        if (!trimmed) continue
-
-        // 2. Strip leading list bullet markers and numbered list markers
-        trimmed = trimmed.replace(/^[*•-]+\s*/, '')
-        trimmed = trimmed.replace(/^\d+[.)]\s*/, '')
-
-        // 3. Strip unparsed bold / italic markdown tags while preserving backticks
-        trimmed = trimmed.replace(/\*\*([^*]+)\*\*/g, '$1')
-        trimmed = trimmed.replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, '$1')
-
-        trimmed = trimmed.trim()
-        if (trimmed) {
-            cleanedLines.push(trimmed)
-        }
-    }
-
-    return cleanedLines.join('\n')
-}
-
-export function extractThoughtTopic(raw: string): string {
-    if (!raw) return ''
-    const cleaned = formatThought(raw)
-    if (!cleaned) return ''
-
-    const lines = cleaned
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter(Boolean)
-    if (lines.length === 0) return ''
-
-    let current = lines[lines.length - 1]!
-    if (current.length < 5 && lines.length > 1) {
-        current = lines[lines.length - 2]!
-    }
-
-    const sentences = current
-        .split(/(?<=[.!?])\s+/)
-        .map((s) => s.trim())
-        .filter(Boolean)
-    if (sentences.length > 0) {
-        current = sentences[sentences.length - 1]!
-    }
-
-    current = current
-        .replace(/^[^a-zA-Z0-9]+/, '')
-        .replace(/[.:;,]+$/, '')
-        .trim()
-    current = current
-        .replace(/^(?:line \d+|step \d+):\s*/i, '')
-        .replace(
-            /^(?:first(?:ly)?|now|next|then|so)?\s*,?\s*(?:i am|i'm|i need to|i should|i will|i want to|let's|let me|we need to|we should|thinking about|going to)\s+/i,
-            ''
-        )
-        .trim()
-
-    if (current) {
-        current = current.charAt(0).toLowerCase() + current.slice(1)
-    }
-
-    const MAX_TOPIC_LEN = 48
-    if (current.length > MAX_TOPIC_LEN) {
-        current = current.substring(0, MAX_TOPIC_LEN - 1) + '…'
-    }
-
-    return current
-}
+import { sanitizeText, stringWidth } from '../renderer/cell'
 
 /** A heading on its own line: "**Check the session**" or "## Check the session" */
 const THOUGHT_HEADING = /^(?:\*\*([^*]+)\*\*:?|#{1,6}\s+(.+))$/
@@ -121,4 +26,56 @@ export function thoughtParagraphs(raw: string): string[] {
     }
     if (heading) out.push(heading)
     return out
+}
+
+/** A sentence ends at a mark with a space after it, so "session.ts" stays whole (E1) */
+const SENTENCE_END = /[.!?]+["'”’)\]]*(?=\s)|[。！？]+/g
+/** A dot after one of these does not end a sentence */
+const ABBREVIATION = /(?:^|[\s(])(?:e\.g|i\.e|vs|etc|cf|approx|no)\.$/i
+/** Shorter pieces ("Right.", "Hmm...") say nothing alone */
+const MIN_SENTENCE_WIDTH = 8
+
+/**
+ * The newest complete sentence of a thought, for the loader (L1-B, C1). A line break also ends
+ * a sentence, and a heading counts as one (E2). A dot at the very end of the text can be the
+ * middle of a file name that still comes in, so it only counts when `settled` says that the
+ * text has stopped. '' when no sentence is complete yet.
+ */
+export function newestSentence(raw: string, settled = false): string {
+    const lines = sanitizeText(raw).split(/\r?\n/)
+    let newest = ''
+    let inCode = false
+    const take = (piece: string) => {
+        const text = piece.trim().replace(/[.:;,…。\s]+$/, '')
+        if (stringWidth(text) >= MIN_SENTENCE_WIDTH) newest = text
+    }
+    lines.forEach((line, i) => {
+        const trimmed = line.trim()
+        if (trimmed.startsWith('```')) {
+            inCode = !inCode
+            return
+        }
+        if (inCode || !trimmed) return
+        const open = i === lines.length - 1
+        const heading = THOUGHT_HEADING.exec(trimmed)
+        if (heading) {
+            // "## Check the" can still grow; "**Check the session**" is closed
+            if (heading[1] || !open || settled) take(heading[1] ?? heading[2] ?? '')
+            return
+        }
+        // The end of the line stays: a space after the last dot ends the sentence
+        const text = line
+            .replace(/^\s*(?:[*•-]\s+|\d+[.)]\s+|#{1,6}\s+)/, '')
+            .replace(/\*\*|`/g, '')
+        let from = 0
+        for (const end of text.matchAll(SENTENCE_END)) {
+            const to = end.index + end[0].length
+            if (ABBREVIATION.test(text.slice(from, to))) continue
+            take(text.slice(from, to))
+            from = to
+        }
+        const rest = text.slice(from)
+        if (!open || (settled && /[.!?]["'”’)\]]*$/.test(rest))) take(rest)
+    })
+    return newest
 }

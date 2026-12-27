@@ -71,10 +71,15 @@ describe('MessageLineCache', () => {
             tool('1', 'read_file', { path: 'src/a.ts' }),
             { role: 'assistant', content: 'Because.' },
         ]
+        const fullCache = () => {
+            const cache = new MessageLineCache()
+            cache.setThinkingDisplay('full')
+            return cache
+        }
         const thought = (lines: FormattedLine[]) => lines.filter((l) => l[0]?.style?.italic)
 
         it('shows the words of the model in italic at the left edge, with the steps under it', () => {
-            const lines = new MessageLineCache().getLines(
+            const lines = fullCache().getLines(
                 turn('**Session TTL source**\nLet me look at session.ts first.'),
                 80
             )
@@ -88,19 +93,19 @@ describe('MessageLineCache', () => {
         })
 
         it('is brighter while it comes in', () => {
-            const lines = new MessageLineCache().getLines(
-                turn('Let me look.', true).slice(0, 2),
-                80,
-                { liveTurn: true }
-            )
+            const lines = fullCache().getLines(turn('Let me look.', true).slice(0, 2), 80, {
+                liveTurn: true,
+            })
             expect(thought(lines)[0]![0]!.style?.fg).toBe(THEME.colors.muted)
         })
 
-        it('cuts a long thought at 5 rows, and shows all of it or nothing when set so', () => {
+        it('is in the chat only when set to full (D1-A, V1-A)', () => {
             const cache = new MessageLineCache()
-            const short = textOf(thought(cache.getLines(turn(long), 80)))
-            expect(short).toHaveLength(5)
-            expect(short[4]!.endsWith('…')).toBe(true)
+            expect(textOf(cache.getLines(turn(long), 80)).slice(2, 5)).toEqual([
+                '● Read src/a.ts',
+                '',
+                'Because.',
+            ])
             cache.setThinkingDisplay('full')
             const full = textOf(thought(cache.getLines(turn(long), 80)))
             expect(full.map((l) => l.trim()).join(' ')).toBe(long)
@@ -109,7 +114,7 @@ describe('MessageLineCache', () => {
         })
 
         it('never changes a row that is drawn while the thought grows', () => {
-            const cache = new MessageLineCache()
+            const cache = fullCache()
             let before: string[] = []
             for (let n = 40; n <= long.length; n += 40) {
                 const rows = textOf(

@@ -158,7 +158,9 @@ describe('Mouse selection (model)', () => {
                 },
                 { role: 'error', content: 'Something failed', cause: 'the cause', hint: 'a hint' },
             ]
-            const lines = new MessageLineCache().getLines(messages, 50, { now: 0 })
+            const cache = new MessageLineCache()
+            cache.setThinkingDisplay('full')
+            const lines = cache.getLines(messages, 50, { now: 0 })
             const rows = drawn(lines)
             expect(rows.some((row) => row.startsWith(`${THEME.glyphs.step} `))).toBe(true)
             expect(rows.some((row) => row.startsWith('      '))).toBe(true)

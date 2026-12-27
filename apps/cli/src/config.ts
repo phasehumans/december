@@ -220,7 +220,7 @@ export interface DecemberConfig {
     accountMemory?: boolean
     /** #706: a signed-in session loads the skills of the account; unset means on */
     accountSkills?: boolean
-    /** H2-A: how much of the model's thoughts the chat shows; unset means short */
+    /** V1-A: the model's thoughts in the loader (short), in the chat (full) or nowhere; unset means short */
     showThinking?: 'short' | 'full' | 'off'
     mcpServers?: Record<string, any>
     customBaseUrl?: string

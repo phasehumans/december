@@ -2892,8 +2892,8 @@ describe('Interactive Differential TUI Views (Renderer)', () => {
                 '\n'
             )
             expect(text).toContain('● Read src/index.ts')
-            // A thought is text in the chat (TX)
-            expect(text).toContain('analyzing token expiration threshold')
+            // A thought is in the loader, not in the chat (L1-B)
+            expect(text).not.toContain('analyzing token expiration threshold')
         })
 
         it('renders the user prompt in regular text on the surface band', () => {
