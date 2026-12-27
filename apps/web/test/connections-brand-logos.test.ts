@@ -4,6 +4,7 @@ import { describe, expect, test } from 'bun:test'
 import {
     BRAND_LOGOS,
     LIGHT_LOGO_FILL,
+    LOGOS,
     PLUGIN_ICONS,
     logoFill,
     logoForCatalogName,
@@ -96,5 +97,18 @@ describe('tile colours (L-A)', () => {
             if (art.kind === 'image')
                 expect(art.src.startsWith('data:image/png;base64,')).toBe(true)
         }
+    })
+
+    test('a logo with dark ink is light in its file, so the dark tile shows it (L1-A)', () => {
+        for (const key of ['ref', 'pinecone', 'axiom'] as const) {
+            const art = LOGOS[key]
+            const svg = art.kind === 'image' ? atob(art.src.split(',')[1]!) : ''
+            expect(svg).toContain(`fill="${LIGHT_LOGO_FILL}"`)
+            expect(svg).not.toMatch(/fill="#(1A1A1A|201D1E|000)"/i)
+        }
+        const aws = LOGOS.aws
+        const fills = aws.kind === 'paths' ? aws.paths.map((path) => path.fill) : []
+        expect(fills).toContain(LIGHT_LOGO_FILL)
+        expect(fills).not.toContain('#232F3E')
     })
 })

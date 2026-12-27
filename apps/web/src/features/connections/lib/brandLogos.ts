@@ -22,7 +22,9 @@ import toolLogos from './toolLogos.json'
 
 /** the marks of the marketplace tools: Simple Icons 16.40.0 (CC0), @lobehub/icons-static-svg
  * 1.107.0 (MIT), devicon 2.17.0 (MIT), and the logo files of devin-marketplace (MIT) for the
- * few Simple Icons does not have. each mark belongs to its owner */
+ * few Simple Icons does not have. each mark belongs to its owner. the dark ink of ref, pinecone,
+ * axiom and aws is LIGHT_LOGO_FILL here: a picture is drawn as it is, so on the dark tile it
+ * could not be seen (L1-A of DyMYAPk2WcK7raNLzsjUMH) */
 type ToolLogoKey = keyof typeof toolLogos
 
 type BrandKey =

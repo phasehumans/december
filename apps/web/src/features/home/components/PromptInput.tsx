@@ -15,10 +15,10 @@ import { PromptFooter } from '@/shared/components/ui/PromptFooter'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
-// the home box says what the CLI input says. a phone line holds about 37 characters, so
-// phones get the same thought cut to one line
+// the home box says what the CLI input says. a small phone (320 px)
+// has 202 px for the text, so phones get the same thought cut to one line of 178 px
 const HOME_PLACEHOLDER = 'Ask December to build features, fix bugs, or work on your code…'
-const HOME_PLACEHOLDER_PHONE = 'Ask December to build or fix bugs…'
+const HOME_PLACEHOLDER_PHONE = 'Ask December to build…'
 // with a repo picked the box already says where, so the text asks only for the change
 const REPO_PLACEHOLDER = 'Describe the change…'
 

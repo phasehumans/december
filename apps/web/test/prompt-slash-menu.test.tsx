@@ -224,7 +224,7 @@ describe('home prompt box placeholder', () => {
     test('a phone shows the short line', () =>
         onPhone(() => {
             wrap(<HomeBox />)
-            expect(box().placeholder).toBe('Ask December to build or fix bugs…')
+            expect(box().placeholder).toBe('Ask December to build…')
         }))
 
     test('with a repo picked the text asks for the change', () => {

@@ -31,10 +31,9 @@ const sizeOf = (src: string): string => {
 }
 
 describe('the web app manifest', () => {
-    test('each icon and screen is a file of the size the manifest gives', () => {
+    test('each icon is a file of the size the manifest gives', () => {
         const pictures = [
             ...manifest.icons,
-            ...manifest.screenshots,
             ...manifest.shortcuts.flatMap((shortcut: { icons: object[] }) => shortcut.icons),
         ]
         for (const picture of pictures) {
@@ -60,16 +59,8 @@ describe('the web app manifest', () => {
         ])
     })
 
-    test('the install sheet shows phone screens of one shape (W6)', () => {
-        expect(manifest.screenshots.length).toBeGreaterThanOrEqual(2)
-        for (const screen of manifest.screenshots) {
-            expect(screen.form_factor).toBe('narrow')
-            expect(screen.sizes).toBe(manifest.screenshots[0].sizes)
-            const [width, height] = screen.sizes.split('x').map(Number)
-            // Chrome's limits: each side from 320 to 3840 px, the long side at most 2.3 times the short
-            expect(width).toBeGreaterThanOrEqual(320)
-            expect(height / width).toBeLessThanOrEqual(2.3)
-        }
+    test('has no pictures, so the install window of Chrome stays small', () => {
+        expect(manifest.screenshots).toBeUndefined()
     })
 
     test('a share opens the root with the fields the app reads (H5)', () => {

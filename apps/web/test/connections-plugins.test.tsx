@@ -285,9 +285,7 @@ describe('plugins tab', () => {
         expect(screen.getByText('Picked by December.')).toBeDefined()
         expect(await screen.findByText('Playwright')).toBeDefined()
         expect(screen.getByText('GitHub')).toBeDefined()
-        expect(screen.getByRole('link', { name: 'Open on GitHub ↗' }).getAttribute('href')).toBe(
-            'https://github.com/trydecember/skills'
-        )
+        expect(screen.queryByRole('link', { name: 'Open on GitHub ↗' })).toBeNull()
         expect(shows('Demo')).toBe(false)
         expect(calls.some((call) => call.path === '/connections/plugins/marketplace')).toBe(true)
         expect(describeContents({ skills: [], mcpServers: [] })).toBe('')
@@ -406,7 +404,7 @@ describe('plugins tab', () => {
         renderAt('/settings/connections/plugins')
         await screen.findByText('Playwright')
         fireEvent.click(within(cardOf('Playwright')).getByRole('button', { name: 'Install' }))
-        const confirm = dialog('Install Playwright')
+        const confirm = dialog('Playwright')
         expect(screen.getByText('Plugins can run commands in your sessions.')).toBeDefined()
         // it says where the server runs, and asks for no key
         expect(within(confirm).getByText('Runs npx')).toBeDefined()
@@ -557,32 +555,61 @@ describe('plugins tab', () => {
         expect(within(await rowOf('lint')).getByText('Off')).toBeDefined()
     })
 
-    test('a row opens its details: where each server runs, the secrets, the docs (D1-A)', async () => {
+    test('a row opens the one window: what it adds, its key, the docs (C1-A)', async () => {
         renderAt('/settings/connections/plugins')
         await screen.findByText('GitHub')
         fireEvent.click(cardOf('GitHub'))
-        expect(screen.getByRole('heading', { name: 'GitHub' })).toBeDefined()
-        // A28: the author and the version show once, in Details, not under the title too
-        expect(screen.queryByText('Someone · 1.0.0')).toBeNull()
-        expect(screen.getAllByText('Someone').length).toBe(1)
-        expect(screen.getAllByText('1.0.0').length).toBe(1)
-        expect(screen.getByText('What it adds')).toBeDefined()
-        expect(screen.getByText('Hosted · api.githubcopilot.com')).toBeDefined()
-        expect(screen.getByText('triage-issues')).toBeDefined()
-        expect(screen.getAllByText('GITHUB_PERSONAL_ACCESS_TOKEN').length).toBeGreaterThan(0)
-        expect(await screen.findByText('Not set')).toBeDefined()
-        const docs = screen.getByRole('link', { name: /docs\.example\.com\/github/ })
-        // A14: a long link is cut, it does not squeeze the "Docs" label to nothing: the
-        // label keeps its width, and only the side of the link can shrink
-        expect(docs.className).toContain('truncate')
-        expect(docs.parentElement!.className).toContain('min-w-0')
-        expect(docs.parentElement!.className).toContain('flex-1')
-        const docsLabel = docs.parentElement!.previousElementSibling!
-        expect(docsLabel.textContent).toBe('Docs')
-        expect(docsLabel.className).toContain('shrink-0')
-        expect(docsLabel.className).not.toContain('min-w-0')
+        const box = within(dialog('GitHub'))
+        expect(box.getByText('Hosted · api.githubcopilot.com')).toBeDefined()
+        expect(box.getByText('triage-issues')).toBeDefined()
+        expect(box.getByLabelText('Personal access token').getAttribute('placeholder')).toBe(
+            'GITHUB_PERSONAL_ACCESS_TOKEN'
+        )
+        expect(box.getByRole('link', { name: 'Docs ↗' }).getAttribute('href')).toBe(
+            'https://docs.example.com/github'
+        )
+        // the author, the version and the category are not repeated here
+        for (const text of ['Someone', '1.0.0', 'Testing', 'Details', 'Not set']) {
+            expect(box.queryByText(text)).toBeNull()
+        }
         // looking installs nothing
         expect(writes()).toEqual([])
+    })
+
+    test('a key that is set has no field, and Install works at once', async () => {
+        secrets = [{ id: 's1', name: 'GITHUB_PERSONAL_ACCESS_TOKEN', repoFullName: null }]
+        renderAt('/settings/connections/plugins')
+        await screen.findByText('GitHub')
+        fireEvent.click(cardOf('GitHub'))
+        await waitFor(() => expect(screen.queryByLabelText('Personal access token')).toBeNull())
+        fireEvent.click(within(dialog('GitHub')).getByRole('button', { name: 'Install' }))
+        await waitFor(() =>
+            expect(writes().map((call) => call.path)).toEqual(['/connections/plugins'])
+        )
+    })
+
+    test('optional values stay behind a link, and an empty one is not saved', async () => {
+        const entry = catalogEntry('github')
+        entry.secrets.push(
+            { name: 'GH_HOST', label: 'Host, e.g. github.com', setting: true, optional: true },
+            { name: 'GH_ORG', label: 'Organization', setting: true, optional: true }
+        )
+        catalog = [entry]
+        renderAt('/settings/connections/plugins')
+        await screen.findByText('GitHub')
+        fireEvent.click(cardOf('GitHub'))
+        const box = within(dialog('GitHub'))
+        expect(box.queryByLabelText('GH_HOST')).toBeNull()
+        fireEvent.click(box.getByRole('button', { name: 'Show optional fields' }))
+        expect(box.getAllByText('Optional')).toHaveLength(2)
+        typeInto(box.getByLabelText('Personal access token'), 'k1')
+        typeInto(box.getByLabelText('GH_HOST'), 'git.acme.dev')
+        fireEvent.click(box.getByRole('button', { name: 'Install' }))
+        await waitFor(() => expect(writes()).toHaveLength(2))
+        expect(writes()[0]!.body.secrets).toEqual([
+            { name: 'GITHUB_PERSONAL_ACCESS_TOKEN', value: 'k1' },
+            { name: 'GH_HOST', value: 'git.acme.dev' },
+        ])
     })
 
     test('a marketplace row says nothing about secrets (P4-A)', async () => {
@@ -598,8 +625,8 @@ describe('plugins tab', () => {
         await screen.findByText('GitHub')
         await waitFor(() => expect(calls.some((call) => call.path === '/secrets')).toBe(true))
         fireEvent.click(within(cardOf('GitHub')).getByRole('button', { name: 'Install' }))
-        const confirm = dialog('Install GitHub')
-        const field = within(confirm).getByLabelText('GITHUB_PERSONAL_ACCESS_TOKEN')
+        const confirm = dialog('GitHub')
+        const field = within(confirm).getByLabelText('Personal access token')
         expect(field.getAttribute('type')).toBe('password')
         expect(
             within(confirm).getByRole('link', { name: 'Get a key ↗' }).getAttribute('href')
@@ -639,8 +666,8 @@ describe('plugins tab', () => {
         await screen.findByText('GitHub')
         await waitFor(() => expect(calls.some((call) => call.path === '/secrets')).toBe(true))
         fireEvent.click(within(cardOf('GitHub')).getByRole('button', { name: 'Install' }))
-        const confirm = dialog('Install GitHub')
-        typeInto(within(confirm).getByLabelText('GITHUB_PERSONAL_ACCESS_TOKEN'), 'k')
+        const confirm = dialog('GitHub')
+        typeInto(within(confirm).getByLabelText('Personal access token'), 'k')
         fireEvent.click(within(confirm).getByRole('button', { name: 'Install' }))
         expect((await within(confirm).findByRole('alert')).textContent).toBe(
             'You can keep up to 100 secrets.'
@@ -804,7 +831,6 @@ describe('Plugins with a sign-in', () => {
         catalog = [catalogEntry('notion')]
         renderAt('/settings/connections/plugins')
         fireEvent.click(await screen.findByRole('button', { name: 'Notion details' }))
-        fireEvent.click(screen.getAllByRole('button', { name: 'Install' }).at(-1)!)
         fireEvent.click(await screen.findByRole('button', { name: 'Install and sign in' }))
         await waitFor(() => expect(opened).toEqual(['https://mcp.notion.com/go']))
         expect(writes().map(({ method, path }) => `${method} ${path}`)).toEqual([
@@ -818,7 +844,6 @@ describe('Plugins with a sign-in', () => {
         failNext = { match: '/sign-ins/', status: 502, message: 'Could not open the sign-in page.' }
         renderAt('/settings/connections/plugins')
         fireEvent.click(await screen.findByRole('button', { name: 'Notion details' }))
-        fireEvent.click(screen.getAllByRole('button', { name: 'Install' }).at(-1)!)
         fireEvent.click(await screen.findByRole('button', { name: 'Install and sign in' }))
         await screen.findByText(/Could not open the sign-in page/)
         expect(opened).toEqual([])

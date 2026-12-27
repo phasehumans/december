@@ -79,4 +79,16 @@ describe('slash menu placement', () => {
             })
         ).toEqual({ side: 'top', maxHeight: 96 })
     })
+
+    test('a phone: under the whole box, so the buttons of the box stay in sight (M2-A)', () => {
+        const phone = { viewportTop: 0, placement: 'auto', isUnderBox: true } as const
+        // the keyboard leaves 544px of an 844px phone: 207px under the box
+        expect(
+            getSlashMenuPlacement({ ...phone, boxTop: 210, boxBottom: 337, viewportHeight: 544 })
+        ).toEqual({ side: 'bottom', maxHeight: 191 })
+        // a small phone has no room for three rows under the box
+        expect(
+            getSlashMenuPlacement({ ...phone, boxTop: 180, boxBottom: 307, viewportHeight: 380 })
+        ).toEqual({ side: 'top', maxHeight: 164 })
+    })
 })

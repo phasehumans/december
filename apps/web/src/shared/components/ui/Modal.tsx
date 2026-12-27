@@ -24,6 +24,8 @@ interface ModalProps {
     variant?: 'default' | 'premium'
     showLogo?: boolean
     banner?: React.ReactNode
+    /** a tile left of the title, with the description under the title beside it */
+    icon?: React.ReactNode
     /** phones show this dialog as a bottom sheet. desktop keeps the centered dialog */
     sheetOnPhone?: boolean
     /** the back button or back swipe closed the centered dialog. default: onClose */
@@ -41,6 +43,7 @@ export const Modal: React.FC<ModalProps> = ({
     maxWidth = 'max-w-[480px]',
     showLogo = false,
     banner,
+    icon,
     sheetOnPhone = false,
     overlayClassName,
     onBackPress,
@@ -99,13 +102,29 @@ export const Modal: React.FC<ModalProps> = ({
                                     />
                                 </div>
                             )}
-                            <SheetHeader title={title} />
+                            {icon ? (
+                                <div className="flex items-center gap-3 px-3.5 pb-3">
+                                    {icon}
+                                    <div className="min-w-0">
+                                        <p className="truncate text-[16px] font-medium leading-5 text-white">
+                                            {title}
+                                        </p>
+                                        {description && (
+                                            <p className="text-[13px] leading-[19px] text-[#8F8E8D]">
+                                                {description}
+                                            </p>
+                                        )}
+                                    </div>
+                                </div>
+                            ) : (
+                                <SheetHeader title={title} />
+                            )}
                         </>
                     }
                     avoidKeyboard
                 >
                     <div className="flex flex-col gap-3 px-1 pt-0.5 pb-1.5">
-                        {description && (
+                        {description && !icon && (
                             <p className="text-[13px] text-[#8F8E8D] leading-relaxed">
                                 {description}
                             </p>
@@ -161,13 +180,31 @@ export const Modal: React.FC<ModalProps> = ({
                                 <Icons.DecemberLogo className="w-8 h-8" />
                             </div>
                         )}
-                        <h2 className="text-[18px] font-medium text-white tracking-tight leading-tight mb-1.5 pr-6">
-                            {title}
-                        </h2>
-                        {description && (
-                            <p className="text-[13px] text-[#8F8E8D] leading-relaxed font-normal">
-                                {description}
-                            </p>
+                        {icon ? (
+                            <div className="flex items-center gap-3 pr-6">
+                                {icon}
+                                <div className="min-w-0">
+                                    <h2 className="text-[16px] font-medium text-white leading-5">
+                                        {title}
+                                    </h2>
+                                    {description && (
+                                        <p className="text-[13px] leading-[19px] text-[#8F8E8D]">
+                                            {description}
+                                        </p>
+                                    )}
+                                </div>
+                            </div>
+                        ) : (
+                            <>
+                                <h2 className="text-[18px] font-medium text-white tracking-tight leading-tight mb-1.5 pr-6">
+                                    {title}
+                                </h2>
+                                {description && (
+                                    <p className="text-[13px] text-[#8F8E8D] leading-relaxed font-normal">
+                                        {description}
+                                    </p>
+                                )}
+                            </>
                         )}
                     </div>
                     {children}

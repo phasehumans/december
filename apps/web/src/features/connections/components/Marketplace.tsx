@@ -1,7 +1,6 @@
 import { checkSecretValue } from '@december/shared/secrets'
 import React from 'react'
 
-import { secretStateLabel, secretStateOf } from '../hooks/usePluginSecrets'
 import { logoForCatalogName } from '../lib/brandLogos'
 
 import {
@@ -10,42 +9,26 @@ import {
     ListBox,
     LogoTile,
     ModalActions,
-    PrimaryButton,
     SecondaryButton,
     Spinner,
     fieldLabelClass,
     inputClass,
 } from './ConnectionsUi'
 
-import type { ApiMarketplacePlugin } from '../api/plugins'
-import type { SecretSummary } from '@/features/profile/api/secrets'
+import type { ApiCatalogSecret, ApiMarketplacePlugin } from '../api/plugins'
 
 import { SettingsSectionHeading } from '@/features/profile/components/SettingsPageHeader'
 import { listEmptyClass } from '@/features/profile/components/settingsStyles'
 import { Modal } from '@/shared/components/ui/Modal'
+import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
 // the marketplace of the Plugins tab (review HGBwnW5mucPUui2mjTvhir): flat rows in two
 // columns like Devin's (L1-A), every entry on the page (L2-A), A to Z by brand name (C2, C3),
-// Install on hover only (P3-A), search only (P1-B), a details dialog that says where each
-// server runs (D1-A), and an install dialog that asks for the keys (K1-A)
+// Install on hover only (P3-A), search only (P1-B), and one dialog that says where each server
+// runs, asks for the keys and installs (C1-A of DyMYAPk2WcK7raNLzsjUMH)
 
 export const RUNS_COMMANDS = 'Plugins can run commands in your sessions.'
-
-/** the public skills repository, where the plugins of the marketplace are */
-export const CATALOG_URL = 'https://github.com/trydecember/skills'
-
-/** the link beside the Marketplace heading */
-export const CatalogLink: React.FC = () => (
-    <a
-        href={CATALOG_URL}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-[13px] text-[#87B2F4] hover:underline whitespace-nowrap"
-    >
-        Open on GitHub ↗
-    </a>
-)
 
 /** the colour of the line under a row's name */
 export type RowTone = 'dim' | 'warn' | 'off' | 'error'
@@ -155,18 +138,13 @@ export const MarketplaceSection: React.FC<{
     catalogEmpty: boolean
     busy: string | null
     onOpen: (entry: ApiMarketplacePlugin) => void
-    onInstall: (entry: ApiMarketplacePlugin) => void
-}> = ({ entries, query, catalogEmpty, busy, onOpen, onInstall }) => {
+}> = ({ entries, query, catalogEmpty, busy, onOpen }) => {
     const searching = query.trim().length > 0
     const sorted = [...entries].sort(byTitle)
 
     return (
         <section id="marketplace" className="flex flex-col scroll-mt-4" aria-label="Marketplace">
-            <SettingsSectionHeading
-                title="Marketplace"
-                description="Picked by December."
-                action={<CatalogLink />}
-            />
+            <SettingsSectionHeading title="Marketplace" description="Picked by December." />
             {sorted.length === 0 ? (
                 <ListBox>
                     {searching ? (
@@ -199,7 +177,7 @@ export const MarketplaceSection: React.FC<{
                                 <SecondaryButton
                                     small
                                     disabled={busy !== null}
-                                    onClick={() => onInstall(entry)}
+                                    onClick={() => onOpen(entry)}
                                 >
                                     {busy === entry.name ? (
                                         <>
@@ -219,43 +197,26 @@ export const MarketplaceSection: React.FC<{
     )
 }
 
-/** a box of name rows with a value on the right: what a plugin adds, its secrets */
+/** a box of name rows with a value on the right: what a plugin adds */
 export const NameRows: React.FC<{
     rows: { key: string; name: string; right: React.ReactNode }[]
-    /** names of servers and secrets are code; the Details labels are words */
-    plain?: boolean
-}> = ({ rows, plain }) => (
+}> = ({ rows }) => (
     <div className="rounded-xl border border-[#2A2A2A] bg-[#1F1F1F] flex flex-col divide-y divide-[#2A2A2A] max-h-[264px] overflow-y-auto">
         {rows.map((row) => (
             <div
                 key={row.key}
                 className="flex items-center gap-3 px-3.5 py-2.5 text-[12.5px] min-w-0"
             >
-                {/* a short word label keeps its width and a long value is cut (A14); a code
-                    name keeps at least 40% of the row */}
-                <span
-                    className={cn(
-                        'text-[#D6D5C9]',
-                        plain ? 'shrink-0' : 'flex-1 min-w-[40%] truncate font-mono text-[12px]'
-                    )}
-                >
+                {/* a long value is cut; the name keeps at least 40% of the row */}
+                <span className="flex-1 min-w-[40%] truncate font-mono text-[12px] text-[#D6D5C9]">
                     {row.name}
                 </span>
-                <span
-                    className={cn(
-                        'flex items-center justify-end gap-2.5 text-[#7B7A79] min-w-0',
-                        plain && 'flex-1'
-                    )}
-                >
+                <span className="flex items-center justify-end gap-2.5 text-[#7B7A79] min-w-0">
                     {row.right}
                 </span>
             </div>
         ))}
     </div>
-)
-
-const SubHeading: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-    <p className="text-[13px] font-medium text-[#D6D5C9] mb-1.5">{children}</p>
 )
 
 /** "Hosted · mcp.linear.app" or "Runs npx on the computer" (D1-A) */
@@ -277,143 +238,63 @@ const contentsRows = (entry: ApiMarketplacePlugin) => [
     })),
 ]
 
-const secretRows = (
-    entry: ApiMarketplacePlugin,
-    secrets: SecretSummary[],
-    onAddSecret?: (name: string) => void
-) =>
-    entry.secrets.map((secret) => {
-        const state = secretStateOf(secret.name, secrets)
-        const missing = state.kind === 'missing'
-        return {
-            key: `env-${secret.name}`,
-            name: secret.name,
-            right: (
-                <>
-                    <span className={cn(missing && !secret.optional && 'text-[#E5B567]')}>
-                        {missing && secret.optional ? 'Optional' : secretStateLabel(state)}
-                    </span>
-                    {missing && onAddSecret && (
-                        <button
-                            type="button"
-                            onClick={() => onAddSecret(secret.name)}
-                            className="text-[#87B2F4] hover:underline cursor-pointer"
-                        >
-                            Add
-                        </button>
-                    )}
-                </>
-            ),
-        }
-    })
+/** one value the plugin reads. a key is asked for by its words ("Ref API key"); a setting by
+ * its variable name, with its words as the hint ("AWS region, e.g. us-east-1") */
+const SecretField: React.FC<{
+    secret: ApiCatalogSecret
+    value: string
+    onChange: (value: string) => void
+    autoFocus?: boolean
+    trailing?: React.ReactNode
+}> = ({ secret, value, onChange, autoFocus, trailing }) => (
+    <div className="flex flex-col gap-1.5">
+        <div className="flex items-baseline justify-between gap-3">
+            <label
+                htmlFor={`plugin-secret-${secret.name}`}
+                className={cn(fieldLabelClass, secret.setting && 'font-mono text-[12px]')}
+            >
+                {secret.setting ? secret.name : secret.label}
+            </label>
+            {trailing}
+        </div>
+        <input
+            id={`plugin-secret-${secret.name}`}
+            type={secret.setting ? 'text' : 'password'}
+            autoComplete="off"
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            autoFocus={autoFocus}
+            placeholder={secret.setting ? secret.label : secret.name}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            className={cn(inputClass, 'font-mono')}
+        />
+    </div>
+)
 
-/** "docs.sentry.io/product/sentry-mcp" */
-const shortLink = (url: string) => url.replace(/^https?:\/\//, '').replace(/\/$/, '')
-
-/** MK4-A: a dialog on desktop, a bottom sheet on phones. nothing is installed from here
- * without the install dialog */
-export const PluginDetailsModal: React.FC<{
+/**
+ * C1-A: the one window of a marketplace plugin, a dialog on desktop and a bottom sheet on
+ * phones: what it adds, a field for each secret that is not set yet, and Install. Install
+ * saves the values to Secrets under their names (all repositories), then installs
+ */
+export const PluginModal: React.FC<{
     entry: ApiMarketplacePlugin | null
-    secrets: SecretSummary[]
-    busy: string | null
+    /** the names it needs to start that have no secret yet */
+    missing: string[]
+    /** the names it can also use that have no secret yet */
+    missingOptional: string[]
     onClose: () => void
-    onInstall: (entry: ApiMarketplacePlugin) => void
-    onAddSecret: (name: string) => void
-}> = ({ entry, secrets, busy, onClose, onInstall, onAddSecret }) => {
+    /** saves the values (name to value), then installs; throws with a message to show */
+    onSubmit: (entry: ApiMarketplacePlugin, values: Record<string, string>) => Promise<void>
+}> = ({ entry, missing, missingOptional, onClose, onSubmit }) => {
+    const isPhone = useIsPhone()
     // the dialog keeps the last entry while it closes
     const last = React.useRef(entry)
     if (entry) last.current = entry
     const shown = entry ?? last.current
-    return (
-        <Modal
-            isOpen={entry !== null}
-            onClose={onClose}
-            title={shown?.title ?? ''}
-            variant="premium"
-            showLogo={false}
-            maxWidth="max-w-[460px]"
-            sheetOnPhone
-        >
-            {shown && (
-                <div className="flex flex-col gap-4">
-                    <div className="flex items-start gap-3">
-                        <LogoTile logo={logoForCatalogName(shown.name)} name={shown.title} large />
-                        <p className="text-[13px] leading-[19px] text-[#9A9998]">
-                            {shown.description}
-                        </p>
-                    </div>
-                    <PrimaryButton
-                        onClick={() => {
-                            if (busy === null) onInstall(shown)
-                        }}
-                    >
-                        {busy === shown.name ? 'Installing…' : 'Install'}
-                    </PrimaryButton>
-                    {shown.servers.length + shown.skills.length > 0 && (
-                        <div>
-                            <SubHeading>What it adds</SubHeading>
-                            <NameRows rows={contentsRows(shown)} />
-                        </div>
-                    )}
-                    {shown.secrets.length > 0 && (
-                        <div>
-                            <SubHeading>Needs secrets</SubHeading>
-                            <NameRows rows={secretRows(shown, secrets, onAddSecret)} />
-                        </div>
-                    )}
-                    <div>
-                        <SubHeading>Details</SubHeading>
-                        <NameRows
-                            plain
-                            rows={[
-                                ...(shown.category
-                                    ? [{ key: 'category', name: 'Category', right: shown.category }]
-                                    : []),
-                                { key: 'author', name: 'Author', right: shown.author || '-' },
-                                { key: 'version', name: 'Version', right: shown.version || '-' },
-                                ...(shown.docs
-                                    ? [
-                                          {
-                                              key: 'docs',
-                                              name: 'Docs',
-                                              right: (
-                                                  <a
-                                                      href={shown.docs}
-                                                      target="_blank"
-                                                      rel="noopener noreferrer"
-                                                      className="truncate text-[#87B2F4] hover:underline"
-                                                  >
-                                                      {shortLink(shown.docs)} ↗
-                                                  </a>
-                                              ),
-                                          },
-                                      ]
-                                    : []),
-                            ]}
-                        />
-                    </div>
-                </div>
-            )}
-        </Modal>
-    )
-}
-
-/**
- * K1-A: the install dialog lists the servers and asks for each secret that is not set yet.
- * Install saves the values to Secrets under their names (all repositories), then installs
- */
-export const InstallPluginModal: React.FC<{
-    entry: ApiMarketplacePlugin | null
-    /** the names it needs to start that have no secret yet */
-    missing: string[]
-    onClose: () => void
-    /** saves the values (name to value), then installs; throws with a message to show */
-    onSubmit: (entry: ApiMarketplacePlugin, values: Record<string, string>) => Promise<void>
-}> = ({ entry, missing, onClose, onSubmit }) => {
-    const last = React.useRef(entry)
-    if (entry) last.current = entry
-    const shown = entry ?? last.current
     const [values, setValues] = React.useState<Record<string, string>>({})
+    const [showOptional, setShowOptional] = React.useState(false)
     const [error, setError] = React.useState<string | null>(null)
     const [isPending, setIsPending] = React.useState(false)
 
@@ -421,27 +302,40 @@ export const InstallPluginModal: React.FC<{
     const shownName = shown?.name
     React.useEffect(() => {
         setValues({})
+        setShowOptional(false)
         setError(null)
     }, [shownName])
 
-    const fields = (shown?.secrets ?? []).filter((secret) => missing.includes(secret.name))
-    const filled = fields.every((field) => (values[field.name] ?? '').trim().length > 0)
+    const secrets = shown?.secrets ?? []
+    const required = secrets.filter((secret) => missing.includes(secret.name))
+    const optional = secrets.filter((secret) => missingOptional.includes(secret.name))
+    const fields = showOptional ? [...required, ...optional] : required
+    const valueOf = (secret: ApiCatalogSecret) => (values[secret.name] ?? '').trim()
+    const isFilled = required.every((secret) => valueOf(secret).length > 0)
+    // "Get a key" sits on the first field that is a key
+    const keyIndex = Math.max(
+        0,
+        fields.findIndex((secret) => !secret.setting)
+    )
 
     const submit = async () => {
-        if (!shown || isPending) return
-        for (const field of fields) {
-            const problem = checkSecretValue(values[field.name] ?? '')
+        if (!shown || isPending || !isFilled) return
+        // an optional field left empty is not saved
+        const filled = fields.filter((secret) => valueOf(secret).length > 0)
+        for (const secret of filled) {
+            const problem = checkSecretValue(values[secret.name] ?? '')
             if (problem) {
-                setError(`${field.name}: ${problem}`)
+                setError(`${secret.setting ? secret.name : secret.label}: ${problem}`)
                 return
             }
         }
         setError(null)
         setIsPending(true)
         try {
-            const out: Record<string, string> = {}
-            for (const field of fields) out[field.name] = (values[field.name] ?? '').trim()
-            await onSubmit(shown, out)
+            await onSubmit(
+                shown,
+                Object.fromEntries(filled.map((secret) => [secret.name, valueOf(secret)]))
+            )
         } catch (failure) {
             setError(failure instanceof Error ? failure.message : 'Could not install the plugin')
         } finally {
@@ -453,74 +347,98 @@ export const InstallPluginModal: React.FC<{
         <Modal
             isOpen={entry !== null}
             onClose={onClose}
-            title={`Install ${shown?.title ?? ''}`}
-            description={RUNS_COMMANDS}
+            title={shown?.title ?? ''}
+            description={shown?.description}
+            icon={
+                shown && <LogoTile logo={logoForCatalogName(shown.name)} name={shown.title} large />
+            }
             variant="premium"
             showLogo={false}
             maxWidth="max-w-[440px]"
             sheetOnPhone
         >
-            <form
-                onSubmit={(e) => {
-                    e.preventDefault()
-                    e.stopPropagation()
-                    void submit()
-                }}
-                className="flex flex-col gap-4"
-            >
-                {shown && shown.servers.length + shown.skills.length > 0 && (
-                    <NameRows rows={contentsRows(shown)} />
-                )}
-                {fields.map((field, index) => (
-                    <div key={field.name} className="flex flex-col gap-1.5">
-                        <div className="flex items-baseline justify-between gap-3">
-                            <label
-                                htmlFor={`plugin-secret-${field.name}`}
-                                className={cn(fieldLabelClass, 'font-mono text-[12px]')}
-                            >
-                                {field.name}
-                            </label>
-                            {index === 0 && shown?.keyUrl && (
+            {shown && (
+                <form
+                    onSubmit={(e) => {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        void submit()
+                    }}
+                    className="flex flex-col gap-4"
+                >
+                    {shown.servers.length + shown.skills.length > 0 && (
+                        <NameRows rows={contentsRows(shown)} />
+                    )}
+                    {fields.length > 0 && (
+                        <div
+                            className={cn(
+                                'flex flex-col gap-4',
+                                // the centered dialog does not scroll: a long form does
+                                fields.length > 3 &&
+                                    'md:max-h-[45vh] md:overflow-y-auto md:no-scrollbar'
+                            )}
+                        >
+                            {fields.map((secret, index) => (
+                                <SecretField
+                                    key={secret.name}
+                                    secret={secret}
+                                    value={values[secret.name] ?? ''}
+                                    onChange={(value) =>
+                                        setValues((old) => ({ ...old, [secret.name]: value }))
+                                    }
+                                    // on a phone the keyboard would cover what the plugin adds
+                                    autoFocus={index === 0 && !isPhone}
+                                    trailing={
+                                        index === keyIndex && shown.keyUrl ? (
+                                            <a
+                                                href={shown.keyUrl}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="text-[12.5px] text-[#87B2F4] hover:underline whitespace-nowrap"
+                                            >
+                                                Get a key ↗
+                                            </a>
+                                        ) : optional.includes(secret) ? (
+                                            <span className="text-[12.5px] text-[#7B7A79]">
+                                                Optional
+                                            </span>
+                                        ) : undefined
+                                    }
+                                />
+                            ))}
+                        </div>
+                    )}
+                    {optional.length > 0 && !showOptional && (
+                        <button
+                            type="button"
+                            onClick={() => setShowOptional(true)}
+                            className="self-start text-[12.5px] font-medium text-[#87B2F4] hover:underline cursor-pointer"
+                        >
+                            Show optional fields
+                        </button>
+                    )}
+                    <p className="text-[12.5px] text-[#8F8E8D]">{RUNS_COMMANDS}</p>
+                    <FormError>{error}</FormError>
+                    <ModalActions
+                        onCancel={onClose}
+                        submitLabel={shown.needsSignIn ? 'Install and sign in' : 'Install'}
+                        submitDisabled={!isFilled}
+                        isPending={isPending}
+                        leading={
+                            shown.docs ? (
                                 <a
-                                    href={shown.keyUrl}
+                                    href={shown.docs}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="text-[12.5px] text-[#87B2F4] hover:underline whitespace-nowrap"
+                                    className="text-[12.5px] font-medium text-[#87B2F4] hover:underline"
                                 >
-                                    Get a key ↗
+                                    Docs ↗
                                 </a>
-                            )}
-                        </div>
-                        <input
-                            id={`plugin-secret-${field.name}`}
-                            type={field.setting ? 'text' : 'password'}
-                            autoComplete="off"
-                            autoCapitalize="off"
-                            autoCorrect="off"
-                            spellCheck={false}
-                            autoFocus={index === 0}
-                            placeholder={field.label}
-                            value={values[field.name] ?? ''}
-                            onChange={(e) =>
-                                setValues((old) => ({ ...old, [field.name]: e.target.value }))
-                            }
-                            className={cn(inputClass, 'font-mono')}
-                        />
-                    </div>
-                ))}
-                {fields.length > 0 && (
-                    <p className="-mt-2 text-[12.5px] text-[#9A9998]">
-                        Saved to Secrets under {fields.length === 1 ? 'this name' : 'these names'}.
-                    </p>
-                )}
-                <FormError>{error}</FormError>
-                <ModalActions
-                    onCancel={onClose}
-                    submitLabel={shown?.needsSignIn ? 'Install and sign in' : 'Install'}
-                    submitDisabled={!filled}
-                    isPending={isPending}
-                />
-            </form>
+                            ) : undefined
+                        }
+                    />
+                </form>
+            )}
         </Modal>
     )
 }

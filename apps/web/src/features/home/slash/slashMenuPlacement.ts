@@ -6,6 +6,8 @@ const BOTTOM_OFFSET = 48
 const WANTED_BELOW = 260
 /** three rows: the menu never gets smaller, it scrolls inside */
 const MIN_HEIGHT = 96
+/** phones: the room under the box for three rows of 40 px before the menu opens above */
+const PHONE_WANTED_BELOW = 144
 
 export type SlashMenuPlacement = {
     side: 'top' | 'bottom'
@@ -27,17 +29,20 @@ export const getSlashMenuPlacement = (data: {
     viewportHeight: number
     /** 'top': the session box, which always opens above */
     placement: 'auto' | 'top'
+    /** phones: the menu opens under the whole box, so its buttons stay in sight (M2-A) */
+    isUnderBox?: boolean
 }): SlashMenuPlacement => {
-    const { boxTop, boxBottom, viewportTop, viewportHeight, placement } = data
+    const { boxTop, boxBottom, viewportTop, viewportHeight, placement, isUnderBox } = data
     const viewportBottom = viewportTop + viewportHeight
     const spaceBelow = viewportBottom - boxBottom
     const spaceAbove = boxTop - viewportTop
 
     const side =
-        placement === 'top' || (spaceBelow < WANTED_BELOW && spaceAbove > spaceBelow)
+        placement === 'top' ||
+        (spaceBelow < (isUnderBox ? PHONE_WANTED_BELOW : WANTED_BELOW) && spaceAbove > spaceBelow)
             ? 'top'
             : 'bottom'
-    const room =
-        side === 'top' ? spaceAbove - GAP - GAP : viewportBottom - (boxTop + BOTTOM_OFFSET) - GAP
+    const menuTop = isUnderBox ? boxBottom + GAP : boxTop + BOTTOM_OFFSET
+    const room = side === 'top' ? spaceAbove - GAP - GAP : viewportBottom - menuTop - GAP
     return { side, maxHeight: Math.max(MIN_HEIGHT, Math.floor(room)) }
 }

@@ -78,6 +78,7 @@ const renderThread = (props: Partial<React.ComponentProps<typeof ChatThread>> = 
     })
     client.setQueryData(['byok'], { providers: [], credentials: [] })
     client.setQueryData(['connections', 'prompt-box'], { skills: [], plugins: [], mcps: [] })
+    client.setQueryData(['session', 's1'], { id: 's1', sandboxStatus })
     return render(
         <QueryClientProvider client={client}>
             <MemoryRouter>
@@ -119,6 +120,8 @@ const setClipboard = (mode: 'works' | 'refuse' | 'none' = 'works') => {
     return copied
 }
 
+/** the state of the session's computer */
+let sandboxStatus: string | null = 'RUNNING'
 const spies: Array<{ mockRestore: () => void }> = []
 let warnings: unknown[][] = []
 /** the ports the server answers with, for GET /session/:id/preview-port */
@@ -135,6 +138,7 @@ beforeEach(() => {
     })
     clearWorkspaceTabRequest()
     portRead = { port: null, ports: [], previewUrl: null }
+    sandboxStatus = 'RUNNING'
     warnings = []
     spies.push(
         spyOn(sessionAPI, 'getSessionPreviewPort').mockImplementation(async () => portRead),
@@ -698,6 +702,18 @@ describe('the row of a running app (LH1-E)', () => {
         expect(screen.queryByTestId('app-running-row')).toBeNull()
     })
 
+    test('no row while the computer is off, also when the server still has the port', async () => {
+        for (const off of ['PAUSED', 'STOPPED', 'STARTING', null]) {
+            sandboxStatus = off
+            portRead = { port: 3000, ports: [3000], previewUrl: null }
+            const thread = renderThread({ messages })
+            await wait(20)
+            expect(useAppStore.getState().previewPorts?.port).toBe(3000)
+            expect(screen.queryByTestId('app-running-row')).toBeNull()
+            thread.unmount()
+        }
+    })
+
     test("the ports of another session are not this chat's", async () => {
         renderThread({ messages })
         await wait(20)
@@ -763,7 +779,11 @@ describe('the row of a running app (LH1-E)', () => {
     })
 
     test('the row alone: no session, no row and no read', async () => {
-        render(<AppRunningRow sessionId={null} />)
+        render(
+            <QueryClientProvider client={new QueryClient()}>
+                <AppRunningRow sessionId={null} />
+            </QueryClientProvider>
+        )
         await wait(20)
         expect(screen.queryByTestId('app-running-row')).toBeNull()
         expect(sessionAPI.getSessionPreviewPort).not.toHaveBeenCalled()

@@ -34,12 +34,10 @@ import {
     useFlashText,
 } from './ConnectionsUi'
 import {
-    CatalogLink,
     FlatGrid,
     FlatRow,
-    InstallPluginModal,
     MarketplaceSection,
-    PluginDetailsModal,
+    PluginModal,
     RUNS_COMMANDS,
     byTitle,
     matchesEntry,
@@ -153,12 +151,11 @@ const PluginsList: React.FC = () => {
         update,
         signIn,
     } = usePlugins({ withMarketplace: true })
-    const { secrets, ready: secretsReady, missingFor } = usePluginSecrets()
+    const { ready: secretsReady, missingFor } = usePluginSecrets()
+    const stillMissing = (names: string[]) => (secretsReady ? missingFor(names) : names)
     const [query, setQuery] = React.useState('')
     const [uninstalling, setUninstalling] = React.useState<ApiPlugin | null>(null)
     const [details, setDetails] = React.useState<ApiMarketplacePlugin | null>(null)
-    const [installing, setInstalling] = React.useState<ApiMarketplacePlugin | null>(null)
-    const [addingSecret, setAddingSecret] = React.useState<string | null>(null)
     const [busy, setBusy] = React.useState<string | null>(null)
     const [justInstalled, setJustInstalled] = React.useState<string | null>(null)
     // E9: what an update did, on the row of the plugin for 2 seconds
@@ -201,7 +198,7 @@ const PluginsList: React.FC = () => {
     }, [location.hash, marketplaceLoading])
 
     /**
-     * K1-A: the keys typed in the install dialog are saved to Secrets first (all or none),
+     * K1-A: the keys typed in the plugin dialog are saved to Secrets first (all or none),
      * then the plugin is installed. an error keeps the dialog open with the message
      */
     const installWithSecrets = async (
@@ -231,7 +228,6 @@ const PluginsList: React.FC = () => {
         } finally {
             setBusy(null)
         }
-        setInstalling(null)
         setDetails(null)
         setJustInstalled(entry.name)
         // the plugin is installed also when the sign-in page does not open: its row asks again
@@ -377,7 +373,6 @@ const PluginsList: React.FC = () => {
                         <SettingsSectionHeading
                             title="Marketplace"
                             description="Picked by December."
-                            action={<CatalogLink />}
                         />
                         <ListBox>
                             {marketplaceLoading ? (
@@ -397,32 +392,26 @@ const PluginsList: React.FC = () => {
                         catalogEmpty={allEntries.length === 0}
                         busy={busy}
                         onOpen={setDetails}
-                        onInstall={setInstalling}
                     />
                 )}
             </div>
 
-            <PluginDetailsModal
+            <PluginModal
                 entry={details}
-                secrets={secrets}
-                busy={busy}
-                onClose={() => setDetails(null)}
-                onInstall={(entry) => {
-                    setDetails(null)
-                    setInstalling(entry)
-                }}
-                onAddSecret={setAddingSecret}
-            />
-            <InstallPluginModal
-                entry={installing}
                 // before the list of secrets is in, every key it needs gets a field
-                missing={
-                    installing ? (secretsReady ? missingFor(installing.env) : installing.env) : []
+                missing={details ? stillMissing(details.env) : []}
+                missingOptional={
+                    details
+                        ? stillMissing(
+                              details.secrets
+                                  .filter((secret) => secret.optional)
+                                  .map((secret) => secret.name)
+                          )
+                        : []
                 }
-                onClose={() => setInstalling(null)}
+                onClose={() => setDetails(null)}
                 onSubmit={installWithSecrets}
             />
-            <PluginSecretModal name={addingSecret} onClose={() => setAddingSecret(null)} />
             <ConfirmModal
                 isOpen={uninstalling !== null}
                 title={`Uninstall ${uninstalling?.title ?? ''}`}

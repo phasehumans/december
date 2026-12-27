@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import React from 'react'
 
 import { ROW } from './StepRows'
@@ -5,6 +6,8 @@ import { ROW } from './StepRows'
 import { useAppStore } from '@/app/store'
 import { previewUrlForPort, usePreviewPorts } from '@/features/preview/hooks/usePreviewPorts'
 import { appPortsOf, appPortUrl } from '@/features/preview/lib/computerScreen'
+import { machineStatusOf } from '@/features/preview/lib/machineStatus'
+import { sessionAPI } from '@/features/sessions/api/session'
 
 /** more apps than this are in the Computer tab's menu only */
 const MAX_PORTS = 3
@@ -26,13 +29,20 @@ export const appLinkOf = (sessionId: string, base: string | null, port: number):
  * LH1-E: a row in the chat while the session's app runs: a green dot, "App running on
  * :3000 · Open ↗". Open shows the app in a new tab of the user's own browser. The ports are
  * the ones the Computer tab knows (the read of the session's ports and the live event), so
- * there is no row when nothing runs.
+ * there is no row when nothing runs. The server keeps the last ports it saw while the computer
+ * is off, so the row also waits for a computer that is on.
  */
 export const AppRunningRow: React.FC<{ sessionId?: string | null }> = ({ sessionId }) => {
     const { ports, apps } = usePreviewPorts(sessionId)
     const sessionLink = useAppStore((state) => state.previewSession?.previewUrl ?? null)
+    // the session the workspace has read. it is read again when the computer starts or stops
+    const { data: session } = useQuery({
+        queryKey: ['session', sessionId],
+        queryFn: () => (sessionId ? sessionAPI.getSession(sessionId) : null),
+        enabled: Boolean(sessionId),
+    })
     const running = React.useMemo(() => runningAppPorts(apps, ports), [apps, ports])
-    if (!sessionId || running.length === 0) return null
+    if (!sessionId || running.length === 0 || machineStatusOf(session) !== 'ready') return null
     const base = ports?.previewUrl ?? sessionLink
     return (
         <>

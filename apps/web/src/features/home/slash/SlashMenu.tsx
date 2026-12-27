@@ -9,7 +9,7 @@ import type { SlashMenuState } from './useSlashMenu'
 import { sessionMenuPanelClass } from '@/features/sessions/components/SessionMenu'
 import { Modal } from '@/shared/components/ui/Modal'
 import { cssRect, toCssPx, viewportSize } from '@/shared/lib/pageZoom'
-import { useIsPhone } from '@/shared/lib/useIsPhone'
+import { readIsPhone, useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
 interface SlashMenuProps {
@@ -20,10 +20,11 @@ interface SlashMenuProps {
     placement?: 'auto' | 'top'
 }
 
-// the rows of the ⋯ menus (T4). the picked row comes from the keys, so no hover colour
+// the rows of the ⋯ menus (T4), 40px high on phones (M1-A). the picked row comes from the keys, so no hover colour
 const rowClass =
-    'flex items-center gap-3 rounded-md pl-2.5 pr-3.5 py-[5px] text-left text-[13px] text-[#EDEDEF] whitespace-nowrap outline-none w-full min-w-0 transition-colors'
-const hintClass = 'ml-auto flex items-center gap-2 min-w-0 text-[12px] text-[#8F8E8D]'
+    'flex items-center gap-3 rounded-md pl-2.5 pr-3.5 py-[5px] text-left text-[13px] text-[#EDEDEF] whitespace-nowrap outline-none w-full min-w-0 transition-colors max-md:min-h-10 max-md:px-3.5 max-md:text-[14px]'
+const hintClass =
+    'ml-auto flex items-center gap-2 min-w-0 text-[12px] max-md:text-[13px] text-[#8F8E8D]'
 const emptyClass = 'px-2.5 py-[5px] text-[13px] text-[#8E8D8C]'
 
 /**
@@ -54,6 +55,7 @@ export const SlashMenu: React.FC<SlashMenuProps> = ({ menu, anchorRef, placement
                 viewportHeight: viewport ? toCssPx(viewport.height) : viewportSize().height,
                 // the 'auto' default reads as a plain string, so the type is named again
                 placement: placement as 'auto' | 'top',
+                isUnderBox: readIsPhone(),
             })
             setPlace((prev) =>
                 prev && prev.side === next.side && prev.maxHeight === next.maxHeight ? prev : next
@@ -105,8 +107,11 @@ export const SlashMenu: React.FC<SlashMenuProps> = ({ menu, anchorRef, placement
                 sessionMenuPanelClass,
                 // A11: phones have no room beside a 280px popup: the menu is as wide as the box
                 'absolute left-5 z-[100] w-[280px] max-w-[calc(100vw-40px)] max-md:left-0 max-md:w-full max-md:max-w-none animate-popover-in',
-                // under the first line of text, over the footer of the box, as the @ menu
-                side === 'top' ? 'bottom-[calc(100%+8px)]' : 'top-[48px]'
+                // under the first line of text, over the footer of the box, as the @ menu.
+                // phones: under the whole box (M2-A)
+                side === 'top'
+                    ? 'bottom-[calc(100%+8px)]'
+                    : 'top-[48px] max-md:top-[calc(100%+8px)]'
             )}
             // short on room (a phone keyboard): the lists inside shrink and scroll
             style={place ? { maxHeight: place.maxHeight } : undefined}
@@ -115,7 +120,7 @@ export const SlashMenu: React.FC<SlashMenuProps> = ({ menu, anchorRef, placement
                 <button
                     type="button"
                     onClick={menu.back}
-                    className="flex items-center gap-2 px-2.5 py-[5px] text-[13px] text-[#8F8E8D] hover:text-[#D6D5D4] outline-none cursor-pointer self-start"
+                    className="flex shrink-0 items-center gap-2 px-2.5 py-[5px] text-[13px] max-md:min-h-10 max-md:text-[14px] text-[#8F8E8D] hover:text-[#D6D5D4] outline-none cursor-pointer self-start"
                 >
                     <ChevronLeft className="w-4 h-4" />
                     <span>{sub.title}</span>
@@ -132,7 +137,7 @@ export const SlashMenu: React.FC<SlashMenuProps> = ({ menu, anchorRef, placement
                 ref={listRef}
                 role="listbox"
                 aria-label={sub ? sub.title : 'Commands'}
-                className="flex flex-col max-h-[252px] min-h-0 overflow-y-auto no-scrollbar [scrollbar-width:none]"
+                className="flex flex-col max-h-[252px] max-md:max-h-[260px] min-h-0 overflow-y-auto no-scrollbar [scrollbar-width:none]"
             >
                 {sub
                     ? sub.options.map((option, index) => (
@@ -179,7 +184,10 @@ export const SlashMenu: React.FC<SlashMenuProps> = ({ menu, anchorRef, placement
                                       <span className="shrink-0 whitespace-nowrap">
                                           /{item.name}
                                           {item.type === 'command' && item.args && (
-                                              <span className="text-[#7B7A79]"> {item.args}</span>
+                                              <span className="text-[#7B7A79] max-md:hidden">
+                                                  {' '}
+                                                  {item.args}
+                                              </span>
                                           )}
                                       </span>
                                       <span className={hintClass}>

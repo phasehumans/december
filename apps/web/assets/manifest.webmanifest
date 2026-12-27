@@ -35,29 +35,6 @@
             "purpose": "monochrome"
         }
     ],
-    "screenshots": [
-        {
-            "src": "/assets/screens/screen-home.jpg",
-            "sizes": "780x1688",
-            "type": "image/jpeg",
-            "form_factor": "narrow",
-            "label": "Home"
-        },
-        {
-            "src": "/assets/screens/screen-session.jpg",
-            "sizes": "780x1688",
-            "type": "image/jpeg",
-            "form_factor": "narrow",
-            "label": "A session"
-        },
-        {
-            "src": "/assets/screens/screen-sessions.jpg",
-            "sizes": "780x1688",
-            "type": "image/jpeg",
-            "form_factor": "narrow",
-            "label": "Sessions"
-        }
-    ],
     "shortcuts": [
         {
             "name": "New session",
