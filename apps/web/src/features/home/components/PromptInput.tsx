@@ -5,6 +5,7 @@ import type { PromptInputProps } from '@/features/home/types'
 
 import { attachmentKey } from '@/features/chat/lib/promptRequest'
 import { SessionMentionMenu } from '@/features/home/components/SessionMentionMenu'
+import { markGithubConnectStarted } from '@/features/home/githubConnected'
 import { usePromptInputController } from '@/features/home/hooks/usePromptInputController'
 import { nextTextBelow, textWraps } from '@/features/home/lib/promptRefs'
 import { SlashHelpPanel, SlashMenu } from '@/features/home/slash/SlashMenu'
@@ -183,7 +184,8 @@ export const PromptInput: React.FC<
                                 style={{
                                     width: `${Math.min(Math.max(selectedBranch.length || 14, 4), 28) + 1}ch`,
                                 }}
-                                className="bg-transparent text-[12px] text-[#EDEDEF] focus:outline-none max-w-[45vw] placeholder-[#8F8E8D]"
+                                // one line of the repository chip beside it, so the two chips are as tall
+                                className="h-[calc(12.5px*1.625)] bg-transparent text-[12px] text-[#EDEDEF] focus:outline-none max-w-[45vw] placeholder-[#8F8E8D]"
                             />
                         </div>
                     )}
@@ -346,6 +348,7 @@ export const PromptInput: React.FC<
                                 <div className="px-2.5 py-[5px] text-[13px] text-[#8E8D8C] leading-relaxed whitespace-normal">
                                     <a
                                         href={githubConnectUrl}
+                                        onClick={markGithubConnectStarted}
                                         className="text-[#87B2F4] hover:text-[#A4C8FF] hover:underline underline-offset-2 transition-colors cursor-pointer font-medium"
                                     >
                                         Connect GitHub

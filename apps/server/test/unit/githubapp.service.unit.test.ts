@@ -300,11 +300,31 @@ describe('GitHubApp Service - Unit Tests', () => {
         })
 
         it('keeps the query and hash of the return url', () => {
-            expect(withInstallProblem('https://app.trydecember.com/a?x=1#h', 'in_use')).toBe(
-                'https://app.trydecember.com/a?x=1&github=in_use#h'
+            const at = 'https://app.trydecember.com/a'
+            expect(withInstallProblem({ url: `${at}?x=1#h`, problem: 'in_use' })).toBe(
+                `${at}?x=1&github=in_use#h`
             )
-            expect(withInstallProblem('https://app.trydecember.com/a', null)).toBe(
-                'https://app.trydecember.com/a'
+            expect(withInstallProblem({ url: at, problem: null })).toBe(at)
+        })
+
+        it('names the account that holds the install, for in_use only', () => {
+            const at = 'https://app.trydecember.com/a'
+            const holderEmail = 'c***@example.com'
+            const url = new URL(withInstallProblem({ url: at, problem: 'in_use', holderEmail }))
+            expect(url.searchParams.get('github_account')).toBe(holderEmail)
+            expect(withInstallProblem({ url: at, problem: 'unverified', holderEmail })).toBe(
+                `${at}?github=unverified`
+            )
+        })
+
+        it('drops the problem of the last try', () => {
+            const old =
+                'https://app.trydecember.com/a?x=1&github=in_use&github_account=c***%40e.com'
+            expect(withInstallProblem({ url: old, problem: null })).toBe(
+                'https://app.trydecember.com/a?x=1'
+            )
+            expect(withInstallProblem({ url: old, problem: 'not_owner' })).toBe(
+                'https://app.trydecember.com/a?x=1&github=not_owner'
             )
         })
     })

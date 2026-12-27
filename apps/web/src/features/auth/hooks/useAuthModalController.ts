@@ -97,6 +97,11 @@ export const useAuthModalController = ({
             afterCodeSent()
             setStep('otp')
         },
+        onExistingAccount: () => {
+            isResendRef.current = false
+            setAuthMode('login')
+            setStep('auth')
+        },
         onAuthSuccess,
         onResetCodeSent: () => {
             afterCodeSent()

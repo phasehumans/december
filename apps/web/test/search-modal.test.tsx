@@ -678,17 +678,14 @@ describe('SearchModal component', () => {
         }
         expect(option('Home') === undefined).toBe(false)
         expect(option('Super Crew') === undefined).toBe(false)
-        expect(option('Give feedback')).toBeUndefined()
         expect(option('Changelog')).toBeUndefined()
         expect(screen.queryByText('This session')).toBeNull()
 
-        await typeQuery('feedback')
-        expect(option('Give feedback') === undefined).toBe(false)
         await typeQuery('changelog')
         expect(option('Changelog') === undefined).toBe(false)
     })
 
-    test('the actions open the inbox, the shortcuts, Add key, Add credits and feedback', async () => {
+    test('the actions open the inbox, the shortcuts, Add key and Add credits', async () => {
         const onInbox = mock(() => {})
         const onShortcuts = mock(() => {})
         window.addEventListener(OPEN_INBOX_EVENT, onInbox)
@@ -703,9 +700,6 @@ describe('SearchModal component', () => {
         expect(useAddKeyDialog.getState()).toMatchObject({ open: true, switchOnSave: false })
         await pick('Add credits')
         expect(await screen.findByLabelText('Amount in US dollars')).toBeTruthy()
-        await typeQuery('feedback')
-        await pick('Give feedback')
-        expect(await screen.findByText('Send feedback')).toBeTruthy()
 
         window.removeEventListener(OPEN_INBOX_EVENT, onInbox)
         window.removeEventListener(OPEN_SHORTCUTS_EVENT, onShortcuts)

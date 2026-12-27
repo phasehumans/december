@@ -5,8 +5,10 @@
 // tablets each step is the number, the title, the text, the docs link, then the picture.
 // Decided on the review page BC9VmpZgQgyDx6y476z6QB (12 Dec 2026): C-B steps, H-A heading, L-A rows,
 // P-D place (in the place of the features cards), T-A pictures on dither, M-A. No docs links (removed 12 Dec 2026).
+// One or two Super Crew people work on the top edge of each picture's window (27 Dec 2026, HowItWorksCrew).
 
 import DitherPanel from './DitherPanel.astro';
+import HowItWorksCrew from './HowItWorksCrew.astro';
 import HowItWorksMock from './HowItWorksMock.astro';
 
 const steps = [
@@ -50,7 +52,8 @@ const steps = [
   <ol class="mt-8 flex flex-col gap-10 sm:gap-12 lg:gap-16">
     {steps.map((item, index) => (
       <li class:list={[
-        'grid grid-cols-1 gap-4 sm:gap-5 lg:gap-10 lg:items-end',
+        // below lg the picture is under the text: 44 px is the space for the heads and the names
+        'grid grid-cols-1 gap-11 lg:gap-10 lg:items-end',
         index % 2 === 1 ? 'lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]',
       ]}>
         <div class:list={['lg:pb-1', index % 2 === 1 && 'lg:order-2']}>
@@ -58,9 +61,12 @@ const steps = [
           <h3 class="mt-2 lg:mt-3 text-[19px] sm:text-[20px] lg:text-[22px] font-medium text-[#090a0f] leading-snug">{item.title}</h3>
           <p class="mt-1.5 text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed max-w-[30rem]">{item.text}</p>
         </div>
-        <div class="@container relative aspect-[16/10] border border-[#d6e6fd] bg-white overflow-hidden">
-          <DitherPanel seed={item.seed} clear={false} />
-          <HowItWorksMock step={item.step} />
+        <div class="relative">
+          <div class="@container relative aspect-[16/10] border border-[#d6e6fd] bg-white overflow-hidden">
+            <DitherPanel seed={item.seed} clear={false} />
+            <HowItWorksMock step={item.step} />
+          </div>
+          <HowItWorksCrew step={item.step} />
         </div>
       </li>
     ))}

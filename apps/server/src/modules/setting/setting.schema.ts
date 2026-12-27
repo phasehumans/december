@@ -54,9 +54,10 @@ export const updateNotificationSchema = z
 
 export const updateOnboardingSchema = z
     .object({
-        step: z.enum(['github', 'start', 'models'], {
-            message: 'step must be github, start or models',
-        }),
+        // a tab opened before the models step was removed can still send it
+        step: z
+            .enum(['github', 'start', 'models'], { message: 'step must be github or start' })
+            .transform((step) => (step === 'models' ? 'start' : step)),
     })
     .strict()
 

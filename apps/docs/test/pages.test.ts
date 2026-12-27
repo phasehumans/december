@@ -1,5 +1,5 @@
 import { execSync } from 'child_process'
-import { existsSync, readdirSync, readFileSync } from 'fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'fs'
 import { join } from 'path'
 
 import { beforeAll, describe, expect, it } from 'bun:test'
@@ -9,8 +9,7 @@ import { PROVIDER_LOGOS } from '../../../packages/shared/src/provider-logos'
 import { CORE_SKILLS } from '../../../packages/shared/src/skills/core-skills.generated'
 import { PROVIDER_MENU_ITEMS } from '../../../packages/tui/src/constants/providers'
 import toolLogos from '../../web/src/features/connections/lib/toolLogos.json'
-import { POPULAR_PROVIDER_IDS } from '../../web/src/features/onboarding/providerKeys'
-import { byokProviders, landingProviders } from '../src/lib/byok-providers'
+import { byokProviders, landingProviders, POPULAR_PROVIDER_IDS } from '../src/lib/byok-providers'
 import {
     headlinesFor,
     recentHeadlines,
@@ -24,6 +23,7 @@ import {
     landingLater,
     landingServers,
     landingTools,
+    onWhite,
     pluginCount,
     titleFromName,
     type LogoArt,
@@ -69,8 +69,9 @@ describe('apps/docs page content & layout tests', () => {
                 html.match(/<aside[^>]*id="cloud-agent-popup"[\s\S]*?<\/aside>/)?.[0] ?? ''
 
             expect(popup).toContain('hidden')
-            // Phones get the card too
+            // Tablets get the card, phones do not (27 Dec 2026)
             expect(popup).not.toContain('max-lg:hidden')
+            expect(popup).toContain('max-sm:hidden')
             expect(popup).toContain('Try December Cloud')
             expect(popup).toContain('Send a task, get a pull request.')
             expect(popup).toMatch(/<button[^>]*data-cloud-agent-close[^>]*aria-label="Close"/)
@@ -84,22 +85,12 @@ describe('apps/docs page content & layout tests', () => {
             expect(popup).not.toMatch(/<source[^>]* src=/)
         })
 
-        it('shows the curl command first and offers PowerShell and npm in the picker', () => {
+        it('shows npm as the only install command', () => {
             const html = getLandingHtml()
 
-            expect(html).toContain(
-                'data-install-cmd="curl -fsSL https://trydecember.com/install.sh | bash"'
-            )
-            expect(html).toContain('data-install-option="powershell"')
-            expect(html).toContain('data-cmd="irm https://trydecember.com/install.ps1 | iex"')
-            expect(html).toContain('data-install-option="npm"')
-            expect(html).toContain('data-cmd="npm install -g @trydecember/cli"')
-        })
-
-        it('always shows the npm command on phones', () => {
-            expect(getLandingHtml()).toMatch(
-                /<span data-install-phone-text class="sm:hidden[^"]*">npm install -g @trydecember\/cli<\/span>/
-            )
+            expect(html).toContain('data-install-cmd="npm install -g @trydecember/cli"')
+            expect(html).not.toMatch(/install\.(sh|ps1)/)
+            expect(html).not.toContain('data-install-option')
         })
 
         it('renders full footer with legal and contact links', () => {
@@ -139,11 +130,29 @@ describe('apps/docs page content & layout tests', () => {
             expect(html).not.toContain('id="back-to-top-btn"')
         })
 
-        it('has no demo video section (removed 27 Dec 2026)', () => {
+        it('has the demo loop on phones only, with no file loaded before it is near the screen (27 Dec 2026)', () => {
             const html = getLandingHtml()
+            const start = html.indexOf('id="hero-demo"')
+            const demoHtml = html.slice(start, html.indexOf('</section>', start))
 
             expect(html).not.toContain('See December ship a real change.')
-            expect(html).not.toContain('i.ytimg.com')
+            expect(html).toMatch(/id="hero-demo" class="sm:hidden /)
+            expect(start).toBeLessThan(html.indexOf('id="how-it-works"'))
+            // it is silent and plays in place; the script sets the src
+            const video = demoHtml.match(/<video[^>]*>/)?.[0] ?? ''
+            expect(video).toContain('data-src="/illustrations/demo-loop.mp4"')
+            expect(video).not.toMatch(/ src=/)
+            expect(video).toMatch(/ muted/)
+            expect(video).toMatch(/ playsinline/)
+            expect(demoHtml).toMatch(/<img[^>]*demo-loop-poster\.webp[^>]*loading="lazy"/)
+            // the play button is hidden until the loop does not play
+            expect(demoHtml).toMatch(/<span data-demo-play hidden/)
+            for (const name of ['demo-loop.mp4', 'demo-loop-poster.webp', 'demo-loop-frame.webp']) {
+                const size = statSync(join(__dirname, '../public/illustrations', name)).size
+                expect(size).toBeLessThan(600_000)
+            }
+            // no YouTube player on the page
+            expect(html).not.toMatch(/youtube-nocookie|ytimg/)
             expect(html).not.toContain('<iframe')
             // below lg the corner card opens when the hero is above the screen
             expect(html).toContain('<section id="hero"')
@@ -183,6 +192,27 @@ describe('apps/docs page content & layout tests', () => {
             // the GitHub steps show the commands of the app: the review command and the commit subject of a check fix
             expect(sectionHtml).toContain('@trydecember review')
             expect(sectionHtml).toContain('fix failed checks')
+        })
+
+        it('puts the crew people that fit each step on its picture, hidden from screen readers (decided 27 Dec 2026)', () => {
+            const html = getLandingHtml()
+            const start = html.indexOf('id="how-it-works"')
+            const sectionHtml = html.slice(start, html.indexOf('</section>', start))
+            const crew = [
+                ...sectionHtml.matchAll(/<div data-steps-crew="(\w+)"([^>]*)>([\s\S]*?)<\/div>/g),
+            ].map(([, step, attributes, content]) => {
+                expect(attributes).toContain('aria-hidden="true"')
+                return [step, [...content.matchAll(/<span[^>]*>([^<]+)</g)].map((name) => name[1])]
+            })
+            expect(crew).toEqual([
+                ['plan', ['planner']],
+                ['code', ['frontend', 'tester']],
+                ['review', ['reviewer']],
+                ['fix', ['ops', 'backend']],
+            ])
+            // only the people of this section, not the full 80 KB picture of the web app
+            const picture = join(__dirname, '../public/illustrations/steps-crew.webp')
+            expect(statSync(picture).size).toBeLessThan(40_000)
         })
 
         it('renders docs and github text links in the header on all sizes and github and email icons in the single-line mobile footer', () => {
@@ -271,28 +301,26 @@ describe('apps/docs page content & layout tests', () => {
             expect(html).not.toContain('claude-3-7-sonnet')
         })
 
-        it('shows no benchmark scores before the first full run: real numbers only (L29, 26 Dec 2026)', () => {
+        it('renders the benchmarks table with sample results marked (27 Dec 2026)', () => {
             const html = getLandingHtml()
             const start = html.indexOf('>Benchmarks<')
             const cardHtml = html.slice(start, html.indexOf('>Community<', start))
 
             expect(start).toBeGreaterThan(-1)
-            // no sample table: no benchmark names, no scores and no "Sample results"
-            expect(cardHtml).not.toContain('<table')
-            expect(cardHtml).not.toMatch(/\d\.\d%/)
-            expect(html).not.toContain('Sample results')
-            expect(html).not.toContain('Terminal-Bench')
-            expect(html).not.toContain('SWE-bench')
+            expect(cardHtml).toContain('Terminal-Bench 2.1')
+            expect(cardHtml).toContain('SWE-bench Pro')
+            expect(cardHtml).toContain('SWE-bench Multilingual')
+            expect(cardHtml).toContain('SWE-bench Verified')
+            // the numbers are samples until the first full run (issue #499), and the card says so
             expect(html).not.toContain('Global rank')
-            expect(cardHtml).toContain('Our first full run is in progress.')
+            expect(cardHtml).toContain('Sample results. Our first full run is in progress.')
             // the cards are in the order of their numbers: Adoption, Benchmarks, Community
             expect(html.indexOf('>Adoption<')).toBeLessThan(start)
             expect(html).toMatch(/>02<\/span>\s*<span[^>]*>\/<\/span>\s*<span>Benchmarks</)
             expect(html).toMatch(/>03<\/span>\s*<span[^>]*>\/<\/span>\s*<span>Community</)
-            // with no table the Benchmarks card is short: it is beside Adoption, and Community
-            // has the full width below, so no card has an empty middle
-            expect(html).toMatch(/class="group\/github [^"]*lg:col-span-12"/)
-            expect(html).not.toContain('lg:row-span-2')
+            // with the table the Benchmarks card is two rows high, beside Adoption and Community
+            expect(html).toMatch(/class="group\/github [^"]*lg:col-span-5"/)
+            expect(html).toContain('lg:row-span-2')
         })
 
         it('closes the corner card at the last section, and has the corner layout from sm up (L13, L14)', () => {
@@ -301,9 +329,9 @@ describe('apps/docs page content & layout tests', () => {
                 html.match(/<aside[^>]*id="cloud-agent-popup"[\s\S]*?<\/aside>/)?.[0] ?? ''
 
             // the small corner card starts at sm (640px): a tablet does not get the phone layout
-            expect(popup).toContain('sm:w-[320px]')
-            expect(popup).toContain('sm:right-5')
-            expect(popup).toContain('sm:bottom-5')
+            expect(popup).toContain(' w-[320px]')
+            expect(popup).toContain(' right-5')
+            expect(popup).toContain(' bottom-5')
             expect(popup).not.toContain('lg:w-[320px]')
             // one section has the mark. It is the last one, and it has the same sign-up link
             expect(html.match(/<section[^>]*data-cloud-agent-end/g)?.length).toBe(1)
@@ -380,12 +408,17 @@ describe('apps/docs page content & layout tests', () => {
             )
             expect(html).toMatch(/class="faq-toggle [^"]*items-center/)
             expect(html).toMatch(/class="faq-icon-box shrink-0 w-6 h-6 border/)
-            // L11: a small link is in the darker blue and turns black on hover
+            // L11: a small link is in the darker blue and turns black on hover (the report link: brand blue)
             expect(html).toMatch(
-                /class="text-\[#0066f5\] hover:text-\[#090a0f\][^"]*">View evaluation report</
+                /class="text-\[#87b2f4\] hover:text-\[#090a0f\][^"]*">View evaluation report</
             )
             expect(html).toMatch(/text-\[#0066f5\] group-hover:text-\[#090a0f\][^"]*">\s*v\d/)
-            expect(html).not.toMatch(/<a [^>]*class="[^"]*(?<![:\w-])text-\[#87b2f4\]/)
+            // the one link in the light brand blue, like the labels of the cards (27 Dec 2026)
+            const lightLinks = html.match(
+                /<a [^>]*class="[^"]*(?<![:\w-])text-\[#87b2f4\][^>]*>[^<]*/g
+            )
+            expect(lightLinks).toHaveLength(1)
+            expect(lightLinks?.[0]).toContain('View evaluation report')
             // L24: the status dot keeps its space before it has a colour, and "@chetan" turns
             // darker on hover like the other footer links
             const footerHtml = html.slice(html.indexOf('<footer'))
@@ -420,6 +453,21 @@ describe('apps/docs page content & layout tests', () => {
             expect(html).toMatch(/class="[^"]*max-sm:hidden[^"]*"[^>]*>\s*all 70\+ providers\s*</)
             expect(html).not.toContain('70+ more')
             expect(html).not.toContain('35+ more')
+        })
+
+        it('draws the light marks of the dark web app in black on the white page (27 Dec 2026)', () => {
+            const svgOf = (art: LogoArt): string => {
+                if (art.kind !== 'image') return JSON.stringify(art)
+                const [, base64] = art.src.split('base64,')
+                return Buffer.from(base64 ?? '', 'base64').toString('utf-8')
+            }
+            for (const tool of landingTools) {
+                expect(svgOf(tool.logo)).not.toMatch(/#EDEDED/i)
+            }
+            for (const title of ['Ref', 'Pinecone', 'Axiom', 'AWS']) {
+                const tool = landingTools.find((item) => item.title === title)
+                expect(tool && svgOf(tool.logo)).toContain('#000000')
+            }
         })
 
         it('shows every provider that takes your own key in a moving row of the hero strip on phones', () => {
@@ -1132,13 +1180,16 @@ describe('apps/docs page content & layout tests', () => {
                 string,
                 { art: LogoArt }
             >
-            const used = new Set(landingTools.map((tool) => tool.logo))
+            const used = new Set(landingTools.map((tool) => JSON.stringify(tool.logo)))
             const colour = /^#[0-9A-F]{6}$/
             const pathData = /^[MmZzLlHhVvCcSsQqTtAa0-9 ,.e-]+$/
 
             expect(Object.keys(marks).length).toBeGreaterThan(0)
             for (const [key, mark] of Object.entries(marks)) {
-                expect(used.has(mark.art), `the mark "${key}" is not on the page`).toBe(true)
+                expect(
+                    used.has(JSON.stringify(onWhite(mark.art))),
+                    `the mark "${key}" is not on the page`
+                ).toBe(true)
                 if (mark.art.kind === 'path') {
                     expect(mark.art.hex).toMatch(colour)
                     expect(mark.art.d).toMatch(pathData)

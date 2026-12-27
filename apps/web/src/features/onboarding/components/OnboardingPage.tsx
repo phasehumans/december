@@ -3,25 +3,43 @@ import React from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
 import { OnboardingGithubStep } from './OnboardingGithubStep'
-import { OnboardingModelsStep } from './OnboardingModelsStep'
 import { OnboardingStartStep } from './OnboardingStartStep'
 import { OnboardingTopBar } from './OnboardingTopBar'
 
 import { authPrimaryButtonClass } from '@/features/auth/components/authModalStyles'
 import { githubOAuth } from '@/features/auth/githubOAuth'
-import { ONBOARDING_STEPS, type OnboardingStep } from '@/features/onboarding/api/onboarding'
+import { requestHomePrefill } from '@/features/home/prefill'
+import {
+    ONBOARDING_STEPS,
+    type OnboardingState,
+    type OnboardingStep,
+} from '@/features/onboarding/api/onboarding'
 import {
     useOnboardingMutations,
     useOnboardingState,
 } from '@/features/onboarding/hooks/useOnboarding'
 import { profileAPI } from '@/features/profile/api/profile'
+import { useConnectedRepos } from '@/features/profile/hooks/useConnectedRepos'
+import {
+    isGithubConnectRequested,
+    readGithubConnectError,
+} from '@/features/profile/hooks/useGithubConnection'
 import { LogoLoader } from '@/shared/components/ui/LogoLoader'
 
 const STEP_TITLES: Record<OnboardingStep, string> = {
     github: 'Connect your Git provider',
     start: 'Where do you want to start?',
-    models: 'Choose how to pay for models',
 }
+
+/** how long the connected account shows after GitHub, before step 2 opens by itself */
+export const CONNECTED_MS = 1200
+
+/**
+ * The step to open. The old last step (`models`, how to pay) is gone: a user who stopped there
+ * opens the last step of today.
+ */
+const resumeStep = (state: OnboardingState): OnboardingStep =>
+    !state.step || state.step === 'github' ? 'github' : 'start'
 
 /** full-screen setup flow every user sees once after sign-in. Styled like the sign-up page. */
 export const OnboardingPage: React.FC = () => {
@@ -37,6 +55,11 @@ export const OnboardingPage: React.FC = () => {
     const [step, setStep] = React.useState<OnboardingStep | null>(null)
     const [isConnectingGithub, setIsConnectingGithub] = React.useState(false)
     const [finishError, setFinishError] = React.useState<string | null>(null)
+    // why GitHub did not connect: read once from the address, then the address is cleaned
+    const [githubProblem] = React.useState(() => readGithubConnectError(location.search))
+    const [isGithubRequested] = React.useState(() => isGithubConnectRequested(location.search))
+    // the user just came back from GitHub, connected
+    const [isJustConnected, setIsJustConnected] = React.useState(false)
 
     const redirectTarget = React.useMemo(() => {
         const target = new URLSearchParams(location.search).get('redirect')
@@ -45,12 +68,34 @@ export const OnboardingPage: React.FC = () => {
             : '/'
     }, [location.search])
 
-    // resume at the saved step, also after a reload or a return from GitHub
+    // resume at the saved step, also after a reload or a return from GitHub. Connect GitHub saves
+    // `github` before it leaves, so a connected user with that step just came back
     React.useEffect(() => {
         if (state && step === null) {
-            setStep(state.step ?? 'github')
+            setStep(resumeStep(state))
+            setIsJustConnected(state.step === 'github' && state.steps.github && !githubProblem)
         }
-    }, [state, step])
+    }, [state, step, githubProblem])
+
+    React.useEffect(() => {
+        const params = new URLSearchParams(location.search)
+        if (!params.has('github')) return
+        params.delete('github')
+        params.delete('github_account')
+        navigate({ pathname: location.pathname, search: params.toString() }, { replace: true })
+    }, [location.pathname, location.search, navigate])
+
+    // the account shows for a moment, then step 2 opens
+    const { mutate: saveStep } = updateOnboarding
+    React.useEffect(() => {
+        if (!isJustConnected) return
+        const timer = window.setTimeout(() => {
+            setIsJustConnected(false)
+            setStep('start')
+            saveStep({ step: 'start' })
+        }, CONNECTED_MS)
+        return () => window.clearTimeout(timer)
+    }, [isJustConnected, saveStep])
 
     // a finished user has nothing to do here
     React.useEffect(() => {
@@ -59,9 +104,16 @@ export const OnboardingPage: React.FC = () => {
         }
     }, [state?.completedAt, navigate, redirectTarget])
 
+    // Home opens with the newest one picked. On from step 1, so the list loads again after Add
+    const repoList = useConnectedRepos({
+        enabled: step !== null,
+        isGithubConnected: Boolean(state?.githubApp),
+    })
+
     const goTo = (next: OnboardingStep) => {
+        setIsJustConnected(false)
         setStep(next)
-        updateOnboarding.mutate({ step: next })
+        saveStep({ step: next })
     }
 
     const finish = async () => {
@@ -69,9 +121,19 @@ export const OnboardingPage: React.FC = () => {
         try {
             await completeOnboarding.mutateAsync()
             navigate(redirectTarget, { replace: true })
+            return true
         } catch {
             setFinishError('Could not save your setup')
+            return false
         }
+    }
+
+    // the web card: Home opens with the repository updated last, which the user can remove. A user
+    // who came for another page, or whose list has not loaded, gets the page as it is
+    const continueWithWeb = async () => {
+        const [newestRepo] = repoList.repos
+        const isDone = await finish()
+        if (isDone && newestRepo && redirectTarget === '/') requestHomePrefill({ repo: newestRepo })
     }
 
     const stepIndex = step ? ONBOARDING_STEPS.indexOf(step) : 0
@@ -90,13 +152,13 @@ export const OnboardingPage: React.FC = () => {
         if (previous) goTo(previous)
     }
 
-    const connectGithub = async (from: OnboardingStep) => {
+    const connectGithub = async () => {
         setIsConnectingGithub(true)
         try {
-            // save the step first, so the return from GitHub opens this step again
-            await updateOnboarding.mutateAsync({ step: from })
+            // save the step first, so the return from GitHub opens the next one
+            await updateOnboarding.mutateAsync({ step: 'github' })
         } catch {
-            // Intentionally ignored: the install still works, the user just may land on step 1 again
+            // Intentionally ignored: the install still works, the user just lands on step 1 again
         }
         window.location.href = profileAPI.getGithubConnectUrl()
     }
@@ -124,8 +186,6 @@ export const OnboardingPage: React.FC = () => {
         )
     }
 
-    const isWide = step === 'start'
-
     return (
         <div className="fixed inset-0 z-[100] bg-[#141414] flex flex-col font-sans overflow-y-auto">
             <div className="px-6 pt-5">
@@ -140,7 +200,7 @@ export const OnboardingPage: React.FC = () => {
             <div className="flex-1 flex items-center justify-center p-6 md:p-10">
                 <div
                     key={step}
-                    className={`w-full animate-fade-in ${isWide ? 'max-w-[880px]' : 'max-w-[340px]'}`}
+                    className={`w-full animate-fade-in ${step === 'start' ? 'max-w-[760px]' : 'max-w-[340px]'}`}
                 >
                     <h1 className="mb-5 text-center font-sans text-[17px] font-medium tracking-[-0.015em] text-white">
                         {STEP_TITLES[step]}
@@ -150,25 +210,19 @@ export const OnboardingPage: React.FC = () => {
                         <OnboardingGithubStep
                             state={state}
                             isConnecting={isConnectingGithub}
-                            onConnect={() => void connectGithub('github')}
+                            isJustConnected={isJustConnected}
+                            problem={githubProblem}
+                            isRequested={isGithubRequested}
+                            onReturnFromAdd={() => void repoList.refetch()}
+                            onConnect={() => void connectGithub()}
                             onContinue={goNext}
                         />
                     )}
 
                     {step === 'start' && (
                         <OnboardingStartStep
-                            isGithubConnected={Boolean(state.githubApp)}
-                            isConnectingGithub={isConnectingGithub}
-                            onConnectGithub={() => void connectGithub('start')}
-                            onContinueWithWeb={goNext}
-                        />
-                    )}
-
-                    {step === 'models' && (
-                        <OnboardingModelsStep
-                            state={state}
                             isFinishing={completeOnboarding.isPending}
-                            onFinish={() => void finish()}
+                            onContinueWithWeb={() => void continueWithWeb()}
                         />
                     )}
 

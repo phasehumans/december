@@ -1,166 +1,58 @@
 import React from 'react'
 
 import { version as cliVersion } from '../../../../../../package.json'
+import frame from '../../../../../docs/src/lib/terminal-frame.json'
 
-// A December CLI session drawn in HTML, for the CLI card on the onboarding start step.
-// Same mock as the landing page (apps/docs TerminalWindowMock.astro): the window is laid out at
-// real size with the rows and colors of the TUI (packages/tui), then a 680 x 425 stage is scaled
-// down to the panel width, so the card shows only the top-left part of the window.
-// Place it inside a panel that has the Tailwind `@container` class.
-// A small card can zoom in: `stage` is how many real pixels fit across the card
-// (smaller = bigger text). The window has a 13% left and 17% top background margin.
+// The terminal of the landing page (apps/docs TerminalWindowMock.astro), for the CLI card on the
+// onboarding start step. Both draw the same real TUI frame: packages/tui/scripts/landing-terminal-frame.ts
+// makes it. The window is laid out at real size on a 680 x 425 stage, then scaled to the panel.
 
-// TUI theme colors (packages/tui/src/theme.ts)
-const c = {
-    brand: '#89B4F8',
-    text: '#E4E4E7',
-    muted: '#A1A1AA',
-    dim: '#71717A',
-    border: '#3F3F46',
-    surface: '#262629',
-    success: '#6EE7B7',
-    error: '#F87171',
-    diffAddBg: '#0F2419',
-    diffDeleteBg: '#2C1214',
-}
+type Part = [text: string, color: string | null, background: string | null, bold: 1 | null]
 
-// Live diff of the latest edit (formatDiffRow: line number, sign, text on a tinted band)
-const diff = [
-    { type: 'add', no: 4, text: "import { rateLimit } from '../middleware/rate-limit'" },
-    { type: 'delete', no: 18, text: "router.post('/login', login)" },
-    {
-        type: 'add',
-        no: 18,
-        text: "router.post('/login', rateLimit({ max: 5, windowMs: 60_000 }), login)",
-    },
-] as const
+const ROWS = frame as unknown as Part[][]
 
-const diffStyle = {
-    add: { bg: c.diffAddBg, sign: '+ ', signColor: c.success },
-    delete: { bg: c.diffDeleteBg, sign: '- ', signColor: c.error },
-}
+// the frame has the version it was painted with: show the version of this release
+const partText = (text: string): string =>
+    /^ v\d+\.\d+\.\d+$/.test(text) ? ` v${cliVersion}` : text
 
-const Dot = () => <span style={{ color: c.dim }}>● </span>
-const Blank = () => <p>&nbsp;</p>
-
-interface OnboardingTerminalMockProps {
-    stage?: number
-}
-
-export const OnboardingTerminalMock: React.FC<OnboardingTerminalMockProps> = ({ stage = 680 }) => (
+export const OnboardingTerminalMock: React.FC = () => (
     <div
         className="absolute inset-0 overflow-hidden"
         role="img"
-        aria-label="December CLI in a terminal window"
+        aria-label="December running in a terminal"
     >
         <div
-            className="absolute left-0 top-0 origin-top-left select-none"
-            style={{
-                width: stage,
-                height: stage * 0.625,
-                transform: `scale(tan(atan2(100cqw, ${stage}px)))`,
-            }}
+            className="absolute left-0 top-0 w-[680px] h-[425px] origin-top-left select-none"
+            style={{ transform: 'scale(tan(atan2(100cqw, 680px)))' }}
         >
-            <div
-                style={{
-                    left: Math.round(stage * 0.13),
-                    top: Math.round(stage * 0.625 * 0.17),
-                }}
-                className="absolute w-[1000px] h-[420px] flex flex-col overflow-hidden rounded-[12px] border border-[#3a3a3a] bg-[#18181b] shadow-[0_20px_60px_rgba(15,23,42,0.25)]"
-            >
+            <div className="absolute left-[66px] top-[54px] h-[470px] flex flex-col overflow-hidden rounded-[12px] border border-[#3a3a3a] bg-[#18181b] shadow-[0_20px_60px_rgba(15,23,42,0.25)]">
                 <div className="relative flex items-center h-[34px] shrink-0 bg-[#111113] border-b border-[#27272a] px-[14px]">
                     <span className="relative z-10 flex gap-[8px]">
                         <span className="w-[12px] h-[12px] rounded-full bg-[#ff5f57]" />
                         <span className="w-[12px] h-[12px] rounded-full bg-[#febc2e]" />
                         <span className="w-[12px] h-[12px] rounded-full bg-[#28c840]" />
                     </span>
-                    <span className="ml-[18px] font-sans text-[12.5px] text-[#a1a1aa]">
-                        december · ~/code/december
+                    <span className="absolute inset-x-0 text-center font-sans text-[12.5px] text-[#a1a1aa]">
+                        december · Add rate limiting to login
                     </span>
                 </div>
-
-                <div
-                    className="flex-1 min-h-0 px-[14px] pt-[10px] font-mono text-[13px] leading-[17px] [&>p]:whitespace-pre [&>p]:overflow-hidden"
-                    style={{ color: c.muted }}
-                >
-                    <p>
-                        <span className="font-bold" style={{ color: c.brand }}>
-                            ✱{' '}
-                        </span>
-                        <span className="font-bold" style={{ color: c.text }}>
-                            December
-                        </span>
-                        <span style={{ color: c.dim }}> v{cliVersion}</span>
-                    </p>
-                    <p style={{ color: c.dim }}>team@trydecember.com</p>
-                    <p style={{ color: c.dim }}>Claude Sonnet 5.5 · Claude API</p>
-                    <p style={{ color: c.dim }}>~/code/december (main)</p>
-                    <Blank />
-
-                    <p
-                        className="-mx-[14px] px-[14px]"
-                        style={{ background: c.surface, color: c.text }}
-                    >
-                        <span style={{ color: c.dim }}>❭ </span>
-                        add rate limiting to the login route, 5 tries per minute for each IP
-                    </p>
-                    <Blank />
-
-                    <p>
-                        <Dot />
-                        <span style={{ color: c.text }}>Created</span> src/middleware/rate-limit.ts
-                        {'  '}
-                        <span style={{ color: c.dim }}>38 lines</span>
-                    </p>
-                    <p>
-                        <Dot />
-                        <span style={{ color: c.text }}>Edited</span> src/auth/auth.routes.ts{'  '}
-                        <span style={{ color: c.success }}>+2</span>{' '}
-                        <span style={{ color: c.error }}>-1</span>
-                    </p>
-                    {diff.map((row) => {
-                        const st = diffStyle[row.type]
-                        return (
-                            <p
-                                key={`${row.type}-${row.no}-${row.text}`}
-                                style={{ background: st.bg }}
-                            >
-                                <span style={{ color: c.dim }}>{String(row.no).padStart(6)} </span>
-                                <span style={{ color: st.signColor }}>{st.sign}</span>
-                                <span style={{ color: c.text }}>{row.text}</span>
-                            </p>
-                        )
-                    })}
-                    <p>
-                        <Dot />
-                        <span style={{ color: c.text }}>Ran</span> bun test test/auth{'  '}
-                        <span style={{ color: c.dim }}>2.4s</span>
-                    </p>
-                    <p style={{ color: c.dim }}>{'  └ 42 pass, 0 fail'}</p>
-                    <Blank />
-                    <p style={{ color: c.text }}>
-                        Added a rate limit of 5 login tries per minute for each IP. All 42 auth
-                        tests pass.
-                    </p>
-                    <Blank />
-                    <p style={{ color: c.dim }}>
-                        <span style={{ color: c.brand }}>✱</span> Worked for 1m 12s
-                    </p>
-                    <Blank />
-
-                    <p style={{ color: c.border }}>{'─'.repeat(140)}</p>
-                    <p>
-                        <span style={{ color: c.text }}>❭ </span>
-                        <span
-                            className="inline-block w-[8px] h-[15px] align-[-3px]"
-                            style={{ background: c.text }}
-                        />
-                        <span style={{ color: c.dim }}>
-                            Ask December to build features, fix bugs, or work on your code…
-                        </span>
-                    </p>
-                    <p style={{ color: c.border }}>{'─'.repeat(140)}</p>
-                    <p style={{ color: c.dim }}>Claude Sonnet 5.5</p>
+                <div className="px-[12px] py-[8px] font-mono text-[13px] leading-[17px] text-[#E4E4E7]">
+                    {ROWS.map((row, y) => (
+                        <p key={y} className="w-[100ch] h-[17px] whitespace-pre overflow-hidden">
+                            {row.map(([text, color, background, bold], i) => (
+                                <span
+                                    key={i}
+                                    style={{
+                                        color: color ?? undefined,
+                                        background: background ?? undefined,
+                                        fontWeight: bold ? 700 : undefined,
+                                    }}
+                                >
+                                    {partText(text)}
+                                </span>
+                            ))}
+                        </p>
+                    ))}
                 </div>
             </div>
         </div>

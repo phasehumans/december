@@ -26,7 +26,6 @@ export interface SearchCommands {
     /** desktop only; leave out to hide the sidebar action */
     onToggleSidebar?: () => void
     onAddCredits: () => void
-    onFeedback: () => void
 }
 
 interface SearchActionsOptions extends SearchCommands {
@@ -268,14 +267,6 @@ export const useSearchActions = (options: SearchActionsOptions) => {
             },
         })
         if (isAuthenticated) {
-            list.push({
-                id: 'action-feedback',
-                group,
-                label: 'Give feedback',
-                keywords: ['send feedback', 'bug', 'report', 'idea', 'contact', 'support'],
-                typedOnly: true,
-                run: () => commandsRef.current.onFeedback(),
-            })
             const ids = runningIds ? runningIds.split(',') : []
             if (ids.length > 0) {
                 list.push({

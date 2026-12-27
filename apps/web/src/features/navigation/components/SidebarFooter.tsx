@@ -158,7 +158,7 @@ export const SidebarFooter: React.FC<
 
                 {showCliCard && (
                     // framed picture like the announcement cards, then one 28px control. no title or
-                    // text. 370px is the width at which the whole install command fits on one line
+                    // text
                     <div
                         id="cli-popover-card"
                         className="absolute bottom-11 left-3 w-[370px] p-[5px] z-[100] bg-[#1E1E1E] border border-[#2A2928] rounded-2xl shadow-lg shadow-black/40 flex flex-col animate-popover-in"

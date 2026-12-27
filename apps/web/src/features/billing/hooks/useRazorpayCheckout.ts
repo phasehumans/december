@@ -60,7 +60,6 @@ export const useRazorpayCheckout = ({ onPaid }: UseRazorpayCheckoutOptions = {})
                 queryClient.invalidateQueries({ queryKey: billingQueryKeys.overview }),
                 queryClient.invalidateQueries({ queryKey: billingQueryKeys.transactions }),
                 queryClient.invalidateQueries({ queryKey: ['profile'] }),
-                queryClient.invalidateQueries({ queryKey: ['onboarding'] }),
             ]),
         [queryClient]
     )

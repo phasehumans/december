@@ -1240,7 +1240,7 @@ describe('prompt footer menus', () => {
         ])
     })
 
-    test('the / button beside + opens the commands, on desktop and on a phone', async () => {
+    test('the / button beside + is on desktop only: a phone has the Commands row of the + menu', async () => {
         const onSlash = mock(() => {})
         footer({ onSlash })
         fireEvent.click(screen.getByRole('button', { name: 'Commands' }))
@@ -1249,8 +1249,9 @@ describe('prompt footer menus', () => {
 
         await onPhone(() => {
             footer({ onSlash, mode: 'chat', sessionId: 'session-1' })
-            fireEvent.click(screen.getByRole('button', { name: 'Commands' }))
-            expect(onSlash).toHaveBeenCalledTimes(2)
+            expect(screen.queryByRole('button', { name: 'Commands' })).toBeNull()
+            fireEvent.click(screen.getByLabelText('Add'))
+            expect(screen.getByText('Commands')).not.toBeNull()
         })
     })
 

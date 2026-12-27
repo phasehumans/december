@@ -157,14 +157,15 @@ export const ProfileRepositoriesSettings: React.FC<ProfileRepositoriesSettingsPr
     // GitHub only (RP3): GitLab has no connect, reconnect or repositories on this page
     const reposQuery = useConnectedRepos({ enabled: true, isGithubConnected })
     // read once from the address, then the address is cleaned (B6)
-    const [githubConnectError] = useState(readGithubConnectError)
-    const [githubRequested] = useState(isGithubConnectRequested)
+    const [githubConnectError] = useState(() => readGithubConnectError())
+    const [githubRequested] = useState(() => isGithubConnectRequested())
     const [searchParams, setSearchParams] = useSearchParams()
 
     useEffect(() => {
         if (!searchParams.has('github') && !searchParams.has('gitlab')) return
         const next = new URLSearchParams(searchParams)
         next.delete('github')
+        next.delete('github_account')
         next.delete('gitlab')
         setSearchParams(next, { replace: true })
     }, [searchParams, setSearchParams])

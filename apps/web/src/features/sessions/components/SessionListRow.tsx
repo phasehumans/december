@@ -47,7 +47,7 @@ interface SessionListRowProps {
     onOpenDelete: RowAction
     onOpenTags: RowAction
     onStopSession?: (id: string, event?: React.MouseEvent) => void
-    /** Session insights, Give feedback and Report session (useSessionDialogs) */
+    /** Session insights and Report session (useSessionDialogs) */
     onOpenDialog?: OpenSessionDialog
     /** which time the grey line shows. follows the sort */
     timeField?: 'updated' | 'created'
@@ -171,7 +171,6 @@ export const SessionListRow: React.FC<SessionListRowProps> = ({
         onOpenDialog && (() => onOpenDialog(kind, session.id, session))
     const dialogProps = {
         onInsights: dialogRow('insights'),
-        onFeedback: dialogRow('feedback'),
         onReport: dialogRow('report'),
     }
     const sheetMenuProps = {
@@ -183,7 +182,6 @@ export const SessionListRow: React.FC<SessionListRowProps> = ({
     const desktopMenuProps = {
         ...menuProps,
         onInsights: closing(dialogProps.onInsights),
-        onFeedback: closing(dialogProps.onFeedback),
         onReport: closing(dialogProps.onReport),
         onOpenPullRequest: closing(links.onOpenPullRequest),
         onNewInRepo: closing(links.onNewInRepo),

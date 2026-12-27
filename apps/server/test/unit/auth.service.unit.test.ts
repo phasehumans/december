@@ -207,7 +207,7 @@ describe('Auth Service - Unit Tests', () => {
                 await expect(
                     authService.signup({ email: 'taken@example.com', password: 'password-123' })
                 ).rejects.toThrow(
-                    new AppError('An account with this email already exists. Log in instead.', 409)
+                    new AppError('An account with this email already exists. Sign in instead.', 409)
                 )
                 expect(updated).toBe(false)
             } finally {

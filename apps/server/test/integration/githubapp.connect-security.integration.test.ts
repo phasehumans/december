@@ -451,6 +451,59 @@ describe('GitHub connection: security and bug fixes (audit 2026-12-22)', () => {
         })
     })
 
+    describe('Connect GitHub: an install another account holds', () => {
+        const connectAs = (code: string) => {
+            // the page address still has the problem of the last try
+            const returnUrl = '/pull-requests?github=unverified'
+            const state = encodeURIComponent(
+                signConnectState({ userId: attacker.userId, returnUrl })
+            )
+            return request(app)
+                .get(`/api/v1/githubapp/connect/callback?code=${code}&state=${state}`)
+                .set('x-forwarded-for', getRandomIP())
+                .set('Cookie', [`accessToken=${attacker.token}`])
+        }
+
+        const heldByVictim = (install: FakeInstall) =>
+            prisma.githubAppInstallation.create({
+                data: { installationId: String(install.id), userId: victim.userId },
+            })
+
+        it('on their own github account: says which account, with a masked email', async () => {
+            const install = personal(18, ATTACKER_GITHUB_ID, 'attacker')
+            know(install)
+            codes['own'] = { id: ATTACKER_GITHUB_ID, installs: [install] }
+            await heldByVictim(install)
+
+            const res = await connectAs('own')
+
+            expect(res.status).toBe(302)
+            const { pathname, searchParams } = new URL(res.headers.location as string)
+            expect(pathname).toBe('/pull-requests')
+            expect(searchParams.getAll('github')).toEqual(['in_use'])
+            expect(searchParams.get('github_account')).toBe('g***@example.com')
+            expect((await rowOf(install.id))?.userId).toBe(victim.userId)
+        })
+
+        it('on an organisation: opens the install page and names nobody', async () => {
+            const install: FakeInstall = {
+                id: id(19),
+                account: { id: 600_000_000 + n, login: VICTIM_ORG, type: 'Organization' },
+                isOrgOwner: true,
+            }
+            know(install)
+            codes['member'] = { id: ATTACKER_GITHUB_ID, installs: [install] }
+            await heldByVictim(install)
+
+            const res = await connectAs('member')
+
+            expect(res.status).toBe(302)
+            expect(res.headers.location).toContain('/installations/new')
+            expect(res.headers.location).not.toContain('example.com')
+            expect((await rowOf(install.id))?.userId).toBe(victim.userId)
+        })
+    })
+
     describe('S2: tokens of another account', () => {
         it("a user with no install reads nothing of another account's private repository", async () => {
             const install: FakeInstall = {

@@ -18,7 +18,6 @@ import { AUTH_REQUIRED_NOTICE } from './constants/messages'
 import { CLI_NETWORK_WAIT_MS } from './constants/network'
 import releaseHighlights from './constants/release-highlights.json' with { type: 'json' }
 import { purgeProjectEnvApiKeys } from './utils/env-sanitizer'
-import { isStandaloneBinary } from './utils/standalone'
 
 import type { LiveSessionHost } from './agents/types'
 import type { DecemberConfig } from './config'
@@ -190,7 +189,7 @@ async function main() {
 
     if (parsedArgs.command === 'doctor') {
         const { handleDoctorCommand } = await import('./commands')
-        await handleDoctorCommand({ fix: parsedArgs.fix, ripgrep: parsedArgs.ripgrep })
+        await handleDoctorCommand({ fix: parsedArgs.fix })
         process.exit(process.exitCode || 0)
     }
 
@@ -2943,10 +2942,7 @@ async function main() {
         process.off('SIGINT', handleExit)
         process.off('SIGTERM', handleExit)
 
-        // A standalone binary has no script path: its argv[1] is a path inside the binary.
-        const childArgs = isStandaloneBinary()
-            ? ['--resume']
-            : [process.argv[1] ?? 'december', '--resume']
+        const childArgs = [process.argv[1] ?? 'december', '--resume']
         if (agent.sessionId) {
             childArgs.push('--session-id', agent.sessionId)
         }

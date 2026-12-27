@@ -228,7 +228,6 @@ export const WorkspaceHeaderActions: React.FC<WorkspaceHeaderActionsProps> = ({
         onCopyLink: copyLink,
         isLinkCopied,
         onInsights: () => openDialog('insights'),
-        onFeedback: () => openDialog('feedback'),
         onReport: () => openDialog('report'),
     }
 

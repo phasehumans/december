@@ -12,6 +12,7 @@ import { isRunMarked } from '../../shared/run-mark'
 import { appUrl, billingUrl } from '../../shared/urls'
 import { notificationService } from '../notification/notification.service'
 import { sessionService } from '../session/session.service'
+import { maskEmail } from '../team/team.utils'
 
 import { githubAppRepository } from './githubapp.repository'
 import {
@@ -51,6 +52,7 @@ import type {
     GetInstallHolder,
     HasInstallAuthority,
     InstallHolder,
+    InstallInUse,
     IsInstallationGone,
     RenameInstallationAccount,
     ListUserInstalls,
@@ -268,7 +270,10 @@ const verifyInstallationAccess = async (
 
 // Connect GitHub: after a github sign-in, links every install the user holds on github (S3)
 // that no live december account holds. An app that is already installed is linked here,
-// because github's Configure page never sends the user back to us
+// because github's Configure page never sends the user back to us.
+// An install of another account stops the connect only when it is on the user's own github
+// account. An organisation a teammate connected does not: the user can still install
+// December on their own account, so they go on to the install page
 const linkUserInstallations = async (
     data: LinkUserInstallations
 ): Promise<LinkUserInstallationsResult> => {
@@ -276,11 +281,11 @@ const linkUserInstallations = async (
 
     const user = await githubAppRepository.findUserGithubId(userId)
     if (!user || user.isDeleted) {
-        return { outcome: 'unverified', linkedCount: 0, noAuthorityIds: [] }
+        return { outcome: 'unverified', linkedCount: 0, noAuthorityIds: [], inUse: null }
     }
 
     const seen = await fetchUserInstallations(code)
-    if (!seen) return { outcome: 'unverified', linkedCount: 0, noAuthorityIds: [] }
+    if (!seen) return { outcome: 'unverified', linkedCount: 0, noAuthorityIds: [], inUse: null }
 
     // the proven github id lets the webhook link this user's next installs by itself
     if (seen.githubId && !user.githubId) {
@@ -289,7 +294,7 @@ const linkUserInstallations = async (
 
     let linked = 0
     let alreadyOwned = 0
-    let inUse = 0
+    let inUse: InstallInUse | null = null
     const noAuthorityIds: string[] = []
     for (const item of seen.installations) {
         const installationId = String(item.id)
@@ -306,7 +311,13 @@ const linkUserInstallations = async (
                 console.warn(
                     `[githubapp] connect: installation ${installationId} stays with user ${owner}, not ${userId}`
                 )
-                inUse++
+                const isOwnAccount =
+                    seen.githubId !== null &&
+                    item.account?.id != null &&
+                    String(item.account.id) === seen.githubId
+                if (isOwnAccount) {
+                    inUse = { installationId, holderEmail: maskEmail(ownerUser.email) }
+                }
                 continue
             }
         }
@@ -339,9 +350,10 @@ const linkUserInstallations = async (
     if (linked > 0) await clearSettingCache(userId)
 
     return {
-        outcome: toLinkOutcome({ linked, alreadyOwned, inUse }),
+        outcome: toLinkOutcome({ linked, alreadyOwned, inUse: inUse ? 1 : 0 }),
         linkedCount: linked,
         noAuthorityIds,
+        inUse,
     }
 }
 

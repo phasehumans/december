@@ -17,7 +17,7 @@ export const OnboardingTopBar: React.FC<OnboardingTopBarProps> = ({
     onBack,
     onSkip,
 }) => (
-    // one width on every step (the widest, 880px), so Back and Skip stay put
+    // one width on every step, so Back and Skip stay put
     <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4 w-full max-w-[880px] mx-auto">
         <button
             type="button"
@@ -50,7 +50,8 @@ export const OnboardingTopBar: React.FC<OnboardingTopBarProps> = ({
         </div>
 
         <button type="button" onClick={onSkip} className={`${navClass} justify-self-end`}>
-            Skip
+            {/* the last step has nothing left to skip */}
+            {stepIndex === stepCount - 1 ? 'Finish' : 'Skip'}
             <ChevronRight size={14} strokeWidth={2} />
         </button>
     </div>

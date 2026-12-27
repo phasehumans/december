@@ -12,29 +12,18 @@ import {
     type DecemberBinaryInfo,
 } from './bin-discovery'
 import { compareVersions, extractVersion } from './semver'
-import {
-    INSTALL_PS1_COMMAND,
-    INSTALL_PS1_URL,
-    INSTALL_SH_COMMAND,
-    INSTALL_SH_URL,
-    isStandaloneBinary,
-} from './standalone'
 import { clearVersionCheckCache, fetchLatestFromNpm } from './version-check'
 
 const PACKAGE_NAME = '@trydecember/cli'
 const INSTALL_TIMEOUT_MS = 180_000
-// The standalone binary is about 40 MB, so a slow connection needs more time.
-const BINARY_INSTALL_TIMEOUT_MS = 900_000
 
 /**
- * December ships in two forms. The npm package @trydecember/cli runs on Node and
- * its global install can be managed by npm, bun, pnpm or yarn. `curl` is the
- * standalone binary from install.sh / install.ps1: it updates by running the
- * installer again.
+ * December ships as the npm package @trydecember/cli. Its global install can be managed
+ * by npm, bun, pnpm or yarn.
  */
-export type InstallMethod = 'npm' | 'bun' | 'pnpm' | 'yarn' | 'npx' | 'curl' | 'source'
+export type InstallMethod = 'npm' | 'bun' | 'pnpm' | 'yarn' | 'npx' | 'source'
 
-const INSTALL_METHODS: InstallMethod[] = ['npm', 'bun', 'pnpm', 'yarn', 'npx', 'curl', 'source']
+const INSTALL_METHODS: InstallMethod[] = ['npm', 'bun', 'pnpm', 'yarn', 'npx', 'source']
 
 export interface UpdateCommandInfo {
     command: string
@@ -48,8 +37,6 @@ export interface InstallInfo {
     packageRoot?: string
     /** npm global prefix that owns the running install (npm only) */
     prefix?: string
-    /** Path of the running standalone binary (curl only) */
-    binaryPath?: string
 }
 
 export interface UpdateResult {
@@ -83,12 +70,9 @@ export interface UpdateResult {
 }
 
 export interface DetectOptions {
-    execPath?: string
     argv1?: string
     env?: Record<string, string | undefined>
     configInstallMethod?: string
-    /** Running as the standalone binary. Default: read from the build. */
-    standalone?: boolean
 }
 
 const normalizePath = (p: string): string => p.replace(/\\/g, '/')
@@ -164,25 +148,13 @@ const methodFromPackageRoot = (packageRoot: string): InstallMethod => {
 export function detectInstall(options?: DetectOptions): InstallInfo {
     const rawArgv1 = options?.argv1 ?? (process.argv.length > 1 ? process.argv[1] : '') ?? ''
     const realArgv1 = resolveRealPath(rawArgv1)
-    const execPath = normalizePath(options?.execPath ?? process.execPath ?? '').toLowerCase()
     const combined = `${normalizePath(rawArgv1)} ${normalizePath(realArgv1)}`.toLowerCase()
     const env = options?.env ?? process.env
 
-    // The running program knows best: a standalone binary is `curl`, whatever an
-    // old config file says.
-    if (options?.standalone ?? isStandaloneBinary()) {
-        return { method: 'curl', binaryPath: options?.execPath ?? process.execPath }
-    }
-
     const packageRoot = findPackageRoot(realArgv1)
-    // `curl` in the config is ignored here: installers before v0.4.18 wrote it, and
-    // those machines can run the npm package now.
+    // A value that is not in the list is ignored: old installers wrote `curl`.
     const configMethod = options?.configInstallMethod
-    if (
-        configMethod &&
-        configMethod !== 'curl' &&
-        INSTALL_METHODS.includes(configMethod as InstallMethod)
-    ) {
+    if (configMethod && INSTALL_METHODS.includes(configMethod as InstallMethod)) {
         const method = configMethod as InstallMethod
         return {
             method,
@@ -213,18 +185,7 @@ export function detectInstall(options?: DetectOptions): InstallInfo {
         return { method: 'npx', packageRoot }
     }
 
-    // 3. Standalone binary built without the build-time flag (compiled executable, no package.json)
-    if (
-        !packageRoot &&
-        (combined.includes('.december/bin') ||
-            execPath.includes('.december/bin') ||
-            execPath.endsWith('/december') ||
-            execPath.endsWith('/december.exe'))
-    ) {
-        return { method: 'curl', binaryPath: options?.execPath ?? process.execPath }
-    }
-
-    // 4. Global install of the npm package, owned by npm, bun, pnpm or yarn
+    // 3. Global install of the npm package, owned by npm, bun, pnpm or yarn
     if (packageRoot) {
         const method = methodFromPackageRoot(packageRoot)
         return {
@@ -234,7 +195,7 @@ export function detectInstall(options?: DetectOptions): InstallInfo {
         }
     }
 
-    // 5. Fallback heuristics when the package root cannot be found
+    // 4. Fallback heuristics when the package root cannot be found
     if (combined.includes('/.bun/')) return { method: 'bun' }
     if (combined.includes('pnpm')) return { method: 'pnpm' }
     if (combined.includes('/.yarn/') || combined.includes('/yarn/')) return { method: 'yarn' }
@@ -252,7 +213,7 @@ const quote = (p: string): string => `"${p}"`
 
 export function getUpdateCommand(
     method: InstallMethod,
-    options?: { version?: string; prefix?: string; platform?: NodeJS.Platform }
+    options?: { version?: string; prefix?: string }
 ): UpdateCommandInfo {
     const spec = `${PACKAGE_NAME}@${options?.version ?? 'latest'}`
     switch (method) {
@@ -276,22 +237,6 @@ export function getUpdateCommand(
             const command = 'git pull && bun install && bun --cwd apps/cli run build'
             return { command, manualCmd: command, description: 'local source repository' }
         }
-        case 'curl': {
-            // The version and install folder go to the installer as environment
-            // variables, see installerEnv below.
-            if ((options?.platform ?? process.platform) === 'win32') {
-                return {
-                    command: `powershell -NoProfile -ExecutionPolicy Bypass -Command "irm ${INSTALL_PS1_URL} | iex"`,
-                    manualCmd: INSTALL_PS1_COMMAND,
-                    description: 'standalone binary',
-                }
-            }
-            return {
-                command: `(curl -fsSL ${INSTALL_SH_URL} || wget -qO- ${INSTALL_SH_URL}) | bash`,
-                manualCmd: INSTALL_SH_COMMAND,
-                description: 'standalone binary',
-            }
-        }
         case 'npm':
         default: {
             const prefixFlag = options?.prefix ? ` --prefix ${quote(options.prefix)}` : ''
@@ -302,18 +247,8 @@ export function getUpdateCommand(
 }
 
 const toolForMethod = (method: InstallMethod): string => {
-    if (method === 'curl') return process.platform === 'win32' ? 'powershell' : 'bash'
     return method === 'npx' || method === 'source' ? 'npm' : method
 }
-
-/** Settings for install.sh / install.ps1 when the binary updates itself. */
-const installerEnv = (version: string, binaryPath?: string): Record<string, string> => ({
-    DECEMBER_VERSION: version,
-    ...(binaryPath ? { DECEMBER_INSTALL_DIR: path.dirname(binaryPath) } : {}),
-    DECEMBER_NO_MODIFY_PATH: '1',
-    DECEMBER_NONINTERACTIVE: '1',
-    NO_COLOR: '1',
-})
 
 const isToolMissingError = (errMsg: string, tool: string): boolean => {
     const lower = errMsg.toLowerCase()
@@ -380,34 +315,22 @@ export interface PerformUpdateOptions {
     readInstalledVersionFn?: (packageRoot: string) => Promise<string | undefined>
     /** Resolves the first `december` on PATH, used for verification */
     resolvePathBinaryFn?: () => Promise<DecemberBinaryInfo | null>
-    /** Running as the standalone binary. Default: read from the build. */
-    standalone?: boolean
-    execPath?: string
-    /** Reads the version a standalone binary prints, used for verification */
-    readBinaryVersionFn?: (binaryPath: string) => Promise<string | undefined>
 }
 
 const runCommand = (
     execFn: typeof exec,
     command: string,
-    timeout: number,
-    extraEnv?: Record<string, string>
+    timeout: number
 ): Promise<{ error: Error | null; stdout: string; stderr: string }> =>
     new Promise((resolve) => {
         const options = {
             timeout,
             maxBuffer: 10 * 1024 * 1024,
-            ...(extraEnv ? { env: { ...process.env, ...extraEnv } } : {}),
         }
         execFn(command, options, (error, stdout, stderr) => {
             resolve({ error, stdout: String(stdout ?? ''), stderr: String(stderr ?? '') })
         })
     })
-
-const readBinaryVersion = async (binaryPath: string): Promise<string | undefined> => {
-    const { error, stdout } = await runCommand(exec, `"${binaryPath}" --version`, 10_000)
-    return error ? undefined : extractVersion(stdout.trim())
-}
 
 /**
  * Latest published version. Tries the registry over HTTPS first, then falls back to
@@ -450,8 +373,6 @@ export async function performCliUpdate(options?: PerformUpdateOptions): Promise<
     const install = detectInstall({
         configInstallMethod,
         argv1: options?.argv1,
-        standalone: options?.standalone,
-        execPath: options?.execPath,
     })
     const { method } = install
     const currentVersion = options?.currentVersion ?? pkg.version
@@ -504,7 +425,7 @@ export async function performCliUpdate(options?: PerformUpdateOptions): Promise<
         targetVersion,
         method,
         description,
-        installPath: install.packageRoot ?? install.binaryPath,
+        installPath: install.packageRoot,
     })
 
     const base = {
@@ -513,7 +434,7 @@ export async function performCliUpdate(options?: PerformUpdateOptions): Promise<
         manualCmd,
         currentVersion,
         targetVersion,
-        installPath: install.packageRoot ?? install.binaryPath,
+        installPath: install.packageRoot,
     }
 
     if (!targetVersion) {
@@ -540,19 +461,12 @@ export async function performCliUpdate(options?: PerformUpdateOptions): Promise<
 
     // 3. Install
     options?.onProgress?.(`Installing v${targetVersion} via ${description}...`)
-    const { error, stdout, stderr } = await runCommand(
-        execFn,
-        command,
-        method === 'curl' ? BINARY_INSTALL_TIMEOUT_MS : INSTALL_TIMEOUT_MS,
-        method === 'curl' ? installerEnv(targetVersion, install.binaryPath) : undefined
-    )
+    const { error, stdout, stderr } = await runCommand(execFn, command, INSTALL_TIMEOUT_MS)
 
     if (error) {
-        // The installer and pnpm print their reason on stdout; npm and bun use stderr.
+        // pnpm prints its reason on stdout; npm and bun use stderr.
         const errMessage = (
-            (method === 'curl' || method === 'pnpm'
-                ? [stdout, stderr].join('\n').trim()
-                : stderr) ||
+            (method === 'pnpm' ? [stdout, stderr].join('\n').trim() : stderr) ||
             error.message ||
             'Unknown update failure'
         ).trim()
@@ -564,7 +478,7 @@ export async function performCliUpdate(options?: PerformUpdateOptions): Promise<
             return { ...base, success: false, toolMissing: true, verified: false, error: msg }
         }
 
-        if (method !== 'curl' && isReleaseAgeError(errMessage)) {
+        if (isReleaseAgeError(errMessage)) {
             const msg = `${tool} did not install v${targetVersion}: it is newer than the minimum release age in your ${tool} settings.`
             const releaseAgeHint = `Your current version still works. Wait until v${targetVersion} is old enough, or exclude ${PACKAGE_NAME} from this ${tool} setting, then run december update again.`
             options?.onError?.(msg, manualCmd)
@@ -576,12 +490,7 @@ export async function performCliUpdate(options?: PerformUpdateOptions): Promise<
         let permissionHint: string | undefined
         if (isPerm) {
             const homeDir = options?.homeDir ?? os.homedir()
-            if (method === 'curl') {
-                const dir = install.binaryPath
-                    ? path.dirname(install.binaryPath)
-                    : 'the install folder'
-                permissionHint = `The installer cannot write to ${dir}. Check that you own this folder, then run the command again. Do not use sudo.`
-            } else if (tool === 'npm') {
+            if (tool === 'npm') {
                 let prefix = install.prefix
                 if (!prefix) {
                     const res = await runCommand(execFn, 'npm prefix -g', 10_000)
@@ -640,18 +549,6 @@ export async function performCliUpdate(options?: PerformUpdateOptions): Promise<
             }
         }
 
-        if (method === 'curl' && install.binaryPath) {
-            const readVersion = options?.readBinaryVersionFn ?? readBinaryVersion
-            const onDisk = await readVersion(install.binaryPath)
-            if (onDisk) {
-                installedVersion = onDisk
-                if (compareVersions(onDisk, targetVersion) < 0) {
-                    verified = false
-                    verificationError = `The installer finished, but ${install.binaryPath} still has v${onDisk}.`
-                }
-            }
-        }
-
         try {
             options?.onProgress?.('Checking which december your shell runs...')
             const resolveActive = options?.resolvePathBinaryFn ?? (() => findActivePathBinary())
@@ -661,9 +558,7 @@ export async function performCliUpdate(options?: PerformUpdateOptions): Promise<
                 activeBinaryPath = active.path
                 const isOurs = install.packageRoot
                     ? isInside(active.realPath, install.packageRoot)
-                    : install.binaryPath
-                      ? samePath(active.realPath, resolveRealPath(install.binaryPath))
-                      : false
+                    : false
                 if (
                     verified &&
                     !isOurs &&

@@ -23,20 +23,6 @@ December हा स्वतःचा संगणक असलेला को�
 
 1. CLI इन्स्टॉल करा:
 
-    macOS, Linux, WSL:
-
-    ```bash
-    curl -fsSL https://trydecember.com/install.sh | bash
-    ```
-
-    Windows:
-
-    ```powershell
-    irm https://trydecember.com/install.ps1 | iex
-    ```
-
-    npm:
-
     ```bash
     npm install -g @trydecember/cli
     ```

@@ -2,7 +2,7 @@ import {
     Archive,
     ArchiveRestore,
     BarChart3,
-    Brain,
+    BookMarked,
     CreditCard,
     FileDiff,
     FileText,
@@ -30,7 +30,6 @@ import { ActionToast } from './ActionToast'
 import type { SearchItem, SearchRow } from '../search/searchItems'
 
 import { AddCreditsModal } from '@/features/profile/components/AddCreditsModal'
-import { ProfileFeedbackModal } from '@/features/profile/components/ProfileFeedbackModal'
 import { RunStatus } from '@/features/sessions/components/ListParts'
 import { useSessionActions } from '@/features/sessions/hooks/useSessionActions'
 import { sessionRunState } from '@/features/sessions/lib/runState'
@@ -108,7 +107,7 @@ const SETTINGS_ICONS: Record<string, React.ReactNode> = {
     plugins: <Puzzle className={iconClass} strokeWidth={1.5} />,
     skills: <Icons.Skills className={iconClass} />,
     mcps: <Icons.Mcp className={iconClass} />,
-    memory: <Brain className={iconClass} strokeWidth={1.5} />,
+    memory: <BookMarked className={iconClass} strokeWidth={1.5} />,
     secrets: <Lock className={iconClass} strokeWidth={1.5} />,
     models: <KeyRound className={iconClass} strokeWidth={1.5} />,
     billing: <CreditCard className={iconClass} strokeWidth={1.5} />,
@@ -135,7 +134,6 @@ const ITEM_ICONS: Record<string, React.ReactNode> = {
     'action-sidebar': <Icons.SidebarToggle className={iconClass} />,
     'action-shortcuts': <Keyboard className={iconClass} strokeWidth={1.5} />,
     'action-copy-cli': <Icons.Copy className={iconClass} />,
-    'action-feedback': <MessageSquare className={iconClass} strokeWidth={1.5} />,
     'action-stop-running': <Square className={iconClass} strokeWidth={1.5} />,
     'action-archive-merged': <Archive className={iconClass} strokeWidth={1.5} />,
     'nav-home': <Icons.Home className={iconClass} />,
@@ -235,7 +233,6 @@ export const SearchModal: React.FC<SearchModalProps> = ({
     // the row that asked ("Stop 2 sessions?") and waits for the second Enter
     const [armedId, setArmedId] = useState<string | null>(null)
     const [isCreditsOpen, setIsCreditsOpen] = useState(false)
-    const [isFeedbackOpen, setIsFeedbackOpen] = useState(false)
     const navigate = useNavigate()
     const [flash, setFlash] = useState<{ id: string; label: string } | null>(null)
     const inputRef = useRef<HTMLInputElement>(null)
@@ -267,7 +264,6 @@ export const SearchModal: React.FC<SearchModalProps> = ({
             onHome,
             onToggleSidebar: isMobile ? undefined : onToggleSidebar,
             onAddCredits: () => setIsCreditsOpen(true),
-            onFeedback: () => setIsFeedbackOpen(true),
         },
     })
 
@@ -395,10 +391,6 @@ export const SearchModal: React.FC<SearchModalProps> = ({
         <>
             {sessionActions.modals}
             {isCreditsOpen && <AddCreditsModal onClose={() => setIsCreditsOpen(false)} />}
-            <ProfileFeedbackModal
-                isOpen={isFeedbackOpen}
-                onClose={() => setIsFeedbackOpen(false)}
-            />
             <ActionToast actions={sessionActions} isMobile={isMobile} />
         </>
     )

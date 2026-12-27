@@ -210,7 +210,7 @@ describe('setting service: tool deny rules', () => {
 describe('setting service: onboarding step', () => {
     const source = {
         onboardingCompletedAt: null,
-        onboardingStep: 'models',
+        onboardingStep: 'start',
         creditBalance: 0,
         githubAppInstall: false,
         githubConnected: false,
@@ -229,9 +229,9 @@ describe('setting service: onboarding step', () => {
         })
         mock('findOnboardingSource', async () => source)
 
-        const state = await settingService.updateOnboarding({ userId: 'u1', step: 'models' })
-        expect(saved).toEqual(['models'])
-        expect(state.step).toBe('models')
+        const state = await settingService.updateOnboarding({ userId: 'u1', step: 'start' })
+        expect(saved).toEqual(['start'])
+        expect(state.step).toBe('start')
     })
 
     it('404 for a user that is gone, and nothing is saved', async () => {

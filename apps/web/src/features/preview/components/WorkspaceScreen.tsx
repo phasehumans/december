@@ -957,7 +957,6 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                         onCopyLink={mobileMenu.copyLink}
                         onNewInRepo={mobileMenu.onNewInRepo}
                         onInsights={() => mobileMenu.openDialog('insights')}
-                        onFeedback={() => mobileMenu.openDialog('feedback')}
                         onReport={() => mobileMenu.openDialog('report')}
                         onStop={mobileMenu.canStop ? mobileMenu.stopSession : undefined}
                         stopError={mobileMenu.stopError}

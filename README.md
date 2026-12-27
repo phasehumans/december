@@ -23,20 +23,6 @@ December is a coding agent with its own computer. It reads your code, writes cha
 
 1. Install the CLI:
 
-    macOS, Linux, WSL:
-
-    ```bash
-    curl -fsSL https://trydecember.com/install.sh | bash
-    ```
-
-    Windows:
-
-    ```powershell
-    irm https://trydecember.com/install.ps1 | iex
-    ```
-
-    npm:
-
     ```bash
     npm install -g @trydecember/cli
     ```

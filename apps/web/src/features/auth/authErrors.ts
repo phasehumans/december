@@ -7,6 +7,10 @@ export const NETWORK_ERROR = "Can't reach December. Check your connection and tr
 export const GENERIC_ERROR = 'Something went wrong. Try again.'
 export const GOOGLE_FAILED = 'Google sign-in failed. Try again.'
 export const GITHUB_FAILED = 'GitHub sign-in failed. Try again.'
+export const ACCOUNT_EXISTS_WRONG_PASSWORD =
+    'You already have an account, but this password is wrong.'
+// what the server says for a wrong password at sign-in
+const WRONG_PASSWORD = 'Wrong email or password.'
 const RATE_LIMITED = 'Too many requests. Wait a moment and try again.'
 
 // toApiError's fallback for a body with no message, and the server's 500 text
@@ -21,6 +25,10 @@ const fieldMessages = (details: unknown) => {
         Array.isArray(value) ? value.filter((item) => typeof item === 'string') : []
     )
 }
+
+// sign up refuses an email that has an account with a 409
+export const isAccountExistsError = (error: unknown) =>
+    error instanceof ApiError && error.status === 409
 
 export const getAuthErrorMessage = (error: unknown) => {
     if (error instanceof ApiError) {
@@ -41,4 +49,10 @@ export const getAuthErrorMessage = (error: unknown) => {
     }
 
     return GENERIC_ERROR
+}
+
+// the sign-in that a sign-up turned into (the email had an account) did not work
+export const getExistingAccountErrorMessage = (error: unknown) => {
+    const message = getAuthErrorMessage(error)
+    return message === WRONG_PASSWORD ? ACCOUNT_EXISTS_WRONG_PASSWORD : message
 }

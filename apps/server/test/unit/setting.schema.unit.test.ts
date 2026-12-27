@@ -77,7 +77,10 @@ describe('Setting Schema - Unit Tests', () => {
         it('should accept a known step', () => {
             expect(updateOnboardingSchema.safeParse({ step: 'github' }).success).toBe(true)
             expect(updateOnboardingSchema.safeParse({ step: 'start' }).success).toBe(true)
-            expect(updateOnboardingSchema.safeParse({ step: 'models' }).success).toBe(true)
+        })
+
+        it('should read the removed models step of an old tab as the last step', () => {
+            expect(updateOnboardingSchema.parse({ step: 'models' })).toEqual({ step: 'start' })
         })
 
         it('should reject an unknown step or an empty body', () => {

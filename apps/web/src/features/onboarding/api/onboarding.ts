@@ -1,15 +1,15 @@
 import { apiRequest } from '@/shared/api/client'
 
-export type OnboardingStep = 'github' | 'start' | 'models'
+export type OnboardingStep = 'github' | 'start'
 
-export const ONBOARDING_STEPS: OnboardingStep[] = ['github', 'start', 'models']
+export const ONBOARDING_STEPS: OnboardingStep[] = ['github', 'start']
 
 /** each step is done from real data on the server, never because the user skipped it */
 export type OnboardingState = {
     completedAt: string | null
-    step: OnboardingStep | null
+    /** `models` is a step of older versions that a user may still have saved */
+    step: OnboardingStep | 'models' | null
     steps: {
-        models: boolean
         /** a connected git host: GitHub or GitLab */
         github: boolean
     }
@@ -17,8 +17,6 @@ export type OnboardingState = {
     /** the December GitHub App is installed, so `@trydecember` comments start runs */
     githubApp?: boolean
     gitlab?: { username: string } | null
-    wallet: { balanceInCents: number }
-    ownKey: { provider: string; keyHint: string } | null
 }
 
 const get = () => apiRequest<OnboardingState>('/setting/onboarding')

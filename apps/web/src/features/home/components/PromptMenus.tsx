@@ -8,6 +8,7 @@ import type { BackendSession } from '@/features/sessions/api/session'
 
 import { Switch } from '@/features/connections/components/ConnectionsUi'
 import { usePromptBoxConnections } from '@/features/home/api/promptBoxConnections'
+import { markGithubConnectStarted } from '@/features/home/githubConnected'
 import {
     saveSessionSwitches,
     selectMcpsOff,
@@ -73,9 +74,11 @@ export const RepoSideList: React.FC<{ onPick: (repo: GithubRepo) => void }> = ({
     }
     if (!github.isConnected) {
         return (
-            <div className="px-3 py-2 text-[12.5px] text-[#8F8E8D] leading-relaxed">
+            // one line in the 230px side menu: the text needs 205px, so no padding on the right
+            <div className="pl-2.5 py-[5px] text-[12.5px] text-[#8F8E8D] leading-relaxed whitespace-nowrap">
                 <a
                     href={github.connectUrl}
+                    onClick={markGithubConnectStarted}
                     className="text-[#87B2F4] hover:text-[#A4C8FF] hover:underline underline-offset-2 transition-colors font-medium"
                 >
                     Connect GitHub

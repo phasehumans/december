@@ -10,7 +10,7 @@ import { sessionPath } from '@/features/sessions/lib/sessionLinks'
 export const LINK_COPIED_MS = 700
 
 /** the dialogs of the ⋯ menu that are about one session */
-export type SessionDialogKind = 'insights' | 'feedback' | 'report'
+export type SessionDialogKind = 'insights' | 'report'
 
 export type OpenSessionDialog = (
     kind: SessionDialogKind,

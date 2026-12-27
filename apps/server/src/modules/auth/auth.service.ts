@@ -229,7 +229,7 @@ const signup = async (data: Signup) => {
     }
 
     if (existingUser?.emailVerified) {
-        throw new AppError('An account with this email already exists. Log in instead.', 409)
+        throw new AppError('An account with this email already exists. Sign in instead.', 409)
     }
 
     if (existingUser && isInResendWait(existingUser.otpExpiresAt)) {

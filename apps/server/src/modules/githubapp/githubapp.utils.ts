@@ -29,6 +29,7 @@ import type {
     ResolveInstallReturnUrl,
     ShouldAutoReview,
     ToLocalCallbackUrl,
+    WithInstallProblem,
 } from './githubapp.types'
 
 export const generateAppJwt = (): string => {
@@ -154,12 +155,20 @@ export const toInstallProblem = (result: ClaimInstallationResult): InstallProble
     return result.reason === 'no_authority' ? 'not_owner' : 'unverified'
 }
 
-// adds ?github=<problem> to the return url, keeping its own query and hash
-export const withInstallProblem = (url: string, problem: InstallProblem | null): string => {
-    if (!problem) return url
+// adds ?github=<problem> to the return url, keeping its own query and hash. The url can still
+// hold the problem of the last try (Connect GitHub sends the page address), so that goes first
+export const withInstallProblem = (data: WithInstallProblem): string => {
+    const { url, problem, holderEmail } = data
     try {
         const parsed = new URL(url)
-        parsed.searchParams.set('github', problem)
+        const { searchParams } = parsed
+        if (!problem && !searchParams.has('github') && !searchParams.has('github_account')) {
+            return url
+        }
+        searchParams.delete('github')
+        searchParams.delete('github_account')
+        if (problem) searchParams.set('github', problem)
+        if (problem === 'in_use' && holderEmail) searchParams.set('github_account', holderEmail)
         return parsed.toString()
     } catch {
         // Intentionally swallowed: the return url is always absolute here; keep it unchanged

@@ -47,42 +47,4 @@ describe('apps/docs astro configuration', () => {
         expect(rawConfig.redirects['/blog']).toEqual({ status: 302, destination: '/me' })
         expect(rawConfig.redirects['/blogs']).toBeUndefined()
     })
-
-    it('serves the installer scripts and sends /install to install.sh', async () => {
-        expect(rawConfig.redirects['/install']).toEqual({ status: 302, destination: '/install.sh' })
-
-        const publicFile = (name: string) =>
-            Bun.file(new URL(`../public/${name}`, import.meta.url).pathname).text()
-
-        expect(await publicFile('_redirects')).toContain('/install             /install.sh')
-        const headers = await publicFile('_headers')
-        expect(headers).toContain('/install.sh\n  Content-Type: text/plain; charset=utf-8')
-        expect(headers).toContain('/install.ps1\n  Content-Type: text/plain; charset=utf-8')
-
-        // Both scripts stop on a wrong checksum, and use npm only as the safety net.
-        const sh = await publicFile('install.sh')
-        expect(sh).toContain('Checksum does not match')
-        expect(sh).toContain('npm_fallback')
-        expect(sh.trimEnd().endsWith('main "$@"')).toBe(true)
-
-        const ps1 = await publicFile('install.ps1')
-        expect(ps1).toContain('Checksum does not match')
-        expect(ps1).toContain('Install-WithNpm')
-        // The default Windows policy blocks npm.ps1 and script modules.
-        const code = ps1.replace(/^\s*#.*$/gm, '')
-        expect(code).toContain('& npm.cmd install')
-        expect(code).not.toContain('& npm install')
-        expect(code).not.toMatch(/Expand-Archive|Get-FileHash/)
-
-        // Both scripts ask the new binary for ripgrep, and go on when that step fails.
-        expect(sh).toContain('december" doctor --ripgrep')
-        expect(code).toContain('@("doctor", "--ripgrep")')
-        for (const script of [sh, ps1]) {
-            expect(script).toContain(
-                'ripgrep was not installed. December downloads it on the first start.'
-            )
-        }
-        // Windows PowerShell 5.1 reads a file with no BOM as ANSI, so keep it ASCII.
-        expect(/^\p{ASCII}*$/u.test(ps1)).toBe(true)
-    })
 })

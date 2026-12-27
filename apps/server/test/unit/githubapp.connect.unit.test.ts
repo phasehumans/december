@@ -352,7 +352,12 @@ describe('GitHubApp connect - Unit Tests', () => {
                         userId: 'me',
                         code: 'c',
                     })
-                    expect(res).toEqual({ outcome: 'linked', linkedCount: 1, noAuthorityIds: [] })
+                    expect(res).toEqual({
+                        outcome: 'linked',
+                        linkedCount: 1,
+                        noAuthorityIds: [],
+                        inUse: null,
+                    })
                     expect(upserts).toEqual([
                         {
                             installationId: '186454631',
@@ -386,19 +391,57 @@ describe('GitHubApp connect - Unit Tests', () => {
             )
         })
 
-        it('leaves an install that another live account holds', async () => {
+        const other = {
+            id: 'other',
+            githubId: '9',
+            isDeleted: false,
+            email: 'chetan@example.com',
+        }
+
+        it('leaves an install that another live account holds, and names it to its github user', async () => {
             await withStubs(
                 {
-                    users: { me, other: { id: 'other', githubId: '9', isDeleted: false } },
+                    users: { me, other },
                     rows: { '1': { installationId: '1', userId: 'other' } },
-                    installations: [{ id: 1 }],
+                    installations: [{ id: 1, account: { id: 77, type: 'User' } }],
                 },
                 async ({ upserts }) => {
                     const res = await githubAppService.linkUserInstallations({
                         userId: 'me',
                         code: 'c',
                     })
-                    expect(res).toEqual({ outcome: 'in_use', linkedCount: 0, noAuthorityIds: [] })
+                    expect(res).toEqual({
+                        outcome: 'in_use',
+                        linkedCount: 0,
+                        noAuthorityIds: [],
+                        inUse: { installationId: '1', holderEmail: 'c***@example.com' },
+                    })
+                    expect(upserts).toHaveLength(0)
+                }
+            )
+        })
+
+        it('an organisation a teammate connected does not stop the user', async () => {
+            await withStubs(
+                {
+                    users: { me, other },
+                    rows: { '1': { installationId: '1', userId: 'other' } },
+                    installations: [org(1)],
+                    // even an owner of the organisation can install on their own account
+                    adminOf: ['acme'],
+                },
+                async ({ upserts }) => {
+                    const res = await githubAppService.linkUserInstallations({
+                        userId: 'me',
+                        code: 'c',
+                    })
+                    // none: Connect GitHub goes on to the install page
+                    expect(res).toEqual({
+                        outcome: 'none',
+                        linkedCount: 0,
+                        noAuthorityIds: [],
+                        inUse: null,
+                    })
                     expect(upserts).toHaveLength(0)
                 }
             )
@@ -426,7 +469,12 @@ describe('GitHubApp connect - Unit Tests', () => {
                         code: 'c',
                     })
                     // nothing linked: Connect GitHub goes on to the install page
-                    expect(res).toEqual({ outcome: 'none', linkedCount: 0, noAuthorityIds: ['1'] })
+                    expect(res).toEqual({
+                        outcome: 'none',
+                        linkedCount: 0,
+                        noAuthorityIds: ['1'],
+                        inUse: null,
+                    })
                     expect(upserts).toHaveLength(0)
                 }
             )
@@ -460,7 +508,12 @@ describe('GitHubApp connect - Unit Tests', () => {
                         userId: 'me',
                         code: 'c',
                     })
-                    expect(res).toEqual({ outcome: 'linked', linkedCount: 1, noAuthorityIds: [] })
+                    expect(res).toEqual({
+                        outcome: 'linked',
+                        linkedCount: 1,
+                        noAuthorityIds: [],
+                        inUse: null,
+                    })
                     expect(upserts[0]).toMatchObject({ installationId: '3', userId: 'me' })
                 }
             )

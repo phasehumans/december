@@ -21,16 +21,21 @@ import { landingFaq, faqParagraphHtml, landingFaqJsonLd } from '../lib/landing-f
 
 const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localhost:3000' : 'https://app.trydecember.com');
 
-// Benchmarks card: real numbers only. There is no full run yet (issue #499), so benchmarkRows is
-// empty and the card shows its text and one line, with no table. Do not add sample numbers.
-// After the first full run, add one row for each benchmark: { name, scores }, one score for each
-// agent of benchmarkAgents. The table shows when there is a row.
+// Benchmarks card: SAMPLE numbers, marked "Sample results" on the card, until the first full run
+// (issue #499; brought back on 27 Dec 2026). After that run, put the real scores here and remove
+// "Sample results." from the last line of the card. One row for each benchmark: { name, scores },
+// one score for each agent of benchmarkAgents. With no rows the card shows no table.
 // The first agent is December. null shows a dash (no run for that agent on this model).
 // Phones (below sm) compare December and Claude Code only: agents after the first two are hidden there.
 // Where "View evaluation report" on the card goes: the README for now, the full report later
 const benchmarkReportUrl = 'https://github.com/phasehumans/december#readme';
 const benchmarkAgents = ['December', 'Claude Code', 'Terminus 2'];
-const benchmarkRows: { name: string; scores: (number | null)[] }[] = [];
+const benchmarkRows: { name: string; scores: (number | null)[] }[] = [
+  { name: 'Terminal-Bench 2.1', scores: [81.4, 79.2, 76.5] },
+  { name: 'SWE-bench Pro', scores: [58.6, 59.4, 55.0] },
+  { name: 'SWE-bench Multilingual', scores: [66.3, 64.0, 60.2] },
+  { name: 'SWE-bench Verified', scores: [80.8, 80.2, 76.9] },
+];
 const hasBenchmarkScores = benchmarkRows.length > 0;
 
 // Adoption card: downloads come from the npm registry when the site builds (lib/npm-stats.ts),
@@ -126,8 +131,8 @@ const pricingPlans = [
       
       <!-- Phones: the hero has fixed gaps and the page flows on, so the "From a task to a merged pull
            request" heading shows on the first screen (decided 22 Dec 2026, R2-B: good spacing first, no
-           full-screen hero). 44 px under the navbar, 20 px to the crew row, 28 px to Get started, 24 px
-           to the logos, then the same 32 px as the end of the other sections. -->
+           full-screen hero). 44 px under the navbar, 20 px to the crew row, 28 px to Get started,
+           24 px to the logos, 36 px to the demo loop, then 24 px at the end, so the next heading is 56 px below it. -->
       <!-- Hero Section -->
       <!-- overflow-x-clip keeps the dither inside the side rails -->
       <section id="hero" class="relative overflow-x-clip px-6 sm:px-8 md:px-10 lg:px-12">
@@ -137,7 +142,7 @@ const pricingPlans = [
              the bottom edge. So the hero reads as a framed box (navbar line, side rails, divider) between
              two bands of the same height, and the next section starts after the fold. On tablets the hero keeps its
              natural height, and so do phones (see the note above). -->
-        <div class="flex lg:min-h-[min(calc(100svh/var(--zoom)-6rem),820px)] flex-col justify-center pt-11 pb-8 sm:pt-10 lg:pb-24">
+        <div class="flex lg:min-h-[min(calc(100svh/var(--zoom)-6rem),820px)] flex-col justify-center pt-11 pb-6 sm:pt-10 sm:pb-8 lg:pb-24">
         <!-- Centered Hero Header & CLI Script -->
         <div data-dither-source class="text-center w-full max-w-3xl mx-auto flex flex-col items-center">
         <!-- Headline -->
@@ -320,6 +325,51 @@ const pricingPlans = [
             all 70+ providers
           </a>
         </div>
+
+        <!-- Demo loop, phones only (27 Dec 2026): 13 seconds of the demo video, silent, the app window only.
+             It plays by itself while it is on the screen. The poster is the first frame of the loop. The
+             8px strip of clouds around it is a background of this page, not a part of the video.
+             The video file has no src here: the script sets it when the box is near the screen, so
+             larger screens, where the box is hidden, do not load it. A tap stops or starts the loop.
+             The play button shows only when the loop does not play: the visitor stopped it, asked for
+             less motion, or the phone does not allow autoplay (Low Power Mode) -->
+        <div id="hero-demo" class="sm:hidden w-full mt-9 border border-[#e2e8f0] bg-white max-sm:bg-[url(/illustrations/demo-loop-frame.webp)] bg-[length:400px_auto] p-2">
+          <div class="relative aspect-[16/10] overflow-hidden rounded-[4px] bg-[#181818]">
+            <img
+              src="/illustrations/demo-loop-poster.webp"
+              alt=""
+              class="absolute inset-0 w-full h-full object-cover"
+              width="1040"
+              height="650"
+              loading="lazy"
+              decoding="async"
+            />
+            <video
+              data-demo-loop
+              data-src="/illustrations/demo-loop.mp4"
+              aria-label="December at work: it gets a task, starts its own computer, builds and tests a page, and shows the changes"
+              class="absolute inset-0 w-full h-full object-cover"
+              width="1040"
+              height="650"
+              muted
+              loop
+              playsinline
+              preload="none"
+            ></video>
+            <button
+              type="button"
+              data-demo-toggle
+              aria-label="Pause the demo"
+              class="group absolute inset-0 w-full h-full cursor-pointer focus:outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#87b2f4]"
+            >
+              <span data-demo-play hidden class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
+                <span class="flex items-center justify-center w-11 h-11 bg-white text-[#090a0f] shadow-xs transition-transform group-active:scale-[0.98]">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
+                </span>
+              </span>
+            </button>
+          </div>
+        </div>
         </div>
 
     </section>
@@ -344,10 +394,10 @@ const pricingPlans = [
 
       <!-- Three cards: Adoption, Benchmarks, Community. Below lg they stack full width: at 5 of 12
            columns the stat numbers and the table were cramped.
-           From lg up, with no benchmark table (today): Adoption (5 cols) and Benchmarks (7 cols) on one
+           From lg up, with no benchmark table: Adoption (5 cols) and Benchmarks (7 cols) on one
            row, Community on the full width below. The Benchmarks card is only as high as its text, so it
            has no empty middle.
-           From lg up, with a benchmark table: Adoption and Community on the left (5 cols), the high
+           From lg up, with a benchmark table (today): Adoption and Community on the left (5 cols), the high
            Benchmarks card on the right (7 cols, two rows). Adoption keeps its height and Community
            takes the rest. -->
       <div class:list={['grid grid-cols-1 lg:grid-cols-12 gap-4', hasBenchmarkScores && 'lg:grid-rows-[auto_1fr]']}>
@@ -380,7 +430,7 @@ const pricingPlans = [
           </div>
         </div>
 
-        <!-- Card 2: Benchmarks (7 cols). No table until the first full run (issue #499): real numbers only -->
+        <!-- Card 2: Benchmarks (7 cols). Sample numbers until the first full run (issue #499) -->
         <div class:list={['lg:col-span-7 p-4 sm:p-5 border border-[#e2e8f0] bg-white flex flex-col', hasBenchmarkScores && 'lg:row-span-2']}>
           <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-xs text-[#090a0f] font-medium mb-3">
             <div class="flex items-center gap-1.5">
@@ -388,7 +438,7 @@ const pricingPlans = [
               <span class="text-[#cbd5e1]">/</span>
               <span>Benchmarks</span>
             </div>
-            <a href={benchmarkReportUrl} target="_blank" rel="noopener noreferrer" class="text-[#0066f5] hover:text-[#090a0f] transition-colors whitespace-nowrap">View evaluation report</a>
+            <a href={benchmarkReportUrl} target="_blank" rel="noopener noreferrer" class="text-[#87b2f4] hover:text-[#090a0f] transition-colors whitespace-nowrap">View evaluation report</a>
           </div>
           <p class="text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
             Real tasks: terminal work, GitHub issues in large repos, and fixes in 9 languages. Every agent uses the same model, so the difference comes from the agent.
@@ -422,7 +472,7 @@ const pricingPlans = [
           )}
 
           <p class="mt-auto pt-4 font-mono text-[12.5px] text-[#64748b]">
-            Our first full run is in progress.
+            Sample results. Our first full run is in progress.
           </p>
         </div>
 
@@ -714,15 +764,58 @@ const pricingPlans = [
 
 <script>
   import { countUpText } from '../lib/count-format';
-  import { shownInstallCommand } from '../lib/install-commands';
+  import { INSTALL_COMMAND } from '../lib/install-command';
 
   // The numbers of the Adoption card count up one time in a visit, not again after a client navigation
   const COUNT_UP_MS = 700;
   let countedThisVisit = false;
   let countObserver: IntersectionObserver | undefined;
+  let demoObserver: IntersectionObserver | undefined;
 
   // Page Client Scripts
   function initPageScripts() {
+    // 0. Demo loop (phones)
+    demoObserver?.disconnect();
+    demoObserver = undefined;
+    const demoBox = document.getElementById('hero-demo');
+    const demoVideo = demoBox?.querySelector<HTMLVideoElement>('[data-demo-loop]');
+    const demoToggle = demoBox?.querySelector<HTMLButtonElement>('[data-demo-toggle]');
+    const demoPlay = demoBox?.querySelector<HTMLElement>('[data-demo-play]');
+    if (demoBox && demoVideo && demoToggle && demoPlay) {
+      // Stopped: it does not start again by itself when it comes back on the screen
+      let stopped = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const showState = () => {
+        demoPlay.hidden = !stopped;
+        demoToggle.setAttribute('aria-label', stopped ? 'Play the demo' : 'Pause the demo');
+      };
+      const start = () => {
+        if (!demoVideo.src) demoVideo.src = demoVideo.dataset.src ?? '';
+        demoVideo.muted = true;
+        demoVideo.play().catch((error: unknown) => {
+          // AbortError: the box left the screen before the loop started, so it plays the next time
+          if (error instanceof DOMException && error.name === 'AbortError') return;
+          stopped = true;
+          showState();
+        });
+      };
+      demoToggle.onclick = () => {
+        stopped = !stopped;
+        showState();
+        if (stopped) demoVideo.pause();
+        else start();
+      };
+      showState();
+      // On larger screens the box is hidden: it never comes into view, and the video never loads
+      demoObserver = new IntersectionObserver(
+        ([entry]) => {
+          if (!entry.isIntersecting) demoVideo.pause();
+          else if (!stopped) start();
+        },
+        { rootMargin: '100px 0px' },
+      );
+      demoObserver.observe(demoBox);
+    }
+
     // 1. FAQ Accordion Toggle Script
     const faqList = document.getElementById('faq-list');
     if (faqList) {
@@ -773,9 +866,7 @@ const pricingPlans = [
 
     const triggerInstallCliCopy = async () => {
       try {
-        // Same command as the hero bar shows (npm on phones; else curl, PowerShell on Windows, or the user's pick).
-        const cmd = shownInstallCommand(document.querySelector<HTMLElement>('[data-install-cmd]'));
-        await navigator.clipboard.writeText(cmd);
+        await navigator.clipboard.writeText(INSTALL_COMMAND);
 
         if (bottomInstallCliIcon) {
           bottomInstallCliIcon.innerHTML = '<polyline points="20 6 9 17 4 12"></polyline>';

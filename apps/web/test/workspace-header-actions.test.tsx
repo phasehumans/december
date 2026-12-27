@@ -381,7 +381,6 @@ describe('Ticket #401: Workspace Header Actions, PR Badge, and Feedback Integrat
             'Rename',
             'Edit tag',
             'Session insights',
-            'Give feedback',
             'Report session',
             'Archive',
             'Delete',

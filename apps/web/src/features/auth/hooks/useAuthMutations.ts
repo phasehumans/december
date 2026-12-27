@@ -3,13 +3,20 @@ import { useMutation } from '@tanstack/react-query'
 import React from 'react'
 
 import { authAPI } from '@/features/auth/api/auth'
-import { GOOGLE_FAILED, getAuthErrorMessage } from '@/features/auth/authErrors'
+import {
+    GOOGLE_FAILED,
+    getAuthErrorMessage,
+    getExistingAccountErrorMessage,
+    isAccountExistsError,
+} from '@/features/auth/authErrors'
 import { githubOAuth } from '@/features/auth/githubOAuth'
 import { getGithubClientId } from '@/shared/config/env'
 
 type UseAuthMutationsOptions = {
     // the sign-up code was emailed
     onCodeSent: () => void
+    // sign up with an email that has an account, and its password did not sign in
+    onExistingAccount: () => void
     onAuthSuccess: () => void
     // forgot password: the reset code was emailed, the code is right, the password is set
     onResetCodeSent: () => void
@@ -20,6 +27,7 @@ type UseAuthMutationsOptions = {
 
 export const useAuthMutations = ({
     onCodeSent,
+    onExistingAccount,
     onAuthSuccess,
     onResetCodeSent,
     onResetCodeChecked,
@@ -34,10 +42,27 @@ export const useAuthMutations = ({
         next()
     }
 
+    // a person with an account often fills in the sign-up form: the same email and password
+    // sign them in, and only a sign-in that fails shows the sign-in form
+    const existingAccountMutation = useMutation({
+        mutationFn: authAPI.login,
+        onSuccess: succeedWith(onAuthSuccess),
+        onError: (error) => {
+            onExistingAccount()
+            setErrorMessage(getExistingAccountErrorMessage(error))
+        },
+    })
+
     const signupMutation = useMutation({
         mutationFn: authAPI.signup,
         onSuccess: succeedWith(onCodeSent),
-        onError,
+        onError: (error, input) => {
+            if (isAccountExistsError(error)) {
+                existingAccountMutation.mutate(input)
+                return
+            }
+            onError(error)
+        },
     })
 
     const verifySignupMutation = useMutation({
@@ -146,6 +171,7 @@ export const useAuthMutations = ({
 
     const isAuthPending =
         signupMutation.isPending ||
+        existingAccountMutation.isPending ||
         loginMutation.isPending ||
         googleMutation.isPending ||
         githubMutation.isPending

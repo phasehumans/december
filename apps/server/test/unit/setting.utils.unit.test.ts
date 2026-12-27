@@ -7,9 +7,13 @@ const { toOnboardingStep, toPreferences } = settingUtils
 describe('Setting Utils - Unit Tests', () => {
     describe('toOnboardingStep', () => {
         it('keeps each current step', () => {
-            for (const step of ['github', 'start', 'models'] as const) {
+            for (const step of ['github', 'start'] as const) {
                 expect(toOnboardingStep(step)).toBe(step)
             }
+        })
+
+        it('opens the last step for a user who stopped on the removed models step', () => {
+            expect(toOnboardingStep('models')).toBe('start')
         })
 
         it('reads null, an empty string, an old step or a near miss as null', () => {

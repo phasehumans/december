@@ -16,6 +16,7 @@ import type { PromptInputSubmitOptions, UploadedAttachment } from '@/features/ho
 import { onAddToPromptRequest } from '@/features/chat/lib/promptRequest'
 import { attachmentAPI } from '@/features/generation/api/attachments'
 import { generationAPI } from '@/features/generation/api/generation'
+import { announceRepoPicked } from '@/features/home/githubConnected'
 import { useWarmComputer } from '@/features/home/hooks/useWarmComputer'
 import {
     gitlabRepoIn,
@@ -773,6 +774,7 @@ export const usePromptInputController = ({
             setSelectedRepos([repo])
             startBranchFor(repo)
         }
+        announceRepoPicked()
         textareaRef.current?.focus()
     }
 

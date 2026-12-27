@@ -39,6 +39,7 @@ import {
     SkillSideList,
     SoonTag,
 } from '@/features/home/components/PromptMenus'
+import { onOpenRepoList } from '@/features/home/githubConnected'
 import { cssRect, viewportSize } from '@/shared/lib/pageZoom'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { useVoiceToText } from '@/shared/lib/useVoiceToText'
@@ -153,7 +154,7 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
     const navigate = useNavigate()
     const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false)
     const [plusMenuPosition, setPlusMenuPosition] = useState<'top' | 'bottom'>('bottom')
-    /** the row whose list is open in the phone sheet */
+    /** the row whose list is open: in the phone sheet, and at the start of the desktop menu */
     const [sheetItemId, setSheetItemId] = useState<string | null>(null)
     /** phones only: the Configuration sheet (Run on, Model). /plan sets Plan first */
     const [isConfigOpen, setIsConfigOpen] = useState(false)
@@ -358,6 +359,30 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
     const plusItems =
         mode === 'chat' ? allPlusItems.filter((item) => item.id !== 'repos') : allPlusItems
 
+    /** with an id, the list of that row is open from the start */
+    const openPlusMenu = (itemId: string | null = null) => {
+        if (plusRef.current) {
+            const rect = cssRect(plusRef.current)
+            const spaceBelow = viewportSize().height - rect.bottom
+            // the room the menu needs under the button, from its rows
+            const menuHeight = plusItems.length * 32 + 24
+            setPlusMenuPosition(spaceBelow < menuHeight && rect.top > spaceBelow ? 'top' : 'bottom')
+        }
+        setSheetItemId(itemId)
+        setIsPlusMenuOpen(true)
+    }
+
+    // "Choose a repository" under the Home box opens the Repositories list
+    const openPlusMenuRef = useRef(openPlusMenu)
+    useEffect(() => {
+        openPlusMenuRef.current = openPlusMenu
+    })
+    const hasRepoList = mode !== 'chat' && Boolean(onPickRepo)
+    useEffect(() => {
+        if (!hasRepoList) return
+        return onOpenRepoList(() => openPlusMenuRef.current('repos'))
+    }, [hasRepoList])
+
     const sheetItem = plusItems.find((item) => item.id === sheetItemId && item.side)
 
     useEffect(() => {
@@ -487,21 +512,9 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                     <div className="relative group/btn" ref={plusRef}>
                         <button
                             type="button"
-                            onClick={(e) => {
-                                if (!isPlusMenuOpen) {
-                                    const rect = cssRect(e.currentTarget)
-                                    const spaceBelow = viewportSize().height - rect.bottom
-                                    // the room the menu needs under the button, from its rows
-                                    const menuHeight = plusItems.length * 32 + 24
-                                    if (spaceBelow < menuHeight && rect.top > spaceBelow) {
-                                        setPlusMenuPosition('top')
-                                    } else {
-                                        setPlusMenuPosition('bottom')
-                                    }
-                                    setIsPlusMenuOpen(true)
-                                } else {
-                                    closePlusMenu()
-                                }
+                            onClick={() => {
+                                if (isPlusMenuOpen) closePlusMenu()
+                                else openPlusMenu()
                             }}
                             aria-label="Add"
                             aria-expanded={isPlusMenuOpen}
@@ -532,13 +545,15 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                                 items={plusItems}
                                 ariaLabel="Add"
                                 placement={plusMenuPosition}
+                                initialOpenId={sheetItemId}
                                 onClose={closePlusMenu}
                             />
                         )}
                     </div>
 
-                    {/* the commands: types a slash and opens the slash menu, on every width */}
-                    {onSlash && (
+                    {/* the commands: types a slash and opens the slash menu. desktop only: phones
+                        have the Commands row of the + menu, or a typed slash */}
+                    {onSlash && !isPhone && (
                         <div className="relative group/btn">
                             <button
                                 type="button"
@@ -549,24 +564,18 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                                 }}
                                 className={cn(
                                     iconButtonClass,
-                                    !isPhone &&
-                                        'group/slash hover:bg-transparent active:bg-transparent'
+                                    'group/slash hover:bg-transparent active:bg-transparent'
                                 )}
                             >
-                                {isPhone ? (
-                                    // phones: the plain "/" in a box, like the other icons
-                                    <SquareSlash className="w-4 h-4" />
-                                ) : (
-                                    // desktop: the same circle, size and line weight as +
-                                    <span
-                                        className={cn(
-                                            circleClass,
-                                            'group-hover/slash:bg-white/10 group-active/slash:bg-white/10'
-                                        )}
-                                    >
-                                        <SlashGlyph className="w-4 h-4 stroke-[2.5px]" />
-                                    </span>
-                                )}
+                                {/* the same circle, size and line weight as + */}
+                                <span
+                                    className={cn(
+                                        circleClass,
+                                        'group-hover/slash:bg-white/10 group-active/slash:bg-white/10'
+                                    )}
+                                >
+                                    <SlashGlyph className="w-4 h-4 stroke-[2.5px]" />
+                                </span>
                             </button>
                             <div className={cn(tooltipClass, 'left-1/2 -translate-x-1/2')}>
                                 <span className="text-[12px] font-medium text-[#EDEDEF]">

@@ -1,7 +1,7 @@
 ---
 layout: ../../layouts/DocsLayout.astro
 title: Troubleshooting
-description: Fix common problems with sign-in, ports, rate limits, unwanted edits, and long tasks.
+description: Fix common problems with installation, sign-in, ports, rate limits, unwanted edits, and long tasks.
 currentSlug: 'troubleshooting'
 ---
 
@@ -75,7 +75,30 @@ If December runs a command for too long, such as a slow build or a test that doe
 - If December is not working, Ctrl+C clears the input.
 - If the input is empty, press Ctrl+C two times to exit December.
 
-## 6. Get help and report bugs
+## 6. PowerShell does not start December
+
+If PowerShell shows `running scripts is disabled on this system`, Windows blocks the script that starts December. Use one of these fixes:
+
+- Run `december.cmd` instead of `december`. This changes no settings.
+- Or allow scripts for your Windows user one time. Then run `december` again:
+
+```powershell
+Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
+```
+
+If your company controls this setting, use `december.cmd`. If PowerShell also blocks `npm`, use `npm.cmd`.
+
+## 7. npm cannot install December (EACCES)
+
+If npm shows `EACCES: permission denied` on macOS or Linux, your user cannot write to the global npm folder. Run the install with `sudo`:
+
+```bash
+sudo npm install -g @trydecember/cli
+```
+
+If you install Node.js with [nvm](https://github.com/nvm-sh/nvm), you do not need `sudo`.
+
+## 8. Get help and report bugs
 
 - GitHub Issues: [open an issue](https://github.com/phasehumans/december/issues). Include the steps to reproduce the problem.
 - Email: [team@trydecember.com](mailto:team@trydecember.com).

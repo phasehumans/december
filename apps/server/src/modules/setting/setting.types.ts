@@ -49,7 +49,7 @@ export type UpdateToolDenyRules = {
     rules: string[]
 }
 
-export type OnboardingStep = 'github' | 'start' | 'models'
+export type OnboardingStep = 'github' | 'start'
 
 export type GetOnboarding = {
     userId: string

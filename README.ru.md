@@ -23,20 +23,6 @@ December - это агент для программирования с собс
 
 1. Установите CLI:
 
-    macOS, Linux, WSL:
-
-    ```bash
-    curl -fsSL https://trydecember.com/install.sh | bash
-    ```
-
-    Windows:
-
-    ```powershell
-    irm https://trydecember.com/install.ps1 | iex
-    ```
-
-    npm:
-
     ```bash
     npm install -g @trydecember/cli
     ```

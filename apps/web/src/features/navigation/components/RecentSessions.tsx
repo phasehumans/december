@@ -788,7 +788,6 @@ export const RecentSessions: React.FC<RecentSessionsProps> = ({
                             onCopyLink={copyRowLink}
                             isLinkCopied={copiedLinkOf === rowMenu.session.id}
                             onInsights={fromRowMenu((s) => actions.openDialog('insights', s.id, s))}
-                            onFeedback={fromRowMenu((s) => actions.openDialog('feedback', s.id))}
                             onReport={fromRowMenu((s) => actions.openDialog('report', s.id))}
                             onRename={fromRowMenu((s) => actions.openRename(s))}
                             onTags={fromRowMenu((s) => actions.openTags(s))}

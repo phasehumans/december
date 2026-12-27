@@ -89,13 +89,16 @@ const handleCallback = asyncHandler(async (req: Request, res: Response) => {
     if (!installationId) {
         // an organisation member asked for the install: an owner must approve it on github
         return res.redirect(
-            withInstallProblem(target, setupAction === 'request' ? 'requested' : null)
+            withInstallProblem({
+                url: target,
+                problem: setupAction === 'request' ? 'requested' : null,
+            })
         )
     }
 
     const userId = await signedInUserId(req)
     if (!userId) {
-        return res.redirect(withInstallProblem(target, 'signed_out'))
+        return res.redirect(withInstallProblem({ url: target, problem: 'signed_out' }))
     }
 
     // S1: anyone can send a signed-in user to this url with their own install and their own
@@ -117,7 +120,7 @@ const handleCallback = asyncHandler(async (req: Request, res: Response) => {
         return res.redirect(toSignInUrl({ userId, returnUrl: target, installationId }))
     }
 
-    return res.redirect(withInstallProblem(target, problem))
+    return res.redirect(withInstallProblem({ url: target, problem }))
 })
 
 // Connect GitHub: sign in with GitHub first (one click when the app was authorized before).
@@ -158,10 +161,10 @@ const finishConnect = asyncHandler(async (req: Request, res: Response) => {
     })
     if (!state) {
         return res.redirect(
-            withInstallProblem(
-                resolveInstallReturnUrl({ returnUrl: DEFAULT_RETURN_PATH }),
-                'unverified'
-            )
+            withInstallProblem({
+                url: resolveInstallReturnUrl({ returnUrl: DEFAULT_RETURN_PATH }),
+                problem: 'unverified',
+            })
         )
     }
 
@@ -171,14 +174,14 @@ const finishConnect = asyncHandler(async (req: Request, res: Response) => {
         return res.redirect(returnUrl)
     }
     if (!userId) {
-        return res.redirect(withInstallProblem(returnUrl, 'signed_out'))
+        return res.redirect(withInstallProblem({ url: returnUrl, problem: 'signed_out' }))
     }
     const code = typeof req.query.code === 'string' ? req.query.code : ''
     if (userId !== state.userId || !code) {
-        return res.redirect(withInstallProblem(returnUrl, 'unverified'))
+        return res.redirect(withInstallProblem({ url: returnUrl, problem: 'unverified' }))
     }
 
-    const { outcome, noAuthorityIds } = await githubAppService.linkUserInstallations({
+    const { outcome, noAuthorityIds, inUse } = await githubAppService.linkUserInstallations({
         userId,
         code,
     })
@@ -198,7 +201,15 @@ const finishConnect = asyncHandler(async (req: Request, res: Response) => {
                   : noAuthorityIds.includes(state.installationId)
                     ? 'not_owner'
                     : 'unverified'
-        return res.redirect(withInstallProblem(returnUrl, problem))
+        return res.redirect(
+            withInstallProblem({
+                url: returnUrl,
+                problem,
+                // only when it is this install that the user's own github account holds
+                holderEmail:
+                    inUse?.installationId === state.installationId ? inUse.holderEmail : null,
+            })
+        )
     }
 
     if (outcome === 'none') {
@@ -206,7 +217,9 @@ const finishConnect = asyncHandler(async (req: Request, res: Response) => {
     }
     const problem: InstallProblem | null =
         outcome === 'in_use' ? 'in_use' : outcome === 'unverified' ? 'unverified' : null
-    return res.redirect(withInstallProblem(returnUrl, problem))
+    return res.redirect(
+        withInstallProblem({ url: returnUrl, problem, holderEmail: inUse?.holderEmail })
+    )
 })
 
 // a delivery id is kept this long: GitHub keeps deliveries for redelivery for 3 days

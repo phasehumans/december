@@ -23,20 +23,6 @@ December es un agente de programación con su propio ordenador. Lee tu código, 
 
 1. Instala la CLI:
 
-    macOS, Linux, WSL:
-
-    ```bash
-    curl -fsSL https://trydecember.com/install.sh | bash
-    ```
-
-    Windows:
-
-    ```powershell
-    irm https://trydecember.com/install.ps1 | iex
-    ```
-
-    npm:
-
     ```bash
     npm install -g @trydecember/cli
     ```

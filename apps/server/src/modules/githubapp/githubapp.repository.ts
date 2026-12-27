@@ -117,7 +117,7 @@ const findByInstallationId = async (installationId: string) => {
 const findUserGithubId = async (userId: string) => {
     return prisma.user.findUnique({
         where: { id: userId },
-        select: { id: true, githubId: true, isDeleted: true },
+        select: { id: true, githubId: true, isDeleted: true, email: true },
     })
 }
 

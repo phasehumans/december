@@ -9,25 +9,11 @@ currentSlug: 'quickstart'
 
 ### Install the CLI
 
-1. Install the CLI. On macOS, Linux or WSL, run:
-
-```bash
-curl -fsSL https://trydecember.com/install.sh | bash
-```
-
-On Windows, run this in PowerShell:
-
-```powershell
-irm https://trydecember.com/install.ps1 | iex
-```
-
-If you have Node.js 18 or later, you can use npm:
+1. Install the CLI:
 
 ```bash
 npm install -g @trydecember/cli
 ```
-
-If PowerShell shows `running scripts is disabled on this system`, run `Set-ExecutionPolicy RemoteSigned -Scope CurrentUser` one time. Then try again. The `irm` command above does not need this step.
 
 2. Go to your project folder and start December:
 
@@ -35,6 +21,8 @@ If PowerShell shows `running scripts is disabled on this system`, run `Set-Execu
 cd my-project
 december
 ```
+
+If PowerShell shows `running scripts is disabled on this system`, run `december.cmd` instead. To fix it for all commands, see [Troubleshooting](/docs/troubleshooting/).
 
 ### Connect a model
 

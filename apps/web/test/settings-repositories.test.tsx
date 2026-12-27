@@ -14,6 +14,7 @@ const { profileAPI } = await import('../src/features/profile/api/profile')
 const { ApiError } = await import('../src/shared/api/client')
 const { ProfileRepositoriesSettings } =
     await import('../src/features/profile/components/ProfileRepositoriesSettings')
+const { readGithubConnectError } = await import('../src/features/profile/hooks/useGithubConnection')
 const { setSkeletonPreview } = await import('../src/shared/lib/skeletonPreview')
 
 import type { GithubRepo, RepoList } from '../src/features/profile/api/profile'
@@ -322,10 +323,26 @@ describe('repositories settings page', () => {
         renderPage({ isGithubConnected: true, path: '/settings/repositories?github=in_use' })
         const alert = await screen.findByRole('alert')
         expect(alert.textContent).toBe(
-            'This GitHub install is connected to another December account.'
+            'GitHub is connected to another December account. Sign in with that account, or remove the December app on GitHub and connect again.'
         )
         await screen.findByText('web')
         expect(lastSearch).toBe('')
+    })
+
+    test('an install of another account names it, and only as a masked email', async () => {
+        spyOn(profileAPI, 'getGithubRepos').mockImplementation(async () => list([repo({})]))
+        renderPage({
+            isGithubConnected: true,
+            path: '/settings/repositories?github=in_use&github_account=c***%40example.com',
+        })
+        const alert = await screen.findByRole('alert')
+        expect(alert.textContent).toStartWith('GitHub is connected to c***@example.com. Sign in')
+        await screen.findByText('web')
+        expect(lastSearch).toBe('')
+        // text someone else put in the address is not shown
+        expect(readGithubConnectError('?github=in_use&github_account=call%20us')).toStartWith(
+            'GitHub is connected to another December account.'
+        )
     })
 
     test('an install the user does not hold says who can connect it', async () => {

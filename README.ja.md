@@ -23,20 +23,6 @@ December は自分専用のコンピューターを持つコーディングエ�
 
 1. CLI をインストールします：
 
-    macOS, Linux, WSL:
-
-    ```bash
-    curl -fsSL https://trydecember.com/install.sh | bash
-    ```
-
-    Windows:
-
-    ```powershell
-    irm https://trydecember.com/install.ps1 | iex
-    ```
-
-    npm:
-
     ```bash
     npm install -g @trydecember/cli
     ```

@@ -430,7 +430,7 @@ describe('setting routes', () => {
         it('one user saving a step or finishing does not touch another user', async () => {
             const one = await newUser('onb-one')
             const two = await newUser('onb-two')
-            await one.call('patch', '/onboarding', { step: 'models' })
+            await one.call('patch', '/onboarding', { step: 'start' })
             await one.call('post', '/onboarding/complete')
             const theirs = (await two.call('get', '/onboarding')).body.data
             expect(theirs.step).toBeNull()

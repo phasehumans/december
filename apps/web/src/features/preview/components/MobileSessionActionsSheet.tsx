@@ -7,7 +7,6 @@ import {
     Flag,
     GitBranchPlus,
     Link2,
-    MessageSquare,
     Pencil,
     Square,
     Tag,
@@ -49,7 +48,6 @@ interface MobileSessionActionsSheetProps {
     onCopyLink?: (onDone: () => void) => void
     onNewInRepo?: () => void
     onInsights?: () => void
-    onFeedback?: () => void
     onReport?: () => void
     /** set while the agent works or the computer is up */
     onStop?: () => Promise<boolean>
@@ -106,7 +104,6 @@ export const MobileSessionActionsSheet: React.FC<MobileSessionActionsSheetProps>
     onCopyLink,
     onNewInRepo,
     onInsights,
-    onFeedback,
     onReport,
     onStop,
     stopError = null,
@@ -345,16 +342,6 @@ export const MobileSessionActionsSheet: React.FC<MobileSessionActionsSheetProps>
                         onClick={() => {
                             onClose()
                             onInsights()
-                        }}
-                    />
-                )}
-                {onFeedback && (
-                    <SheetRow
-                        icon={<MessageSquare className={rowIcon} />}
-                        label="Give feedback"
-                        onClick={() => {
-                            onClose()
-                            onFeedback()
                         }}
                     />
                 )}

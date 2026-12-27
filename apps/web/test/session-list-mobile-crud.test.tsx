@@ -122,7 +122,6 @@ describe('SessionListRow', () => {
             'Rename',
             'Edit tag',
             'Session insights',
-            'Give feedback',
             'Report session',
             'Stop session',
             'Archive',

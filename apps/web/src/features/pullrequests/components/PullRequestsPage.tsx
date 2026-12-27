@@ -409,7 +409,10 @@ export const PullRequestsPage: React.FC<PullRequestsPageProps> = ({ onOpenProjec
                 ) : needsGithub ? (
                     <ListEmptyState art="connect" title="Connect GitHub to see pull requests">
                         {github.connectError && (
-                            <p role="alert" className="text-[12.5px] text-[#F87171]">
+                            <p
+                                role="alert"
+                                className="max-w-[440px] text-[12.5px] text-balance text-[#F87171]"
+                            >
                                 {github.connectError}
                             </p>
                         )}

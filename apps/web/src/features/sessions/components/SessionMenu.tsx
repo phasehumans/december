@@ -7,7 +7,6 @@ import {
     GitBranchPlus,
     GitPullRequest,
     Link2,
-    MessageSquare,
     Pencil,
     Square,
     Tag,
@@ -26,7 +25,7 @@ import { cn } from '@/shared/lib/utils'
 // phones: the same rows in a bottom sheet. order:
 //   open: Open pull request, New session in this repository, Copy link
 //   edit: Pin, Rename, Edit tag (one tag for each session: review M4)
-//   session: Session insights, Give feedback, Report session
+//   session: Session insights, Report session
 //   end: Stop session, Archive, Delete
 
 type MenuHandler = (event?: React.MouseEvent) => void
@@ -56,7 +55,6 @@ export interface SessionMenuProps {
     /** shows "Link copied" in place of "Copy link" */
     isLinkCopied?: boolean
     onInsights?: MenuHandler
-    onFeedback?: MenuHandler
     onReport?: MenuHandler
 }
 
@@ -187,7 +185,6 @@ export const sessionMenuGroups = (props: SessionMenuProps): MenuRowSpec[][] => {
         onCopyLink,
         isLinkCopied,
         onInsights,
-        onFeedback,
         onReport,
     } = props
     const rows = (list: Array<MenuRowSpec | false | undefined>) =>
@@ -249,12 +246,6 @@ export const sessionMenuGroups = (props: SessionMenuProps): MenuRowSpec[][] => {
                 icon: <BarChart3 className={menuIconClass} />,
                 onClick: onInsights,
             },
-            onFeedback && {
-                id: 'feedback',
-                label: 'Give feedback',
-                icon: <MessageSquare className={menuIconClass} />,
-                onClick: onFeedback,
-            },
             onReport && {
                 id: 'report',
                 label: 'Report session',
@@ -298,7 +289,7 @@ export const SessionMenuItems: React.FC<SessionMenuProps> = (props) => (
 )
 
 /** rows that leave the page or open a dialog: the sheet closes first */
-const CLOSES_SHEET = new Set(['open-pr', 'new-in-repo', 'insights', 'feedback', 'report'])
+const CLOSES_SHEET = new Set(['open-pr', 'new-in-repo', 'insights', 'report'])
 
 /** bottom sheet rows for phones: the same rows and order, no gaps. with confirmDelete the
  * first tap on Delete turns the row red and only the second tap deletes (P7-b) */

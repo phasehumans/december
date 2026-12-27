@@ -17,15 +17,15 @@ import type { DecemberBinaryInfo } from '../src/utils/bin-discovery'
 
 const NO_SCRIPT = '/nonexistent/dec-upd-test/bin/december'
 
-type ExecCall = { cmd: string; env?: Record<string, string> }
+type ExecCall = { cmd: string }
 type ExecReply = { error?: Error | null; stdout?: string; stderr?: string }
 
 /**
  * exec mock that answers per command prefix and records every call.
  */
 const makeExec = (replies: Record<string, ExecReply>, calls: ExecCall[] = []) => {
-    const fn: any = (cmd: string, opts: any, callback: any) => {
-        calls.push({ cmd, env: opts?.env })
+    const fn: any = (cmd: string, _opts: any, callback: any) => {
+        calls.push({ cmd })
         const key = Object.keys(replies).find((k) => cmd.startsWith(k))
         const reply = key ? replies[key]! : {}
         callback(reply.error ?? null, reply.stdout ?? '', reply.stderr ?? '')
@@ -73,28 +73,13 @@ afterAll(() => {
 describe('detectInstall', () => {
     test('respects a valid config installMethod', () => {
         for (const m of ['npm', 'bun', 'pnpm', 'yarn', 'npx', 'source'] as const) {
-            expect(
-                detectInstallMethod({ configInstallMethod: m, argv1: NO_SCRIPT, standalone: false })
-            ).toBe(m)
+            expect(detectInstallMethod({ configInstallMethod: m, argv1: NO_SCRIPT })).toBe(m)
         }
-    })
-
-    test('a standalone binary is curl, whatever the config says', () => {
-        const install = detectInstall({
-            standalone: true,
-            configInstallMethod: 'npm',
-            execPath: '/home/user/.december/bin/december',
-            argv1: '/$bunfs/root/december',
-        })
-        expect(install.method).toBe('curl')
-        expect(install.binaryPath).toBe('/home/user/.december/bin/december')
     })
 
     test('ignores a stale curl value in the config of an npm install', () => {
         const install = detectInstall({
-            standalone: false,
             configInstallMethod: 'curl',
-            execPath: '/usr/bin/node',
             argv1: npmScript,
         })
         expect(install.method).toBe('npm')
@@ -120,17 +105,8 @@ describe('detectInstall', () => {
         ).toBe('npx')
     })
 
-    test('detects a standalone binary from its path', () => {
-        expect(
-            detectInstallMethod({
-                execPath: '/home/user/.december/bin/december',
-                argv1: '/home/user/.december/bin/december',
-            })
-        ).toBe('curl')
-    })
-
     test('finds the package root and npm prefix of a POSIX npm global install', () => {
-        const info = detectInstall({ argv1: npmScript, execPath: '/usr/bin/node' })
+        const info = detectInstall({ argv1: npmScript })
         expect(info.method).toBe('npm')
         expect(info.packageRoot).toBe(npmPackageRoot)
         expect(info.prefix).toBe(npmPrefix)
@@ -157,11 +133,9 @@ describe('detectInstall', () => {
         )
         const bun = detectInstall({
             argv1: writePackage(bunRoot, '0.4.18'),
-            execPath: '/usr/bin/bun',
         })
         const pnpm = detectInstall({
             argv1: writePackage(pnpmRoot, '0.4.18'),
-            execPath: '/usr/bin/node',
         })
         expect(bun.method).toBe('bun')
         expect(bun.prefix).toBeUndefined()
@@ -194,18 +168,6 @@ describe('getUpdateCommand', () => {
         expect(getUpdateCommand('npm', { version: '0.4.19', prefix: '/p q' }).command).toBe(
             'npm install -g @trydecember/cli@0.4.19 --prefix "/p q"'
         )
-    })
-
-    test('updates the standalone binary with the installer for the platform', () => {
-        const unix = getUpdateCommand('curl', { version: '0.4.25', platform: 'linux' })
-        expect(unix.command).toContain('https://trydecember.com/install.sh')
-        expect(unix.command).toContain('| bash')
-        expect(unix.manualCmd).toBe('curl -fsSL https://trydecember.com/install.sh | bash')
-
-        const win = getUpdateCommand('curl', { version: '0.4.25', platform: 'win32' })
-        expect(win.command).toContain('powershell')
-        expect(win.manualCmd).toBe('irm https://trydecember.com/install.ps1 | iex')
-        expect(unix.command + win.command).not.toContain('npm')
     })
 
     test('returns rebuild instructions for source checkouts', () => {
@@ -364,73 +326,9 @@ describe('performCliUpdate', () => {
         expect(result.error).toContain('runs v0.4.10')
     })
 
-    test('updates a standalone binary in place with the installer', async () => {
-        const { fn, calls } = makeExec({})
-        const binaryPath = '/home/user/.december/bin/december'
-        const result = await performCliUpdate({
-            standalone: true,
-            execPath: binaryPath,
-            configInstallMethod: 'npm',
-            currentVersion: '0.4.25',
-            fetchLatestFn: async () => '0.4.26',
-            execFn: fn,
-            readBinaryVersionFn: async () => '0.4.26',
-            resolvePathBinaryFn: async () =>
-                binary({
-                    path: binaryPath,
-                    realPath: binaryPath,
-                    manager: 'curl',
-                    version: '0.4.26',
-                }),
-        })
-        expect(result.method).toBe('curl')
-        expect(result.success).toBe(true)
-        expect(result.installedVersion).toBe('0.4.26')
-        expect(result.installPath).toBe(binaryPath)
-        const run = calls.find((c) => c.cmd.includes('install.'))
-        expect(run?.cmd).not.toContain('npm')
-        expect(run?.env?.DECEMBER_VERSION).toBe('0.4.26')
-        expect(run?.env?.DECEMBER_INSTALL_DIR).toBe('/home/user/.december/bin')
-        expect(run?.env?.DECEMBER_NO_MODIFY_PATH).toBe('1')
-    })
-
-    test('fails when the standalone binary still has the old version', async () => {
-        const { fn } = makeExec({})
-        const result = await performCliUpdate({
-            standalone: true,
-            execPath: '/home/user/.december/bin/december',
-            currentVersion: '0.4.25',
-            fetchLatestFn: async () => '0.4.26',
-            execFn: fn,
-            readBinaryVersionFn: async () => '0.4.25',
-            resolvePathBinaryFn: async () => null,
-        })
-        expect(result.success).toBe(false)
-        expect(result.error).toContain('still has v0.4.25')
-    })
-
-    test('shows the installer message and never sudo when the binary update fails', async () => {
-        const { fn } = makeExec({
-            '(curl': { error: new Error('exit 1'), stdout: 'cp: cannot create: Permission denied' },
-            powershell: { error: new Error('exit 1'), stdout: 'Permission denied' },
-        })
-        const result = await performCliUpdate({
-            standalone: true,
-            execPath: '/opt/tools/december',
-            currentVersion: '0.4.25',
-            fetchLatestFn: async () => '0.4.26',
-            execFn: fn,
-        })
-        expect(result.success).toBe(false)
-        expect(result.isPermissionError).toBe(true)
-        expect(result.sudoCmd).toBeUndefined()
-        expect(result.permissionHint).toContain('/opt/tools')
-    })
-
     test('names a standalone binary that hides an updated npm install', async () => {
         const { fn } = makeExec({ 'npm prefix -g': { stdout: npmPrefix } })
         const result = await performCliUpdate({
-            standalone: false,
             configInstallMethod: 'npm',
             argv1: npmScript,
             currentVersion: '0.4.18',

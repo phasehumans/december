@@ -779,7 +779,6 @@ const SessionLevel: React.FC<{
                 onCopyLink={() => copyLink(session.id)}
                 isLinkCopied={isLinkCopied}
                 onInsights={() => actions.openDialog('insights', session.id, session)}
-                onFeedback={() => actions.openDialog('feedback', session.id)}
                 onReport={() => actions.openDialog('report', session.id)}
                 onRename={() => closeThen(() => actions.openRename(session))}
                 onTags={() => closeThen(() => actions.openTags(session))}

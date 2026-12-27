@@ -25,7 +25,7 @@ interface SessionDialog {
 }
 
 /**
- * Session insights, Give feedback and Report session for any list of sessions. Render
+ * Session insights and Report session for any list of sessions. Render
  * `modals` once next to the list.
  */
 export const useSessionDialogs = () => {
@@ -51,9 +51,9 @@ export const useSessionDialogs = () => {
                 session={fullSession ?? dialog?.session}
             />
             <ProfileFeedbackModal
-                isOpen={dialog?.kind === 'feedback' || dialog?.kind === 'report'}
+                isOpen={dialog?.kind === 'report'}
                 onClose={() => setDialog(null)}
-                kind={dialog?.kind === 'report' ? 'report' : 'feedback'}
+                kind="report"
                 sessionId={dialog?.sessionId}
             />
         </>

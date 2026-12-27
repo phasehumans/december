@@ -29,6 +29,9 @@ import type { Request, Response } from 'express'
 // what a person sees when a Google or GitHub sign-in fails for a reason they cannot fix.
 // the cause goes to the log, not to the page
 const GOOGLE_FAILED = 'Google sign-in failed. Try again.'
+const GOOGLE_UNREACHABLE = "December can't reach Google. Try again."
+// with no limit, a Google address that does not answer keeps the sign-in page waiting for minutes
+const GOOGLE_TIMEOUT_MS = 8000
 const GITHUB_FAILED = 'GitHub sign-in failed. Try again.'
 
 const clientInfo = (req: Request) => ({
@@ -96,19 +99,25 @@ const google = asyncHandler(async (req: Request, res: Response) => {
     if (!id_token && code) {
         let tokenResponse
         try {
-            tokenResponse = await axios.post('https://oauth2.googleapis.com/token', {
-                code,
-                client_id: env.GOOGLE_CLIENT_ID,
-                client_secret: env.GOOGLE_CLIENT_SECRET,
-                redirect_uri: 'postmessage',
-                grant_type: 'authorization_code',
-            })
+            tokenResponse = await axios.post(
+                'https://oauth2.googleapis.com/token',
+                {
+                    code,
+                    client_id: env.GOOGLE_CLIENT_ID,
+                    client_secret: env.GOOGLE_CLIENT_SECRET,
+                    redirect_uri: 'postmessage',
+                    grant_type: 'authorization_code',
+                },
+                { timeout: GOOGLE_TIMEOUT_MS }
+            )
             id_token = tokenResponse.data?.id_token
         } catch (error: any) {
             logger.warn(
                 { cause: error?.response?.data?.error_description || error?.message },
                 'google token exchange failed'
             )
+            // no answer from Google at all: the code was not refused
+            if (!error?.response) throw new AppError(GOOGLE_UNREACHABLE, 502)
             throw new AppError(GOOGLE_FAILED, 400)
         }
     }

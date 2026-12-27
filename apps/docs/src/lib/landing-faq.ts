@@ -37,7 +37,7 @@ export const landingFaq: FaqEntry[] = [
         label: 'Install',
         question: 'How do I install December?',
         answer: [
-            'On macOS or Linux, run `curl -fsSL https://trydecember.com/install.sh | bash`. On Windows, run `irm https://trydecember.com/install.ps1 | iex` in PowerShell. With Node.js 18 or later you can also use `npm install -g @trydecember/cli`. Then run `december` in your project folder and type `/login` to connect a model.',
+            'Run `npm install -g @trydecember/cli`. Then run `december` in your project folder and type `/login` to connect a model.',
             'To skip the install, use December Cloud in your browser at app.trydecember.com.',
         ],
     },

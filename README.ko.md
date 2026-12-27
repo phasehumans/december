@@ -23,20 +23,6 @@ December는 자체 컴퓨터를 가진 코딩 에이전트입니다. 코드를 �
 
 1. CLI를 설치합니다:
 
-    macOS, Linux, WSL:
-
-    ```bash
-    curl -fsSL https://trydecember.com/install.sh | bash
-    ```
-
-    Windows:
-
-    ```powershell
-    irm https://trydecember.com/install.ps1 | iex
-    ```
-
-    npm:
-
     ```bash
     npm install -g @trydecember/cli
     ```

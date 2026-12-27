@@ -196,7 +196,6 @@ export const DOCS_INDEX: DocsIndexEntry[] = [
         title: 'Prompting guide',
         keywords: [
             'write prompts that help december finish refactors, test fixes, and new projects.',
-            'effective prompting strategies',
             'give clear verification criteria',
             'point to context files',
             'let the agent explore first',
@@ -220,7 +219,6 @@ export const DOCS_INDEX: DocsIndexEntry[] = [
         title: 'Security',
         keywords: [
             'learn how december protects your code, files, and api keys.',
-            'security & privacy model',
             'safety in the cli',
             'the agent computer in december cloud',
             'api keys',
@@ -294,12 +292,14 @@ export const DOCS_INDEX: DocsIndexEntry[] = [
         slug: 'troubleshooting',
         title: 'Troubleshooting',
         keywords: [
-            'fix common problems with sign-in, ports, rate limits, unwanted edits, and long tasks.',
+            'fix common problems with installation, sign-in, ports, rate limits, unwanted edits, and long tasks.',
             'december cannot find your api key (401 unauthorized)',
             'a port is already in use (for example, port 3000)',
             'rate limits (429 too many requests)',
             'undo changes that you do not want',
             'stop a running task (ctrl+c)',
+            'powershell does not start december',
+            'npm cannot install december (eacces)',
             'get help and report bugs',
         ],
     },

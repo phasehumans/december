@@ -201,7 +201,7 @@ export interface DecemberConfig {
     pathGuard?: boolean
     scope?: string
     authPriority?: 'subscription' | 'byok' | 'december'
-    installMethod?: 'npm' | 'bun' | 'pnpm' | 'yarn' | 'npx' | 'curl' | 'source'
+    installMethod?: 'npm' | 'bun' | 'pnpm' | 'yarn' | 'npx' | 'source'
     versionCheckCache?: {
         latestVersion: string
         checkedAt: number

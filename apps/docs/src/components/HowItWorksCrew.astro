@@ -1,0 +1,185 @@
+---
+// How It Works Crew
+// One or two Super Crew people at work on the top edge of the window in a "From a task to a merged
+// pull request" picture, with their names above their heads. Who is in each step and how they are
+// drawn is in src/lib/steps-crew.ts.
+//
+// Place it beside the picture panel, not in it: the heads stand out above the panel, and the panel
+// cuts off what is outside. The parent is positioned and has the size of the panel. The window of
+// HowItWorksMock starts 61 px from the top of its 475 px stage, so its edge is 12.84% down.
+//
+// The people are a decoration: screen readers skip them. They load when the picture is near the
+// screen, move only while they are on the screen, and are still with reduced motion.
+
+import { HEAD_X, STAGE_H, STAGE_W, STEP_CREW, type CrewStep } from '../lib/steps-crew';
+
+interface Props {
+  step: CrewStep;
+}
+
+const { step } = Astro.props;
+---
+
+<div
+  data-steps-crew={step}
+  aria-hidden="true"
+  class="absolute right-0 bottom-[calc(87.16%-1px)] opacity-0 [--s:0.72] sm:[--s:1] data-[ready]:opacity-100 transition-opacity duration-300 motion-reduce:transition-none"
+  style={`width: calc(var(--s) * ${STAGE_W}px); height: calc(var(--s) * ${STAGE_H}px);`}
+>
+  <canvas class="absolute inset-0 h-full w-full"></canvas>
+  {STEP_CREW[step].map(({ name, x }) => (
+    <span
+      class="pointer-events-none absolute -translate-x-1/2 whitespace-nowrap rounded-full bg-[#171717] px-[5px] sm:px-[7px] text-[10.5px] leading-[15px] sm:text-[12px] sm:leading-[17px] font-medium text-[#ededef]"
+      style={`left: calc(var(--s) * ${x + HEAD_X}px); bottom: calc(var(--s) * 65px);`}
+    >{name}</span>
+  ))}
+</div>
+
+<script>
+  import { LOOP_S, STAGE_H, STAGE_W, STILL_S, drawStep, type CrewStep } from '../lib/steps-crew';
+
+  const ART_URL = '/illustrations/steps-crew.webp';
+  /** each picture starts at another moment, so they do not all do the same */
+  const START_STEP_S = 1.7;
+
+  interface Actor {
+    root: HTMLElement;
+    ctx: CanvasRenderingContext2D;
+    step: CrewStep;
+    seconds: number;
+    mouseX: number | null;
+    labelHalf: number[];
+    visible: boolean;
+  }
+
+  let stop: (() => void) | null = null;
+
+  const start = () => {
+    stop?.();
+    stop = null;
+    const roots = Array.from(document.querySelectorAll<HTMLElement>('[data-steps-crew]'));
+    if (roots.length === 0) return;
+
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const cleanup = new AbortController();
+    const { signal } = cleanup;
+    const art = new Image();
+    let ready = false;
+    let frame = 0;
+    let last = 0;
+
+    const actors = roots.flatMap((root, i): Actor[] => {
+      const ctx = root.querySelector('canvas')?.getContext('2d');
+      if (!ctx) return [];
+      const step = root.dataset.stepsCrew as CrewStep;
+      return [{ root, ctx, step, seconds: i * START_STEP_S, mouseX: null, labelHalf: [], visible: false }];
+    });
+
+    const draw = (actor: Actor) => {
+      const { ctx, step, seconds, mouseX, labelHalf } = actor;
+      drawStep(ctx, art, { step, seconds: calm.matches ? STILL_S : seconds, mouseX, labelHalf });
+    };
+
+    // The canvas has whole screen pixels for each art pixel. On phones the art is made smaller, so
+    // the canvas is larger than its place and the browser makes it smaller smoothly.
+    const fit = (actor: Actor) => {
+      const { root, ctx } = actor;
+      const scale = root.offsetWidth / STAGE_W;
+      if (scale === 0) return;
+      const pixels = scale === 1 ? Math.max(1, Math.ceil(window.devicePixelRatio)) : 3;
+      ctx.canvas.width = STAGE_W * pixels;
+      ctx.canvas.height = STAGE_H * pixels;
+      ctx.setTransform(pixels, 0, 0, pixels, 0, 0);
+      ctx.imageSmoothingEnabled = false;
+      actor.labelHalf = Array.from(root.querySelectorAll('span'), (label) => label.offsetWidth / 2 / scale);
+      if (ready) draw(actor);
+    };
+
+    const run = (now: number) => {
+      const passed = Math.min(0.06, (now - last) / 1000);
+      last = now;
+      const onScreen = actors.filter(({ visible }) => visible);
+      onScreen.forEach((actor) => {
+        actor.seconds = (actor.seconds + passed) % LOOP_S;
+        draw(actor);
+      });
+      frame = onScreen.length > 0 && !calm.matches ? requestAnimationFrame(run) : 0;
+    };
+
+    const wake = () => {
+      if (!ready || frame !== 0) return;
+      if (calm.matches) {
+        actors.forEach(draw);
+        return;
+      }
+      last = performance.now();
+      frame = requestAnimationFrame(run);
+    };
+
+    art.onload = () => {
+      ready = true;
+      actors.forEach((actor) => {
+        fit(actor);
+        actor.root.dataset.ready = '';
+      });
+      wake();
+    };
+
+    // Loads the people a little before the first picture comes on the screen
+    const near = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some(({ isIntersecting }) => isIntersecting)) return;
+        near.disconnect();
+        art.src = ART_URL;
+      },
+      { rootMargin: '600px' }
+    );
+    const onScreen = new IntersectionObserver((entries) => {
+      entries.forEach(({ target, isIntersecting }) => {
+        const actor = actors.find(({ root }) => root === target);
+        if (actor) actor.visible = isIntersecting;
+      });
+      wake();
+    });
+    const resized = new ResizeObserver((entries) => {
+      entries.forEach(({ target }) => {
+        const actor = actors.find(({ root }) => root === target);
+        if (actor) fit(actor);
+      });
+    });
+
+    actors.forEach((actor) => {
+      const { root } = actor;
+      near.observe(root);
+      onScreen.observe(root);
+      resized.observe(root);
+      // A person waves when the mouse is on them. A finger that scrolls the page does not count.
+      root.addEventListener(
+        'pointermove',
+        (event) => {
+          if (event.pointerType !== 'mouse' || calm.matches) return;
+          const place = root.getBoundingClientRect();
+          actor.mouseX = ((event.clientX - place.left) / place.width) * STAGE_W;
+        },
+        { signal }
+      );
+      root.addEventListener('pointerleave', () => { actor.mouseX = null; }, { signal });
+    });
+    calm.addEventListener('change', wake, { signal });
+
+    stop = () => {
+      cleanup.abort();
+      near.disconnect();
+      onScreen.disconnect();
+      resized.disconnect();
+      cancelAnimationFrame(frame);
+      art.onload = null;
+    };
+  };
+
+  document.addEventListener('astro:page-load', start);
+  document.addEventListener('astro:before-swap', () => {
+    stop?.();
+    stop = null;
+  });
+</script>

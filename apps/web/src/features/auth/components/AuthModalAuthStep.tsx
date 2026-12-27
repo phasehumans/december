@@ -114,7 +114,9 @@ export const AuthModalAuthStep: React.FC<AuthModalAuthStepProps> = ({
                 </button>
             </div>
 
-            <form onSubmit={onSubmit} noValidate className="mt-4 flex flex-col gap-2.5">
+            <p className="my-2.5 text-center font-sans text-[13px] text-[#8F8E8D]">or</p>
+
+            <form onSubmit={onSubmit} noValidate className="flex flex-col gap-2.5">
                 <input
                     ref={emailRef}
                     id="auth-email"

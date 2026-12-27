@@ -64,7 +64,7 @@ interface PullRequestListRowProps {
     onTags: RowAction
     onDelete: RowAction
     onStop: (sessionId: string, event?: React.MouseEvent) => void
-    /** Session insights, Give feedback and Report session (useSessionDialogs) */
+    /** Session insights and Report session (useSessionDialogs) */
     onOpenDialog?: OpenSessionDialog
     /** Newest and Oldest show when the pull request was opened */
     showCreated: boolean
@@ -199,7 +199,6 @@ export const PullRequestListRow: React.FC<PullRequestListRowProps> = ({
         onOpenDialog && (() => onOpenDialog(kind, row.sessionId))
     const dialogProps = {
         onInsights: dialogRow('insights'),
-        onFeedback: dialogRow('feedback'),
         onReport: dialogRow('report'),
     }
 
@@ -315,7 +314,6 @@ export const PullRequestListRow: React.FC<PullRequestListRowProps> = ({
     const desktopMenuProps = {
         ...menuProps,
         onInsights: closing(dialogProps.onInsights),
-        onFeedback: closing(dialogProps.onFeedback),
         onReport: closing(dialogProps.onReport),
         onOpenPullRequest: closing(links.onOpenPullRequest),
         onNewInRepo: closing(links.onNewInRepo),

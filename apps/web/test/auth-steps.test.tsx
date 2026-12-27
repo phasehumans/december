@@ -23,7 +23,9 @@ afterEach(() => {
     spies.splice(0).forEach((s) => s.mockRestore())
 })
 
-const show = (props: { mode?: 'login' | 'signup'; onClose?: () => void } = {}) =>
+const show = (
+    props: { mode?: 'login' | 'signup'; onClose?: () => void; onAuthSuccess?: () => void } = {}
+) =>
     render(
         <GoogleOAuthProvider clientId="test-client-id">
             <QueryClientProvider
@@ -33,7 +35,7 @@ const show = (props: { mode?: 'login' | 'signup'; onClose?: () => void } = {}) =
                     isOpen
                     initialMode={props.mode ?? 'signup'}
                     onClose={props.onClose}
-                    onAuthSuccess={() => {}}
+                    onAuthSuccess={props.onAuthSuccess ?? (() => {})}
                 />
             </QueryClientProvider>
         </GoogleOAuthProvider>
@@ -103,6 +105,60 @@ describe('sign-in page', () => {
         await screen.findByText('Wrong email or password.')
         expect(password.readOnly).toBe(false)
         expect(document.activeElement).toBe(password)
+    })
+
+    /** sign up with an email that has an account; login answers the sign-in that follows */
+    const signUpWithExistingAccount = async (login: () => Promise<unknown>) => {
+        const onAuthSuccess = mock(() => {})
+        const loginSpy = spyOn(authAPI, 'login').mockImplementation(login as never)
+        spies.push(
+            loginSpy,
+            spyOn(authAPI, 'signup').mockRejectedValue(
+                new ApiError('An account with this email already exists. Sign in instead.', 409)
+            )
+        )
+        show({ onAuthSuccess })
+        type('Email address', 'sam@example.com')
+        type('Password', 'long-password')
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Sign up' }))
+        })
+        return { onAuthSuccess, loginSpy }
+    }
+
+    const isSignInForm = () => screen.queryByText('Forgot password?') !== null
+
+    test('sign up with an account that exists signs in when the password is right', async () => {
+        const { onAuthSuccess, loginSpy } = await signUpWithExistingAccount(async () => ({}))
+        await waitFor(() => expect(onAuthSuccess).toHaveBeenCalledTimes(1))
+        expect(loginSpy).toHaveBeenCalledTimes(1)
+        expect(loginSpy.mock.calls[0][0]).toEqual({
+            email: 'sam@example.com',
+            password: 'long-password',
+        })
+        expect(isSignInForm()).toBe(false)
+    })
+
+    test('sign up with an account that exists and a wrong password shows the sign-in form', async () => {
+        const { onAuthSuccess } = await signUpWithExistingAccount(async () => {
+            throw new ApiError('Wrong email or password.', 401)
+        })
+        await screen.findByText('You already have an account, but this password is wrong.')
+        expect(isSignInForm()).toBe(true)
+        expect((screen.getByLabelText('Email address') as HTMLInputElement).value).toBe(
+            'sam@example.com'
+        )
+        expect(onAuthSuccess).not.toHaveBeenCalled()
+    })
+
+    test('sign up with a GitHub or Google account shows what the server says about it', async () => {
+        const line =
+            'This account has no password yet. Continue with GitHub or Google, or use Forgot password to set one.'
+        await signUpWithExistingAccount(async () => {
+            throw new ApiError(line, 401)
+        })
+        await screen.findByText(line)
+        expect(isSignInForm()).toBe(true)
     })
 
     test('U3: a space or a letter does not fill a code box', async () => {

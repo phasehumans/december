@@ -95,7 +95,6 @@ describe('session sheet: the same rows as the desktop menu', () => {
             'Rename',
             'Edit tag',
             'Session insights',
-            'Give feedback',
             'Report session',
             'Stop session',
             'Archive',

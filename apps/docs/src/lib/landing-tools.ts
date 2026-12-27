@@ -71,6 +71,32 @@ const PLUGIN_MARKS: Record<string, string> = {
 
 const marks: Record<string, { art: unknown }> = toolLogos
 
+// The web app is dark, so a black mark there (Ref, Pinecone, Axiom, the letters of AWS) is drawn
+// in this light ink. The landing page is white: here the same marks are black.
+const LIGHT_INK = /#EDEDED/gi
+const SVG_DATA = 'data:image/svg+xml;base64,'
+
+/** the logo for a white page: the light ink of the web app becomes black */
+export const onWhite = (logo: LogoArt): LogoArt => {
+    if (logo.kind === 'paths') {
+        return {
+            ...logo,
+            paths: logo.paths.map((path) => ({
+                ...path,
+                fill: path.fill.replace(LIGHT_INK, '#000000'),
+            })),
+        }
+    }
+    if (logo.kind === 'image' && logo.src.startsWith(SVG_DATA)) {
+        const svg = Buffer.from(logo.src.slice(SVG_DATA.length), 'base64').toString('utf-8')
+        const dark = svg.replace(LIGHT_INK, '#000000')
+        return dark === svg
+            ? logo
+            : { ...logo, src: SVG_DATA + Buffer.from(dark, 'utf-8').toString('base64') }
+    }
+    return logo
+}
+
 /** the command that starts a server, or the address of a hosted one */
 const viaOf = (server: CatalogMcpServer) =>
     'command' in server ? [server.command, ...server.args].join(' ') : server.url
@@ -91,7 +117,7 @@ const listed = BUILT_IN_MARKETPLACE.plugins
                 via: viaOf(server),
                 docs: plugin.docs ?? '',
                 needsSignIn: 'auth' in server && server.auth === 'oauth',
-                logo: better ? (better.art as LogoArt) : LOGOS[key],
+                logo: onWhite(better ? (better.art as LogoArt) : LOGOS[key]),
             },
         ]
     })
@@ -155,7 +181,7 @@ const LATER: Later[] = [
 export const landingLater: { title: string; logo: LogoArt }[] = LATER.flatMap(
     ({ title, app, mark }) => {
         const logo = app ? LOGOS[app] : mark && marks[mark] ? (marks[mark].art as LogoArt) : null
-        return logo ? [{ title, logo }] : []
+        return logo ? [{ title, logo: onWhite(logo) }] : []
     }
 )
 

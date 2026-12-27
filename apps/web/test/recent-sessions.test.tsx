@@ -441,7 +441,7 @@ describe('sidebar Recent list', () => {
         }
 
         const menu = openRowMenu()
-        for (const label of ['Copy link', 'Session insights', 'Give feedback', 'Report session']) {
+        for (const label of ['Copy link', 'Session insights', 'Report session']) {
             expect(menu.textContent).toContain(label)
         }
 

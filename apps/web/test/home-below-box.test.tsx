@@ -18,6 +18,7 @@ const { useModelSelection } = await import('../src/features/home/model-selection
 const { peekWorkspaceTabRequest, clearWorkspaceTabRequest } =
     await import('../src/features/preview/lib/workspaceTabRequest')
 const { sessionAPI } = await import('../src/features/sessions/api/session')
+const { announceRepoPicked } = await import('../src/features/home/githubConnected')
 const { homeRecentRows } = await import('../src/features/home/components/HomeTabs')
 
 const now = Date.now()
@@ -105,7 +106,12 @@ const fakeCounts = (rows: FakeSession[]) => {
     }
 }
 
-const LocationProbe: React.FC = () => <div data-testid="location">{useLocation().pathname}</div>
+const LocationProbe: React.FC = () => (
+    <>
+        <div data-testid="location">{useLocation().pathname}</div>
+        <div data-testid="search">{useLocation().search}</div>
+    </>
+)
 
 interface Scenario {
     githubConnected?: boolean
@@ -113,6 +119,9 @@ interface Scenario {
     /** GitLab is not in the cache: the page asks, and this answers */
     gitlabRequest?: () => Promise<any>
     creditBalance?: number
+    freePlanAvailable?: boolean
+    /** the page address */
+    path?: string
     sessions?: unknown[]
     joined?: boolean
     keys?: boolean
@@ -139,6 +148,8 @@ const renderHome = (scenario: Scenario = {}, onOpenProject = mock((_id: string) 
     }
     client.setQueryData(billingQueryKeys.overview, {
         creditBalance: scenario.creditBalance ?? 500,
+        minSessionStartInCents: 50,
+        freePlanAvailable: scenario.freePlanAvailable ?? false,
     })
     const rows = (scenario.sessions ?? sessions) as FakeSession[]
     client.setQueryData(['sessions', undefined], { sessions: rows })
@@ -176,7 +187,7 @@ const renderHome = (scenario: Scenario = {}, onOpenProject = mock((_id: string) 
 
     const view = render(
         <QueryClientProvider client={client}>
-            <MemoryRouter>
+            <MemoryRouter initialEntries={[scenario.path ?? '/']}>
                 <HomeHero
                     onPromptSubmit={() => {}}
                     onOpenAuth={() => {}}
@@ -192,6 +203,7 @@ const renderHome = (scenario: Scenario = {}, onOpenProject = mock((_id: string) 
 beforeEach(() => {
     cleanup()
     window.localStorage.removeItem('december:home-tab')
+    window.sessionStorage.clear()
     useModelSelection.getState().reset()
     useAppStore.setState({ isAuthenticated: true })
     clearWorkspaceTabRequest()
@@ -209,11 +221,11 @@ describe('status strip under the Home prompt box', () => {
         expect(screen.queryByTestId('home-status-strip')).toBeNull()
     })
 
-    test('GitHub is not connected: one line with Connect', () => {
+    test('GitHub is not connected: the line says what a connect gives', () => {
         renderHome({ githubConnected: false })
         const strip = screen.getByTestId('home-status-strip')
-        expect(within(strip).getByText('GitHub is not connected')).not.toBeNull()
-        expect(within(strip).getByText('Connect').getAttribute('href')).toContain('github')
+        expect(within(strip).getByText('Work on your own repositories')).not.toBeNull()
+        expect(within(strip).getByText('Connect GitHub').getAttribute('href')).toContain('github')
     })
 
     test('GitLab connected: no GitHub line', () => {
@@ -230,7 +242,7 @@ describe('status strip under the Home prompt box', () => {
         renderHome({ githubConnected: false, gitlabRequest: () => status })
         expect(screen.queryByTestId('home-status-strip') !== null).toBe(false)
         answer({ available: true, connected: false, username: null })
-        expect(await screen.findByText('GitHub is not connected')).not.toBeNull()
+        expect(await screen.findByText('Work on your own repositories')).not.toBeNull()
     })
 
     test('the GitLab read failed: a user with no GitHub still sees the line', async () => {
@@ -238,7 +250,7 @@ describe('status strip under the Home prompt box', () => {
             githubConnected: false,
             gitlabRequest: () => Promise.reject(new Error('network')),
         })
-        expect(await screen.findByText('GitHub is not connected')).not.toBeNull()
+        expect(await screen.findByText('Work on your own repositories')).not.toBeNull()
     })
 
     test('a GitHub install that did not link says why', () => {
@@ -246,13 +258,19 @@ describe('status strip under the Home prompt box', () => {
         const before = window.location.href
         happyDOM.setURL('http://localhost/?github=in_use')
         try {
-            renderHome({ githubConnected: false })
+            renderHome({
+                githubConnected: false,
+                path: '/?github=in_use&github_account=x&from=site',
+            })
             const strip = screen.getByTestId('home-status-strip')
-            expect(
-                within(strip).getByText(
-                    'This GitHub install is connected to another December account.'
-                )
-            ).not.toBeNull()
+            const reason = within(strip).getByText(
+                'GitHub is connected to another December account. Sign in with that account, or remove the December app on GitHub and connect again.'
+            )
+            // S2: never cut to one line, the end of the reason says what to do
+            expect(reason.className).not.toContain('truncate')
+            expect(within(strip).getByText('Connect')).not.toBeNull()
+            // S3: the address is cleaned, so a reload shows the normal line
+            expect(screen.getByTestId('search').textContent).toBe('?from=site')
         } finally {
             happyDOM.setURL(before)
         }
@@ -266,6 +284,54 @@ describe('status strip under the Home prompt box', () => {
         fireEvent.click(within(strip).getByText('Add credits'))
         expect(screen.getByLabelText('Amount in US dollars')).not.toBeNull()
         expect(screen.getByTestId('location').textContent).toBe(before)
+    })
+
+    test('credits under the start minimum: the line shows, as Send would refuse (S5)', () => {
+        renderHome({ creditBalance: 30 })
+        const strip = screen.getByTestId('home-status-strip')
+        expect(within(strip).getByText('Credits: $0.30')).not.toBeNull()
+        expect(within(strip).getByText('Add credits')).not.toBeNull()
+    })
+
+    test('credits under the start minimum with a free plan, or at the minimum: no line', () => {
+        renderHome({ creditBalance: 30, freePlanAvailable: true })
+        expect(screen.queryByTestId('home-status-strip')).toBeNull()
+        cleanup()
+        renderHome({ creditBalance: 50 })
+        expect(screen.queryByTestId('home-status-strip')).toBeNull()
+    })
+
+    test('back from GitHub: says once that it is connected, and opens the repository list (S4)', async () => {
+        renderHome({ githubConnected: false })
+        fireEvent.click(screen.getByText('Connect GitHub'))
+        cleanup()
+
+        // the page loads again after GitHub
+        renderHome()
+        const strip = screen.getByTestId('home-status-strip')
+        expect(within(strip).getByText('GitHub is connected')).not.toBeNull()
+        await act(async () => {
+            fireEvent.click(within(strip).getByText('Choose a repository'))
+        })
+        const row = screen.getByRole('menuitem', { name: 'Repositories' })
+        expect(row.getAttribute('aria-expanded')).toBe('true')
+
+        // a picked repository ends it
+        await act(async () => announceRepoPicked())
+        expect(screen.queryByTestId('home-status-strip')).toBeNull()
+        cleanup()
+
+        // the next visit has no line
+        renderHome()
+        expect(screen.queryByTestId('home-status-strip')).toBeNull()
+    })
+
+    test('back from GitHub without a connect: the normal line', () => {
+        renderHome({ githubConnected: false })
+        fireEvent.click(screen.getByText('Connect GitHub'))
+        cleanup()
+        renderHome({ githubConnected: false })
+        expect(screen.getByText('Work on your own repositories')).not.toBeNull()
     })
 
     test('a payment takes the line away, and the dialog stays to say what was added', async () => {
@@ -285,7 +351,7 @@ describe('status strip under the Home prompt box', () => {
     test('GitHub comes before credits, and only one line shows', () => {
         renderHome({ githubConnected: false, creditBalance: 0 })
         expect(screen.getAllByTestId('home-status-strip')).toHaveLength(1)
-        expect(screen.getByText('GitHub is not connected')).not.toBeNull()
+        expect(screen.getByText('Work on your own repositories')).not.toBeNull()
         expect(screen.queryByText('Add credits')).toBeNull()
     })
 

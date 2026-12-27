@@ -2,7 +2,7 @@
 //
 // The list is the provider menu of the CLI (packages/tui). December Cloud offers the same
 // providers: apps/cli/test/unit/byok-parity.unit.test.ts fails when the two lists drift apart.
-// The order is the order of the web app: the best known first, then A to Z. A new provider in
+// The order: the best known first, then A to Z. A new provider in
 // the product comes on the page with no edit here.
 //
 // Logos: @lobehub/icons-static-svg 1.107.0 (MIT license, https://github.com/lobehub/lobe-icons).
@@ -19,7 +19,25 @@
 // letter in the tile, and a test fails until it has a mark. Each mark belongs to its owner.
 import { PROVIDER_LOGOS, type ProviderLogo } from '../../../../packages/shared/src/provider-logos'
 import { PROVIDER_MENU_ITEMS } from '../../../../packages/tui/src/constants/providers'
-import { sortProviders } from '../../../web/src/features/onboarding/providerKeys'
+
+/** shown first in the provider list, in this order. The rest follow A to Z. */
+export const POPULAR_PROVIDER_IDS = [
+    'anthropic',
+    'openai',
+    'google',
+    'openrouter',
+    'xai',
+    'deepseek',
+]
+
+/** popular providers first, in POPULAR_PROVIDER_IDS order, then the rest by name */
+const sortProviders = <T extends { id: string; name: string }>(providers: T[]): T[] => {
+    const rank = (id: string) => {
+        const index = POPULAR_PROVIDER_IDS.indexOf(id)
+        return index === -1 ? POPULAR_PROVIDER_IDS.length : index
+    }
+    return [...providers].sort((a, b) => rank(a.id) - rank(b.id) || a.name.localeCompare(b.name))
+}
 
 export type {
     ProviderLogo,

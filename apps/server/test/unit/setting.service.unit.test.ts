@@ -214,7 +214,8 @@ describe('Setting Service - Unit Tests', () => {
 
             try {
                 const state = await settingService.getOnboarding({ userId: 'u1' })
-                expect(state.step).toBe('models')
+                // the removed last step reads as the last step of today
+                expect(state.step).toBe('start')
                 expect(state.steps).toEqual({ models: true, github: true })
                 expect(state.github).toEqual({ accountLogin: 'octo' })
                 expect(state.githubApp).toBe(true)

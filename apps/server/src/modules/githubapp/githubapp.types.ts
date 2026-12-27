@@ -526,7 +526,7 @@ export type LinkUserInstallations = {
 /**
  * - linked: one or more installs are now linked to the user
  * - none: nothing new to link, so the user goes on to the install page
- * - in_use: the only installs the user can see belong to another december account
+ * - in_use: the install on the user's own github account belongs to another december account
  * - unverified: github could not be asked, or the user is gone
  */
 export type LinkOutcome = 'linked' | 'none' | 'in_use' | 'unverified'
@@ -536,6 +536,21 @@ export type LinkUserInstallationsResult = {
     linkedCount: number
     /** installs github lists for the user, who does not hold their account (S3) */
     noAuthorityIds: string[]
+    /** the install on the user's own github account, when another december account holds it */
+    inUse: InstallInUse | null
+}
+
+export type InstallInUse = {
+    installationId: string
+    /** masked (a***@example.com), and only for the user whose github account it is */
+    holderEmail: string
+}
+
+export type WithInstallProblem = {
+    url: string
+    problem: InstallProblem | null
+    /** the masked email of the account that holds the install, for in_use */
+    holderEmail?: string | null
 }
 
 /** who holds an install now: this user, another live account, or nobody */
@@ -549,6 +564,7 @@ export type GetInstallHolder = {
 export type ToLinkOutcome = {
     linked: number
     alreadyOwned: number
+    /** installs on the user's own github account that another december account holds */
     inUse: number
 }
 

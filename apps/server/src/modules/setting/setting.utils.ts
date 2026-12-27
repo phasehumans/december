@@ -12,7 +12,7 @@ import type {
     SandboxSettings,
 } from './setting.types'
 
-const ONBOARDING_STEPS: OnboardingStep[] = ['github', 'start', 'models']
+const ONBOARDING_STEPS: OnboardingStep[] = ['github', 'start']
 
 /** the words of each report reason, as the dialog shows them */
 export const FEEDBACK_REASON_LABELS: Record<FeedbackReason, string> = {
@@ -37,9 +37,17 @@ export const toFeedbackError = (error: FeedbackError): FeedbackError => {
     return out
 }
 
-/** a saved step name, or null for anything that is not a current step */
+// the last step of older versions (how to pay for models)
+const REMOVED_LAST_STEP = 'models'
+
+/**
+ * A saved step name, or null for anything that is not a step. A user who stopped on the removed
+ * last step opens the last step of today.
+ */
 export const toOnboardingStep = (value: string | null): OnboardingStep | null =>
-    ONBOARDING_STEPS.find((step) => step === value) ?? null
+    value === REMOVED_LAST_STEP
+        ? 'start'
+        : (ONBOARDING_STEPS.find((step) => step === value) ?? null)
 
 /**
  * The preferences saved on the account, or null when none are saved. Only valid keys are

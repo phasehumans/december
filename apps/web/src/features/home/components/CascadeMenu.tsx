@@ -34,6 +34,8 @@ interface CascadeMenuProps {
     ariaLabel: string
     /** which way the menu opens from its button */
     placement: 'top' | 'bottom'
+    /** the row whose list is open from the start */
+    initialOpenId?: string | null
     onClose: () => void
     widthClass?: string
     footer?: React.ReactNode
@@ -65,6 +67,7 @@ export const CascadeMenu: React.FC<CascadeMenuProps> = ({
     items,
     ariaLabel,
     placement,
+    initialOpenId = null,
     onClose,
     widthClass = 'w-[230px]',
     footer,
@@ -72,7 +75,12 @@ export const CascadeMenu: React.FC<CascadeMenuProps> = ({
     const rootRef = React.useRef<HTMLDivElement>(null)
     const rowRefs = React.useRef<Record<string, HTMLButtonElement | null>>({})
     const hoverTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
-    const [activeIndex, setActiveIndex] = React.useState(0)
+    const [activeIndex, setActiveIndex] = React.useState(() =>
+        Math.max(
+            0,
+            items.findIndex((item) => item.id === initialOpenId)
+        )
+    )
     const [openId, setOpenId] = React.useState<string | null>(null)
     const sideRef = React.useRef<HTMLDivElement>(null)
     const [sideTop, setSideTop] = React.useState(0)
@@ -103,6 +111,13 @@ export const CascadeMenu: React.FC<CascadeMenuProps> = ({
         }
         setOpenId(id)
     }, [])
+
+    // read once: the menu is mounted each time it opens
+    const initialOpenIdRef = React.useRef(initialOpenId)
+    React.useLayoutEffect(() => {
+        if (initialOpenIdRef.current) openSide(initialOpenIdRef.current)
+        initialOpenIdRef.current = null
+    }, [openSide])
 
     const activate = React.useCallback(
         (item: CascadeItem | undefined) => {

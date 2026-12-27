@@ -1,13 +1,16 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { expect, test, describe, afterEach } from 'bun:test'
+import { expect, test, describe, afterEach, beforeEach } from 'bun:test'
 import React from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
-import { OnboardingPage } from '../src/features/onboarding/components/OnboardingPage'
+import { takeHomePrefill } from '../src/features/home/prefill'
+import { onboardingAPI } from '../src/features/onboarding/api/onboarding'
+import { CONNECTED_MS, OnboardingPage } from '../src/features/onboarding/components/OnboardingPage'
 import { getOnboardingRedirect } from '../src/features/onboarding/gate'
 
 import type { OnboardingState } from '../src/features/onboarding/api/onboarding'
+import type { GithubRepo } from '../src/features/profile/api/profile'
 
 if (!globalThis.document) {
     GlobalRegistrator.register()
@@ -22,17 +25,16 @@ afterEach(() => {
 const newUserState = (overrides: Partial<OnboardingState> = {}): OnboardingState => ({
     completedAt: null,
     step: null,
-    steps: { models: false, github: false },
+    steps: { github: false },
     github: null,
-    wallet: { balanceInCents: 0 },
-    ownKey: null,
     ...overrides,
 })
 
 const renderOnboarding = (
     state: OnboardingState,
     entry = '/onboarding',
-    gitlab = { available: false, connected: false, username: null as string | null }
+    gitlab = { available: false, connected: false, username: null as string | null },
+    repos: Partial<GithubRepo>[] = []
 ) => {
     const queryClient = new QueryClient({
         defaultOptions: {
@@ -41,28 +43,7 @@ const renderOnboarding = (
         },
     })
     queryClient.setQueryData(['onboarding'], state)
-    queryClient.setQueryData(['billing-overview'], { creditBalance: 0, usdToInrRate: 90 })
-    queryClient.setQueryData(['byok'], {
-        providers: [
-            { id: 'openai', name: 'OpenAI', keyUrl: '' },
-            {
-                id: 'anthropic',
-                name: 'Anthropic',
-                keyUrl: 'https://platform.claude.com/settings/keys',
-            },
-            { id: 'groq', name: 'Groq', keyUrl: '' },
-        ],
-        credentials: [
-            {
-                provider: 'anthropic',
-                keyHint: 'a9F2',
-                models: ['claude-sonnet', 'claude-haiku'],
-                defaultModel: 'claude-sonnet',
-                verifiedAt: '2026-11-22T10:00:00.000Z',
-                lastUsedAt: null,
-            },
-        ],
-    })
+    queryClient.setQueryData(['github-repos'], { repos, unavailable: [], truncated: false })
     queryClient.setQueryData(['profile'], { id: 'u1', name: 'Test', email: 't@example.com' })
     queryClient.setQueryData(['integrations', 'gitlab'], gitlab)
 
@@ -150,195 +131,151 @@ describe('OnboardingPage', () => {
 
         expect(getByText('Where do you want to start?')).not.toBeNull()
         expect(getByText('December CLI')).not.toBeNull()
-        expect(getByText('curl -fsSL https://trydecember.com/install.sh | bash')).not.toBeNull()
+        expect(getByText('npm install -g @trydecember/cli')).not.toBeNull()
         expect(getByText('Continue with web')).not.toBeNull()
         expect(queryByText('Continue with GitLab')).toBeNull()
     })
 
-    test('step 2 offers GitHub: Connect GitHub until the GitHub App is installed', () => {
-        const { getByText, queryByText } = renderOnboarding(newUserState({ step: 'start' }))
-
-        expect(getByText('December on GitHub')).not.toBeNull()
-        expect(getByText('Connect GitHub')).not.toBeNull()
-        expect(queryByText('@trydecember fix the failing test')).toBeNull()
-    })
-
-    test('step 2 shows a GitHub sign-in without the app as not connected', () => {
-        const { getByText } = renderOnboarding(
-            newUserState({
-                step: 'start',
-                steps: { models: false, github: true },
-                github: { accountLogin: 'octo-org' },
-                githubApp: false,
-            })
+    test('step 2 is the CLI and the web only, and the last step: Finish in place of Skip', () => {
+        const { getByText, getByRole, queryByText } = renderOnboarding(
+            newUserState({ step: 'start' })
         )
 
-        expect(getByText('Connect GitHub')).not.toBeNull()
-    })
-
-    test('step 2 shows an example comment to copy once the GitHub App is installed', () => {
-        const { getByText, getByLabelText, queryByText } = renderOnboarding(
-            newUserState({
-                step: 'start',
-                steps: { models: false, github: true },
-                github: { accountLogin: 'octo-org' },
-                githubApp: true,
-            })
-        )
-
-        expect(getByText('@trydecember fix the failing test')).not.toBeNull()
-        expect(getByLabelText('Copy example comment')).not.toBeNull()
+        expect(queryByText('December on GitHub')).toBeNull()
         expect(queryByText('Connect GitHub')).toBeNull()
+        expect(queryByText('Skip')).toBeNull()
+        expect(getByText('Finish')).not.toBeNull()
+        expect(getByRole('progressbar').getAttribute('aria-valuenow')).toBe('2')
+        expect(getByRole('progressbar').getAttribute('aria-valuemax')).toBe('2')
+    })
+
+    test('a user who stopped on the removed models step opens the last step', () => {
+        const { getByText } = renderOnboarding(newUserState({ step: 'models' }))
+
+        expect(getByText('Where do you want to start?')).not.toBeNull()
+    })
+
+    describe('after GitHub', () => {
+        const back = newUserState({
+            step: 'github',
+            steps: { github: true },
+            github: { accountLogin: 'octo-org' },
+            githubApp: true,
+        })
+
+        test('M4.1: the account shows for a moment, then step 2 opens by itself', async () => {
+            const view = renderOnboarding(back)
+
+            expect(view.getByText('octo-org')).not.toBeNull()
+            expect(view.getByLabelText('Connected')).not.toBeNull()
+            expect(view.queryByText('Continue')).toBeNull()
+            expect(
+                await view.findByText('Where do you want to start?', {}, { timeout: 3000 })
+            ).not.toBeNull()
+        })
+
+        test('M4.3: Back shows the account with Add, and stays there', async () => {
+            const view = renderOnboarding({ ...back, step: 'start' })
+            fireEvent.click(view.getByText('Back'))
+
+            expect(view.getByText('octo-org')).not.toBeNull()
+            expect(view.getByText('Add').getAttribute('target')).toBe('_blank')
+            await new Promise((resolve) => setTimeout(resolve, CONNECTED_MS + 100))
+            expect(view.getByText('Continue')).not.toBeNull()
+        })
+
+        test('M4.2: a user who comes back without connecting stays on step 1 and reads why', () => {
+            const view = renderOnboarding(
+                newUserState({ step: 'github' }),
+                '/onboarding?github=not_owner'
+            )
+
+            expect(view.getByText('Connect GitHub')).not.toBeNull()
+            expect(view.getByRole('alert').textContent).toContain('Only an owner')
+        })
+
+        test('M4.2: waiting for an owner is a note, not an error', () => {
+            const view = renderOnboarding(
+                newUserState({ step: 'github' }),
+                '/onboarding?github=requested'
+            )
+
+            expect(view.queryByRole('alert')).toBeNull()
+            expect(view.getByRole('status').textContent).toContain('organization owner')
+        })
+
+        test('no reason in the address: step 1 has no message', () => {
+            const view = renderOnboarding(newUserState({ step: 'github' }))
+
+            expect(view.getByText('Connect GitHub')).not.toBeNull()
+            expect(view.queryByRole('alert')).toBeNull()
+        })
+    })
+
+    describe('finish', () => {
+        const repo = (name: string, updatedAt: string): Partial<GithubRepo> => ({
+            id: name.length,
+            name,
+            fullName: `octo-org/${name}`,
+            updatedAt,
+        })
+        const connected = newUserState({
+            step: 'start',
+            steps: { github: true },
+            github: { accountLogin: 'octo-org' },
+            githubApp: true,
+        })
+        const repos = [
+            repo('old', '2026-01-01T00:00:00.000Z'),
+            repo('newest', '2026-12-01T00:00:00.000Z'),
+        ]
+        const originalComplete = onboardingAPI.complete
+
+        beforeEach(() => {
+            takeHomePrefill()
+            // the mutation reads the function when the page renders
+            onboardingAPI.complete = async () => ({
+                ...connected,
+                completedAt: '2026-12-27T10:00:00.000Z',
+            })
+        })
+        afterEach(() => {
+            onboardingAPI.complete = originalComplete
+        })
+
+        test('Continue with web opens Home with the repository updated last', async () => {
+            const view = renderOnboarding(connected, '/onboarding', undefined, repos)
+            fireEvent.click(view.getByText('Continue with web'))
+
+            expect(await view.findByText('HOME')).not.toBeNull()
+            await waitFor(() => expect(takeHomePrefill()?.repo?.name).toBe('newest'))
+        })
+
+        test('Finish, or another page to open, picks no repository', async () => {
+            const cli = renderOnboarding(connected, '/onboarding', undefined, repos)
+            fireEvent.click(cli.getByText('Finish'))
+            expect(await cli.findByText('HOME')).not.toBeNull()
+            expect(takeHomePrefill()).toBeNull()
+            cleanup()
+
+            const target = `/onboarding?redirect=${encodeURIComponent('/sessions/abc')}`
+            const web = renderOnboarding(connected, target, undefined, repos)
+            fireEvent.click(web.getByText('Continue with web'))
+            expect(await web.findByText('SESSION')).not.toBeNull()
+            expect(takeHomePrefill()).toBeNull()
+        })
     })
 
     test('shows a connected GitHub account as done', () => {
         const { getByText } = renderOnboarding(
             newUserState({
-                steps: { models: false, github: true },
+                steps: { github: true },
                 github: { accountLogin: 'octo-org' },
             })
         )
 
         expect(getByText('octo-org')).not.toBeNull()
         expect(getByText('Continue')).not.toBeNull()
-    })
-
-    test('step 3 offers only credits and an own key, and no skip warning', () => {
-        const { getByText, queryByText } = renderOnboarding(newUserState({ step: 'models' }))
-
-        expect(getByText('Choose how to pay for models')).not.toBeNull()
-        expect(getByText('Add credits to your wallet')).not.toBeNull()
-        expect(getByText('Use your own API key')).not.toBeNull()
-        expect(queryByText(/Request \$5/)).toBeNull()
-
-        fireEvent.click(getByText('Add credits to your wallet'))
-        // #668: the fee shows before the payment, and the button has the total with the fee
-        expect(getByText('Includes a 5% fee ($0.50)')).not.toBeNull()
-        expect(getByText('Pay $10.50 (about ₹945)')).not.toBeNull()
-        fireEvent.click(getByText('$1'))
-        expect(getByText('Includes a 5% fee ($0.05)')).not.toBeNull()
-        expect(getByText('Pay $1.05 (about ₹94.50)')).not.toBeNull()
-        expect(getByText('$5')).not.toBeNull()
-        expect(queryByText('$25')).toBeNull()
-        expect(queryByText('$50')).toBeNull()
-    })
-
-    test('Custom asks for a whole dollar amount from $1 to $50', () => {
-        const { getByText, getByLabelText, queryByLabelText } = renderOnboarding(
-            newUserState({ step: 'models' })
-        )
-
-        fireEvent.click(getByText('Add credits to your wallet'))
-        expect(queryByLabelText('Custom amount in USD')).toBeNull()
-
-        fireEvent.click(getByText('Custom'))
-        expect(getByLabelText('Custom amount in USD')).not.toBeNull()
-
-        // nothing typed yet: the button waits for an amount
-        const payButton = getByText('Add credits').closest('button') as HTMLButtonElement
-        expect(payButton.disabled).toBe(true)
-        // no amount yet: the fee line has no amount
-        expect(getByText('Includes a 5% fee')).not.toBeNull()
-    })
-
-    test('the own key form picks Anthropic first and another provider can be chosen', () => {
-        const { getByText, getByLabelText, getAllByRole, queryByText } = renderOnboarding(
-            newUserState({ step: 'models' })
-        )
-
-        fireEvent.click(getByText('Use your own API key'))
-        expect(getByText('Anthropic')).not.toBeNull()
-
-        fireEvent.click(getByText('Anthropic'))
-        expect(getAllByRole('option')).toHaveLength(3)
-
-        // typing in the search box is checked in a real browser: happy-dom does not
-        // deliver input events to this field
-        expect(getByLabelText('Search providers')).not.toBeNull()
-
-        fireEvent.click(getByText('Groq'))
-        expect(queryByText('OpenAI')).toBeNull()
-        expect(getByText('Groq')).not.toBeNull()
-        expect(getByText('Save key')).not.toBeNull()
-    })
-
-    test('the provider list works with the keyboard and offers a key link', () => {
-        const { getByText, getByLabelText, getAllByRole, queryAllByRole } = renderOnboarding(
-            newUserState({ step: 'models' })
-        )
-
-        fireEvent.click(getByText('Use your own API key'))
-        expect(getByText('Get key').closest('a')?.getAttribute('target')).toBe('_blank')
-
-        fireEvent.click(getByText('Anthropic'))
-        // popular providers first: Anthropic, OpenAI, then the rest
-        expect(getAllByRole('option').map((option) => option.textContent)).toEqual([
-            'Anthropic',
-            'OpenAI',
-            'Groq',
-        ])
-
-        const search = getByLabelText('Search providers')
-        fireEvent.keyDown(search, { key: 'ArrowDown' })
-        fireEvent.keyDown(search, { key: 'ArrowDown' })
-        fireEvent.keyDown(search, { key: 'ArrowUp' })
-        fireEvent.keyDown(search, { key: 'Enter' })
-
-        expect(getByText('OpenAI')).not.toBeNull()
-        expect(queryAllByRole('option')).toHaveLength(0)
-    })
-
-    test('a saved key shows its models and can be changed', () => {
-        const { getByText } = renderOnboarding(
-            newUserState({
-                step: 'models',
-                steps: { models: true, github: false },
-                ownKey: { provider: 'anthropic', keyHint: 'a9F2' },
-            })
-        )
-
-        expect(getByText(/····a9F2 · 2 models/)).not.toBeNull()
-        fireEvent.click(getByText('Change'))
-        expect(getByText('Save key')).not.toBeNull()
-
-        fireEvent.click(getByText('Keep current key'))
-        expect(getByText('Start building')).not.toBeNull()
-    })
-
-    test('a user who already pays sees the done state and Start building', () => {
-        const { getByText } = renderOnboarding(
-            newUserState({
-                step: 'models',
-                steps: { models: true, github: false },
-                wallet: { balanceInCents: 1240 },
-            })
-        )
-
-        expect(getByText('$12.40 in your wallet')).not.toBeNull()
-        expect(getByText('Start building')).not.toBeNull()
-    })
-
-    test('U8: whole dollars in the wallet have no cents, as on the amount buttons', () => {
-        const { getByText } = renderOnboarding(
-            newUserState({
-                step: 'models',
-                steps: { models: true, github: false },
-                wallet: { balanceInCents: 500 },
-            })
-        )
-
-        expect(getByText('$5 in your wallet')).not.toBeNull()
-    })
-
-    test('U8, U9: step 3 has one Skip, and the API key field takes the cursor', () => {
-        const { getByText, getByLabelText, queryByText } = renderOnboarding(
-            newUserState({ step: 'models' })
-        )
-
-        expect(queryByText('Skip for now')).toBeNull()
-        expect(getByText('Skip')).not.toBeNull()
-        fireEvent.click(getByText('Use your own API key'))
-        expect(document.activeElement).toBe(getByLabelText('API key'))
     })
 
     test('a finished user is sent on to the page they came for', async () => {
