@@ -76,6 +76,32 @@ describe('the life of a run: the worker', () => {
         expect(await redis.exists(runMarkKey(sessionId))).toBe(0)
     })
 
+    it('a run handed over while it waits keeps its mark and its messages', async () => {
+        const sessionId = session()
+        const run = { store, sessionId, runId: 'run-a' }
+        const closed: unknown[] = []
+        const watch = () =>
+            watchRunSteering({
+                ...run,
+                startRun: async () => {},
+                onClosed: async (data) => void closed.push(data),
+                heartbeatMs: 0,
+            })
+        const here = watch()
+        await here.ready
+        await store.push({ sessionId, item: { prompt: 'one more thing' } })
+        here.handOver()
+        await here.end({ discard: true })
+        expect(closed).toEqual([])
+
+        // the job of the same run on the other worker
+        expect(await joinRun({ ...run, item: { prompt: 'a' } })).toBe('owner')
+        const there = watch()
+        await there.ready
+        expect(await there.take()).toEqual([{ prompt: 'one more thing' }])
+        await there.end({ discard: true })
+    })
+
     it('the run for messages nobody took owns the session when its job starts', async () => {
         const sessionId = session()
         await claimRunMark(redis, { sessionId, runId: 'run-a' })

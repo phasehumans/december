@@ -12,17 +12,19 @@ export const retryUnlessGone = async <T>(data: {
     run: () => Promise<T>
     /** true for the error of a sandbox that E2B no longer has */
     isGone: (error: unknown) => boolean
+    /** true for a refusal (no free computer): the caller waits for one, a try does not help */
+    isRefused?: (error: unknown) => boolean
     /** one more try after each wait. empty: one try only */
     waitsMs?: number[]
     onRetry?: (error: unknown, attempt: number) => void
 }): Promise<T> => {
-    const { run, isGone, waitsMs = CONNECT_RETRY_WAITS_MS, onRetry } = data
+    const { run, isGone, isRefused, waitsMs = CONNECT_RETRY_WAITS_MS, onRetry } = data
     let attempt = 0
     for (;;) {
         try {
             return await run()
         } catch (error) {
-            if (isGone(error) || attempt >= waitsMs.length) throw error
+            if (isGone(error) || isRefused?.(error) || attempt >= waitsMs.length) throw error
             const waitMs = waitsMs[attempt] ?? 0
             attempt += 1
             onRetry?.(error, attempt)

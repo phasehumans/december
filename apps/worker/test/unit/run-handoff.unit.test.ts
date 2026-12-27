@@ -1,7 +1,12 @@
 import { CONTINUE_PROMPT } from '@december/shared'
 import { describe, expect, it } from 'bun:test'
 
-import { createRunTracker, queueContinueRun, shutdownRuns } from '../../src/run-handoff'
+import {
+    createRunTracker,
+    handOnWaitingRuns,
+    queueContinueRun,
+    shutdownRuns,
+} from '../../src/run-handoff'
 
 /** a run that ends when `end` is called, or when it is handed off */
 const fakeRun = (sessionId: string, endsOnHandOff = true) => {
@@ -31,6 +36,15 @@ describe('ST5-B: a worker that shuts down hands its runs on', () => {
         run.end()
         await run.done
         await Promise.resolve()
+        expect(tracker.active()).toHaveLength(0)
+    })
+
+    it('hands on the runs that wait for a free computer at once', async () => {
+        const tracker = createRunTracker()
+        const waiting = fakeRun('waiting')
+        tracker.track(waiting)
+        await handOnWaitingRuns({ tracker, settleMs: 1000 })
+        expect(waiting.handedOff).toBe(true)
         expect(tracker.active()).toHaveLength(0)
     })
 

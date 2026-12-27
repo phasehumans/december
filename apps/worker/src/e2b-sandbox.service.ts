@@ -25,6 +25,7 @@ import {
 import { artifactSharedEvent } from './artifacts'
 import { readJobAttachments, writeTurnAttachments } from './attachments'
 import { restoreBrowserProfile } from './browser-profile'
+import { createPlaceInLine, isAnyoneWaiting, readPlacesAhead } from './computer-line'
 import { moveToNewComputer } from './computer-move'
 import {
     COMPUTER_PROMPT_LINE,
@@ -71,7 +72,7 @@ import { gitIdentityCommand } from './pr-opening'
 import { projectRules } from './project-rules'
 import { loadOpenPullRequestTool } from './pull-request-tool'
 import { finishRecording } from './recording-finish'
-import { publishWhenReady } from './redis-subscriber'
+import { publishWhenReady, waitUntilReady } from './redis-subscriber'
 import { RemotePlatformAdapter } from './remote-operations'
 import {
     cloneRepo,
@@ -87,12 +88,26 @@ import {
     runSetupCommands,
     setupFailedNote,
 } from './repo-setup'
-import { forgetSnapshot, markSnapshotUsed, refreshSnapshot, usableSnapshot } from './repo-snapshot'
+import {
+    accountHasRoom,
+    forgetSnapshot,
+    markSnapshotUsed,
+    refreshSnapshot,
+    usableSnapshot,
+} from './repo-snapshot'
 import { buildRunSkills, loadSandboxRepoSkills } from './run-skills'
 import { failedRunEvents, runKillableCommand, stoppableRun, untilStopped } from './run-stop'
 import { createCloudBeforeStop } from './run-stop-checks'
 import { runTiming } from './run-timing'
-import { busyWordsOf } from './sandbox-busy'
+import {
+    busyWordsOf,
+    isE2bFull,
+    isSandboxBusy,
+    retryTooFast,
+    SandboxBusyError,
+    TOO_FAST_WAITS_MS,
+    toSandboxBusy,
+} from './sandbox-busy'
 import { CONNECT_RETRY_WAITS_MS, retryUnlessGone } from './sandbox-connect'
 import { exitCodeOfCommandError, SandboxNotConnectedError } from './sandbox-connection'
 import { ENVIRONMENT_PROBE_TIMEOUT_MS, probeSandboxEnvironment } from './sandbox-environment'
@@ -100,10 +115,9 @@ import {
     BUSY_RETRY_MS,
     BUSY_WAIT_MS,
     E2B_SANDBOX_TIMEOUT_MS,
-    isE2bFull,
+    LINE_LOOK_MS,
     releaseSandboxSlot,
     reserveSandboxSlot,
-    SandboxBusyError,
     takeIdleComputers,
     touchSandboxActivity,
 } from './sandbox-limits'
@@ -275,6 +289,7 @@ const startComputer = async (data: {
     snapshot: { snapshotId: string } | null
     repoRef: RepoRef | null
     warm: WarmRequest | null
+    isStopped?: () => boolean
 }): Promise<{
     sandbox: Sandbox
     source: 'warm' | 'snapshot' | 'new'
@@ -285,6 +300,7 @@ const startComputer = async (data: {
     freshBranch?: string
 }> => {
     const { sessionId, userId, apiKey, template, timeoutMs, envs, snapshot, repoRef, warm } = data
+    const { isStopped } = data
     const taken = warm ? await takeWarmComputer({ request: warm, redis: getRedisPub() }) : null
     if (taken) {
         try {
@@ -308,15 +324,19 @@ const startComputer = async (data: {
     }
 
     const create = (from: string) =>
-        Sandbox.create({
-            apiKey,
-            template: from,
-            timeoutMs,
-            // a backstop for the idle sweeper: at the timeout E2B pauses, never deletes
-            lifecycle: { onTimeout: 'pause' },
-            // E3: the stray sweep of the server finds computers by these
-            metadata: { env: e2bEnvTag(), sessionId, ...(userId ? { userId } : {}) },
-            envs: Object.keys(envs).length > 0 ? envs : undefined,
+        retryTooFast({
+            isStopped,
+            run: () =>
+                Sandbox.create({
+                    apiKey,
+                    template: from,
+                    timeoutMs,
+                    // a backstop for the idle sweeper: at the timeout E2B pauses, never deletes
+                    lifecycle: { onTimeout: 'pause' },
+                    // E3: the stray sweep of the server finds computers by these
+                    metadata: { env: e2bEnvTag(), sessionId, ...(userId ? { userId } : {}) },
+                    envs: Object.keys(envs).length > 0 ? envs : undefined,
+                }),
         })
     if (snapshot && repoRef) {
         try {
@@ -329,7 +349,7 @@ const startComputer = async (data: {
                 lockfilesChanged: false,
             }
         } catch (error) {
-            if (isE2bFull(error)) throw error
+            if (isSandboxBusy(error)) throw error
             console.warn(`[E2BSandboxService] the image for ${sessionId} did not start:`, error)
             await forgetSnapshot({ ref: repoRef, snapshotId: snapshot.snapshotId })
         }
@@ -343,10 +363,19 @@ const startComputer = async (data: {
     }
 }
 
+/** room for a computer that no run asked for: a run that waits for one goes first */
+const hasSpareComputer = async (): Promise<boolean> =>
+    !(await isAnyoneWaiting(getRedisPub())) && (await accountHasRoom())
+
 /** the `warm` job (F9): a computer for a prompt the user still writes */
 const warmComputer = async (request: WarmRequest) =>
     process.env.E2B_API_KEY && !mockClientOverride
-        ? startWarmComputer({ request, template: E2B_TEMPLATE, redis: getRedisPub() })
+        ? startWarmComputer({
+              request,
+              template: E2B_TEMPLATE,
+              redis: getRedisPub(),
+              hasRoom: hasSpareComputer,
+          })
         : ('SKIPPED' as const)
 
 const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionSandboxResult> => {
@@ -364,6 +393,7 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
         keepsWork = false,
         isStopped = () => false,
         stopSignal,
+        onComputer,
     } = data
     const delays = backoffDelays || [1000, 3000, 7000]
     let lastError: any = null
@@ -419,12 +449,18 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
             )
 
             if (mockClientOverride) {
-                const mockSandbox = await mockClientOverride.create({
-                    sessionId,
-                    template,
-                    timeoutMs,
-                    envs: Object.keys(envsMap).length > 0 ? envsMap : undefined,
+                const mockClient = mockClientOverride
+                const mockSandbox = await retryTooFast<any>({
+                    run: () =>
+                        mockClient.create({
+                            sessionId,
+                            template,
+                            timeoutMs,
+                            envs: Object.keys(envsMap).length > 0 ? envsMap : undefined,
+                        }),
+                    waitsMs: TOO_FAST_WAITS_MS.map(() => 0),
                 })
+                onComputer?.()
                 const sId = mockSandbox.sandboxId || `mock-sandbox-${sessionId}`
                 activeSandboxes.set(sessionId, mockSandbox)
                 activeSandboxes.set(sId, mockSandbox)
@@ -677,8 +713,10 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                                   branch: targetBranch,
                               }
                             : null,
+                    isStopped,
                 })
             )
+            onComputer?.()
             runTiming.setSource(sessionId, source)
 
             // Ensure /workspace exists and is writable by `user` in E2B microVM
@@ -970,6 +1008,7 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
                     repoUrl: targetRepo,
                     template: baseTemplate,
                     redis: getRedisPub(),
+                    hasRoom: hasSpareComputer,
                 })
             }
 
@@ -996,7 +1035,7 @@ const provisionSandbox = async (data: ProvisionSandboxInput): Promise<ProvisionS
             return { sandboxId, isMock: false, ...(notes ? { sandboxNote: notes } : {}) }
         } catch (err: any) {
             // L1: the E2B account is full. no retry here: the caller makes room or waits
-            if (isE2bFull(err)) throw new SandboxBusyError(err?.message)
+            if (isSandboxBusy(err)) throw toSandboxBusy(err)
             // the user stopped the run during the clone: no retry and no card
             if (err instanceof SandboxWaitStoppedError) throw err
             // S3: a clone that failed is not a sandbox that failed: no retry, its own card
@@ -1256,9 +1295,10 @@ const computerMoveDeps = (data: {
 }
 
 const resumeSandbox = async (data: ResumeSandboxInput): Promise<ProvisionSandboxResult> => {
-    const { sessionId, snapshotId, userId, secrets, isStopped, stopSignal } = data
+    const { sessionId, snapshotId, userId, secrets, isStopped, stopSignal, onComputer } = data
     // a new computer, when there is none to resume
-    const startNew = () => provisionSandbox({ sessionId, userId, secrets, isStopped, stopSignal })
+    const startNew = () =>
+        provisionSandbox({ sessionId, userId, secrets, isStopped, stopSignal, onComputer })
     console.log(`[E2BSandboxService] Resuming sandbox for session ${sessionId}`)
 
     try {
@@ -1266,10 +1306,16 @@ const resumeSandbox = async (data: ResumeSandboxInput): Promise<ProvisionSandbox
             const mockClient = mockClientOverride
             // a passing error is tried again, like the real connect below (no wait in tests)
             const mockSandbox = await retryUnlessGone<any>({
-                run: () => mockClient.resume({ sessionId, snapshotId }),
+                run: () =>
+                    retryTooFast({
+                        run: () => mockClient.resume({ sessionId, snapshotId }),
+                        waitsMs: TOO_FAST_WAITS_MS.map(() => 0),
+                    }),
                 isGone: isSandboxGone,
+                isRefused: isSandboxBusy,
                 waitsMs: CONNECT_RETRY_WAITS_MS.map(() => 0),
             })
+            onComputer?.()
             const sId = mockSandbox.sandboxId || snapshotId || `mock-sandbox-${sessionId}`
             activeSandboxes.set(sessionId, mockSandbox)
             activeSandboxes.set(sId, mockSandbox)
@@ -1299,17 +1345,24 @@ const resumeSandbox = async (data: ResumeSandboxInput): Promise<ProvisionSandbox
             // network error is tried again: the sandbox is still there
             const sandbox = await retryUnlessGone({
                 run: () =>
-                    Sandbox.connect(snapshotId, {
-                        apiKey: process.env.E2B_API_KEY,
-                        timeoutMs: SANDBOX_TIMEOUT_MS,
+                    retryTooFast({
+                        isStopped,
+                        run: () =>
+                            Sandbox.connect(snapshotId, {
+                                apiKey: process.env.E2B_API_KEY,
+                                timeoutMs: SANDBOX_TIMEOUT_MS,
+                            }),
                     }),
+                // a refusal is no passing error: the caller waits for a free computer
                 isGone: isSandboxGone,
+                isRefused: isSandboxBusy,
                 onRetry: (error, attempt) =>
                     console.warn(
                         `[E2BSandboxService] resume of ${sessionId} failed (try ${attempt}), trying again:`,
                         (error as Error)?.message || error
                     ),
             })
+            onComputer?.()
             // DB1-B: a computer from before the Ubuntu template moves to a new one with its
             // files. any failure keeps this computer, and the resume goes on below
             const moved = await moveToNewComputer({
@@ -1360,7 +1413,7 @@ const resumeSandbox = async (data: ResumeSandboxInput): Promise<ProvisionSandbox
         return startNew()
     } catch (e: any) {
         // L1: the E2B account is full. the sandbox stays paused; the caller makes room or waits
-        if (isE2bFull(e)) throw new SandboxBusyError(e?.message)
+        if (isSandboxBusy(e)) throw toSandboxBusy(e)
         console.error(`[E2BSandboxService] Error resuming sandbox ${sessionId}:`, e)
         // the sandbox is gone (killed, or past E2B's paused retention): start a new one.
         // any other failure keeps it: a new empty sandbox would hide the session's files
@@ -1394,7 +1447,8 @@ const resumeSandbox = async (data: ResumeSandboxInput): Promise<ProvisionSandbox
 const acquireSessionSandbox = async (
     data: AcquireSessionSandboxInput
 ): Promise<ProvisionSandboxResult> => {
-    const { sessionId, userId, isStopped = () => false, now = Date.now, sleep } = data
+    const { sessionId, userId, isStopped = () => false, isHandedOn = () => false } = data
+    const { now = Date.now, sleep = defaultSleep, onWaiting } = data
 
     // the Computer tab is starting this session's computer (AS2-B): wait and take it
     await waitForMachineStart({ redis: getRedisPub(), sessionId })
@@ -1405,34 +1459,56 @@ const acquireSessionSandbox = async (
     })
 
     // L1-B: when the E2B account is full, or an agent works in every computer the user may
-    // run (#668), the run waits for a free computer, up to
+    // run (#668), the run waits in line for a free computer, up to
     // BUSY_WAIT_MS, then ends with SANDBOX_BUSY. L1-C made room first where it could
-    const deadline = now() + BUSY_WAIT_MS
-    let waiting = false
+    const since = data.waitingSince ?? now()
+    const deadline = since + BUSY_WAIT_MS
+    await waitUntilReady(getRedisPub())
+    const line = createPlaceInLine({
+        redis: getRedisPub(),
+        userId: userId ?? 'none',
+        sessionId,
+        since,
+    })
+    let waitsFor: SandboxBusyError['scope'] | null = null
     let madeRoom = false
-    for (;;) {
-        try {
-            return await startSessionSandbox({ ...data, previous })
-        } catch (error) {
-            // a stop during the clone: the computer is gone, and its place is free again
-            const isStop = error instanceof SandboxWaitStoppedError
-            if (!isStop && !isE2bFull(error)) throw error
-            await releaseSandboxSlot({ sessionId, sandboxStatus: previous?.sandboxStatus ?? null })
-            if (isStop) {
-                await emitSessionEvent({
-                    sessionId,
-                    event: {
-                        type: 'SandboxStatus',
-                        sandboxStatus: previous?.sandboxStatus ?? 'STOPPED',
-                    },
+    try {
+        for (;;) {
+            let refusal: SandboxBusyError
+            try {
+                return await startSessionSandbox({
+                    ...data,
+                    previous,
+                    since,
+                    // the next in line may try now, not after the clone of this one
+                    onComputer: () => void line.leave(),
                 })
-                throw error
+            } catch (error) {
+                // a stop during the clone: the computer is gone, and its place is free again
+                const isStop = error instanceof SandboxWaitStoppedError
+                if (!isStop && !isSandboxBusy(error)) throw error
+                await releaseSandboxSlot({
+                    sessionId,
+                    sandboxStatus: previous?.sandboxStatus ?? null,
+                })
+                if (isStop) {
+                    await emitSessionEvent({
+                        sessionId,
+                        event: {
+                            type: 'SandboxStatus',
+                            sandboxStatus: previous?.sandboxStatus ?? 'STOPPED',
+                        },
+                    })
+                    throw error
+                }
+                refusal = toSandboxBusy(error)
             }
-            const isUserLimit = error instanceof SandboxBusyError && error.scope === 'user'
+            const isUserLimit = refusal.scope === 'user'
+            // "too fast" is not "full": nothing is paused and no admin is told
+            const isFull = isE2bFull(refusal) && !isUserLimit
             // E2B said no while our count had room (no E2B_MAX_RUNNING, or other envs on
             // the key): pause one idle computer of any user once, then try again at once
-            const fromOurCount = error instanceof SandboxBusyError && error.fromCount
-            if (!madeRoom && !fromOurCount) {
+            if (isFull && !refusal.fromCount && !madeRoom) {
                 madeRoom = true
                 const freed = await takeIdleComputers({ count: 1, excludeSessionId: sessionId })
                 for (const victim of freed) {
@@ -1443,10 +1519,12 @@ const acquireSessionSandbox = async (
                 }
                 if (freed.length > 0) continue
             }
-            if (!waiting) {
-                waiting = true
+            await line.stand(refusal.scope)
+            if (waitsFor === null) onWaiting?.(since)
+            if (waitsFor !== refusal.scope) {
+                waitsFor = refusal.scope
                 console.warn(
-                    `[E2BSandboxService] ${isUserLimit ? 'user limit reached' : 'E2B account full'}, ${sessionId} waits`
+                    `[E2BSandboxService] ${sessionId} waits for a computer (${refusal.scope}): ${refusal.message}`
                 )
                 await emitSessionEvent({
                     sessionId,
@@ -1461,44 +1539,59 @@ const acquireSessionSandbox = async (
                 }).catch(() => {
                     // Intentionally swallowed: the step row is only a hint
                 })
-                if (!isUserLimit) await reportAccountFull({ sessionId })
             }
-            if (isStopped()) throw new SandboxWaitStoppedError()
-            if (now() >= deadline) {
-                await emitSessionEvent({
-                    sessionId,
-                    event: {
-                        type: 'SetupStep',
-                        step: 'computer',
-                        state: 'failed',
-                        label: 'No free computer',
-                    },
-                }).catch(() => {
-                    // Intentionally swallowed: the card below says it
-                })
-                await emitRunFailure({
-                    sessionId,
-                    error: isUserLimit
-                        ? {
-                              type: 'AgentError',
-                              code: 'COMPUTER_LIMIT',
-                              error: 'every computer of the user is in use',
-                              message: 'Your computers are busy. Your prompt is saved.',
-                          }
-                        : {
-                              type: 'AgentError',
-                              code: 'SANDBOX_BUSY',
-                              error: 'every computer on the E2B account is in use',
-                              message: 'All computers are busy. Your prompt is saved.',
-                          },
-                })
-                throw error
-            }
-            await (sleep ?? defaultSleep)(BUSY_RETRY_MS, isStopped)
-            if (isStopped()) throw new SandboxWaitStoppedError()
+            if (isFull) await reportAccountFull({ sessionId })
+
+            // the first in line tries again every BUSY_RETRY_MS. the others look at the line,
+            // and try once they are the first
+            let isFirst = await line.isFirst()
+            do {
+                if (isStopped()) throw new SandboxWaitStoppedError()
+                if (now() >= deadline) {
+                    await emitWaitFailure({ sessionId, isUserLimit })
+                    throw refusal
+                }
+                if (isHandedOn()) throw new SandboxWaitHandedOnError(since)
+                await sleep(
+                    isFirst ? BUSY_RETRY_MS : LINE_LOOK_MS,
+                    () => isStopped() || isHandedOn()
+                )
+                if (isStopped()) throw new SandboxWaitStoppedError()
+                if (isHandedOn()) throw new SandboxWaitHandedOnError(since)
+                isFirst = await line.isFirst()
+            } while (!isFirst)
             madeRoom = false
         }
+    } finally {
+        await line.leave()
     }
+}
+
+/** no computer came free in time: the step row and the card in the chat */
+const emitWaitFailure = async (data: { sessionId: string; isUserLimit: boolean }) => {
+    const { sessionId, isUserLimit } = data
+    await emitSessionEvent({
+        sessionId,
+        event: { type: 'SetupStep', step: 'computer', state: 'failed', label: 'No free computer' },
+    }).catch(() => {
+        // Intentionally swallowed: the card below says it
+    })
+    await emitRunFailure({
+        sessionId,
+        error: isUserLimit
+            ? {
+                  type: 'AgentError',
+                  code: 'COMPUTER_LIMIT',
+                  error: 'every computer of the user is in use',
+                  message: 'Your computers are busy. Your prompt is saved.',
+              }
+            : {
+                  type: 'AgentError',
+                  code: 'SANDBOX_BUSY',
+                  error: 'every computer on the E2B account is in use',
+                  message: 'All computers are busy. Your prompt is saved.',
+              },
+    })
 }
 
 /** a stop came while the run waited for a free computer or cloned: the run ends as stopped */
@@ -1506,6 +1599,14 @@ export class SandboxWaitStoppedError extends Error {
     constructor() {
         super('stopped before the computer was ready')
         this.name = 'SandboxWaitStoppedError'
+    }
+}
+
+/** this worker shuts down while the run waits: the wait goes on on another worker */
+export class SandboxWaitHandedOnError extends Error {
+    constructor(readonly since: number) {
+        super('the wait for a free computer goes on on another worker')
+        this.name = 'SandboxWaitHandedOnError'
     }
 }
 
@@ -1555,12 +1656,16 @@ const reportAccountFull = async (data: { sessionId: string }) => {
 const startSessionSandbox = async (
     data: AcquireSessionSandboxInput & {
         previous: { vmId: string | null; sandboxStatus: string | null } | null
+        /** when the run came: a run that waited longer goes first */
+        since: number
+        onComputer: () => void
     }
 ): Promise<ProvisionSandboxResult> => {
-    const { sessionId, userId, secrets, previous, isStopped, stopSignal } = data
+    const { sessionId, userId, secrets, previous, since, isStopped, stopSignal, onComputer } = data
 
     if (userId) {
-        const { toPause } = await reserveSandboxSlot({ userId, sessionId })
+        const places = await readPlacesAhead({ redis: getRedisPub(), userId, sessionId, since })
+        const { toPause } = await reserveSandboxSlot({ userId, sessionId, ...places })
         for (const victim of toPause) {
             await pauseSandbox({
                 sessionId: victim.sessionId,
@@ -1626,9 +1731,17 @@ const startSessionSandbox = async (
                   secrets,
                   isStopped,
                   stopSignal,
+                  onComputer,
               })
           )
-        : await provisionSandbox({ sessionId, userId, secrets, isStopped, stopSignal })
+        : await provisionSandbox({
+              sessionId,
+              userId,
+              secrets,
+              isStopped,
+              stopSignal,
+              onComputer,
+          })
     await emitSessionEvent({
         sessionId,
         event: { type: 'SandboxStatus', sandboxStatus: 'RUNNING' },
@@ -1673,7 +1786,13 @@ const wakeSandbox = async (data: WakeSandboxInput): Promise<WakeSandboxResult> =
 
     if (userId) {
         try {
-            const { toPause } = await reserveSandboxSlot({ userId, sessionId, withoutRun: true })
+            const places = await readPlacesAhead({ redis: getRedisPub(), userId, sessionId })
+            const { toPause } = await reserveSandboxSlot({
+                userId,
+                sessionId,
+                ...places,
+                withoutRun: true,
+            })
             for (const victim of toPause) {
                 await pauseSandbox({
                     sessionId: victim.sessionId,
@@ -1682,7 +1801,7 @@ const wakeSandbox = async (data: WakeSandboxInput): Promise<WakeSandboxResult> =
             }
         } catch (error) {
             // L1: no computer is free. this one stays paused, Resume can try again
-            if (!isE2bFull(error)) throw error
+            if (!isSandboxBusy(error)) throw error
             await keepPaused({ sessionId, error })
             return { status: 'FAILED' }
         }
@@ -1691,12 +1810,19 @@ const wakeSandbox = async (data: WakeSandboxInput): Promise<WakeSandboxResult> =
     try {
         let sandbox: any = null
         if (mockClientOverride && typeof mockClientOverride.resume === 'function') {
-            sandbox = await mockClientOverride.resume({ sessionId, snapshotId: vmId })
+            const mockClient = mockClientOverride
+            sandbox = await retryTooFast<any>({
+                run: () => mockClient.resume({ sessionId, snapshotId: vmId }),
+                waitsMs: TOO_FAST_WAITS_MS.map(() => 0),
+            })
         } else if (process.env.E2B_API_KEY && !vmId.startsWith('mock-')) {
             // connect resumes a paused sandbox with its files and memory
-            sandbox = await Sandbox.connect(vmId, {
-                apiKey: process.env.E2B_API_KEY,
-                timeoutMs: SANDBOX_TIMEOUT_MS,
+            sandbox = await retryTooFast({
+                run: () =>
+                    Sandbox.connect(vmId, {
+                        apiKey: process.env.E2B_API_KEY,
+                        timeoutMs: SANDBOX_TIMEOUT_MS,
+                    }),
             })
         }
         if (!sandbox) return { status: 'SKIPPED' }

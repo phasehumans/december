@@ -3,15 +3,24 @@ import { DEFAULT_MAX_RUNNING_COMPUTERS, sessionStatusChannel } from '@december/s
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 import Redis from 'ioredis'
 
-import { E2BSandboxService, WAKE_FAILED_WORDS } from '../../src/e2b-sandbox.service'
-import { ALL_BUSY_WORDS, YOURS_BUSY_WORDS } from '../../src/sandbox-busy'
+import { createPlaceInLine } from '../../src/computer-line'
+import {
+    E2BSandboxService,
+    SandboxWaitHandedOnError,
+    SandboxWaitStoppedError,
+    WAKE_FAILED_WORDS,
+} from '../../src/e2b-sandbox.service'
+import {
+    ALL_BUSY_WORDS,
+    isE2bFull,
+    SandboxBusyError,
+    YOURS_BUSY_WORDS,
+} from '../../src/sandbox-busy'
 import {
     IdleSandboxSweeper,
     maxRunningSandboxesPerUser,
-    isE2bFull,
     reserveSandboxSlot,
     SANDBOX_IDLE_PAUSE_MS,
-    SandboxBusyError,
     takeIdleComputers,
     touchSandboxActivity,
 } from '../../src/sandbox-limits'
@@ -45,6 +54,12 @@ const runningCount = () =>
 
 const sandboxOf = async (id: string) =>
     (await prisma.session.findUnique({ where: { id } }))?.sandboxStatus
+
+/** a 429 of E2B, as the SDK throws it */
+const e2bRefusal = (words: string) =>
+    Object.assign(new Error(`Rate limit exceeded, please try again later - ${words}`), {
+        name: 'RateLimitError',
+    })
 
 const clearSessions = () => prisma.session.deleteMany({ where: { userId } })
 
@@ -152,14 +167,6 @@ describe('sandbox limits (#624 part 4)', () => {
             const taken = await takeIdleComputers({ count: 1, excludeSessionId: 'none' })
             expect(taken).toEqual([{ sessionId: idle.id, vmId: idle.vmId }])
             expect(await sandboxOf(idle.id)).toBe('PAUSED')
-        })
-
-        it('reads a RateLimitError from E2B as a full account', () => {
-            const e2bError = Object.assign(new Error('Rate limit exceeded'), {
-                name: 'RateLimitError',
-            })
-            expect(isE2bFull(e2bError)).toBe(true)
-            expect(isE2bFull(new Error('boom'))).toBe(false)
         })
     })
 
@@ -599,7 +606,7 @@ describe('sandbox limits (#624 part 4)', () => {
         await clearSessions()
         E2BSandboxService.setMockClient({
             resume: async () => {
-                throw Object.assign(new Error('too many sandboxes'), { name: 'RateLimitError' })
+                throw e2bRefusal('maximum number of concurrent E2B sandboxes (10)')
             },
         })
         try {
@@ -655,6 +662,209 @@ describe('sandbox limits (#624 part 4)', () => {
         expect(error).toBeInstanceOf(SandboxBusyError)
         expect((error as SandboxBusyError).scope).toBe('user')
         expect(await runningCount()).toBe(LIMIT)
+    })
+
+    describe('the line for a free computer', () => {
+        const withCap = async (cap: number, run: () => Promise<void>) => {
+            const saved = process.env.E2B_MAX_RUNNING
+            process.env.E2B_MAX_RUNNING = String(cap)
+            try {
+                await run()
+            } finally {
+                if (saved === undefined) delete process.env.E2B_MAX_RUNNING
+                else process.env.E2B_MAX_RUNNING = saved
+                E2BSandboxService.resetMockClient()
+            }
+        }
+        const until = async (check: () => boolean) => {
+            for (let i = 0; i < 400 && !check(); i += 1) await Bun.sleep(5)
+            expect(check()).toBe(true)
+        }
+        const shortSleep = () => Bun.sleep(5)
+        const newSession = (title: string) => prisma.session.create({ data: { userId, title } })
+        const workingOthers = () =>
+            prisma.session.count({ where: { sandboxStatus: { in: ['RUNNING', 'STARTING'] } } })
+
+        it('the run that waited the longest gets the next one, and a new run waits behind it', async () => {
+            await clearSessions()
+            const busy = await createRunning(minutesAgo(1), 'line-busy', 'RUNNING')
+            const got: string[] = []
+            E2BSandboxService.setMockClient({
+                create: async ({ sessionId }: any) => {
+                    got.push(sessionId)
+                    return { sandboxId: `vm-${sessionId}` }
+                },
+            })
+            await withCap(await workingOthers(), async () => {
+                const [first, second, third] = await Promise.all(
+                    ['line-1', 'line-2', 'line-3'].map(newSession)
+                )
+                const waiting: string[] = []
+                const acquire = (sessionId: string, since: number) =>
+                    E2BSandboxService.acquireSessionSandbox({
+                        sessionId,
+                        userId,
+                        sleep: shortSleep,
+                        waitingSince: since,
+                        onWaiting: () => waiting.push(sessionId),
+                    })
+                const free = (id: string) =>
+                    prisma.session.update({
+                        where: { id },
+                        data: { sandboxStatus: 'PAUSED', vmStatus: 'STOPPED' },
+                    })
+                const now = Date.now()
+                // the one that waited less comes to the line first
+                const runs = [acquire(second!.id, now - 1000)]
+                await until(() => waiting.length === 1)
+                runs.push(acquire(first!.id, now - 2000))
+                await until(() => waiting.length === 2)
+                expect(got).toEqual([])
+
+                await free(busy.id)
+                await until(() => got.length === 1)
+                // a new run does not pass the one that still waits
+                runs.push(acquire(third!.id, now))
+                await until(() => waiting.length === 3)
+                await free(first!.id)
+                await until(() => got.length === 2)
+                await free(second!.id)
+                await Promise.all(runs)
+                expect(got).toEqual([first!.id, second!.id, third!.id])
+            })
+        })
+
+        it('a session whose computer runs starts at once while others wait', async () => {
+            await clearSessions()
+            const own = await createRunning(minutesAgo(1), 'line-own')
+            await prisma.session.update({
+                where: { id: own.id },
+                data: { vmLastActivityAt: new Date() },
+            })
+            const next = await newSession('line-waits')
+            E2BSandboxService.setMockClient({
+                resume: async ({ snapshotId }: any) => ({ sandboxId: snapshotId }),
+            })
+            await withCap(1, async () => {
+                let stopped = false
+                let isWaiting = false
+                const waits = E2BSandboxService.acquireSessionSandbox({
+                    sessionId: next.id,
+                    userId,
+                    sleep: shortSleep,
+                    isStopped: () => stopped,
+                    onWaiting: () => {
+                        isWaiting = true
+                    },
+                }).catch((e: unknown) => e)
+                await until(() => isWaiting)
+                const result = await E2BSandboxService.acquireSessionSandbox({
+                    sessionId: own.id,
+                    userId,
+                    onWaiting: () => {
+                        throw new Error('it has a computer')
+                    },
+                })
+                expect(result.sandboxId).toBe(own.vmId as string)
+                stopped = true
+                expect((await waits) as Error).toBeInstanceOf(SandboxWaitStoppedError)
+                // a stopped run left the line
+                const redis = new Redis(process.env.REDIS_URL!)
+                expect(await redis.zscore('computer_line:account', next.id)).toBeNull()
+                await redis.quit()
+            })
+        })
+
+        it('Resume does not take the computer that a run waits for', async () => {
+            await clearSessions()
+            const redis = new Redis(process.env.REDIS_URL!)
+            const line = createPlaceInLine({
+                redis,
+                userId: 'someone-else',
+                sessionId: `waits-${stamp}`,
+                since: Date.now() - 1000,
+            })
+            await line.stand('account')
+            const paused = await prisma.session.create({
+                data: { userId, title: 'line-wake', vmId: 'vm-x', sandboxStatus: 'PAUSED' },
+            })
+            const result = await E2BSandboxService.wakeSandbox({ sessionId: paused.id, userId })
+            await line.leave()
+            await redis.quit()
+            expect(result).toEqual({ status: 'FAILED' })
+            expect(await sandboxOf(paused.id)).toBe('PAUSED')
+        })
+
+        it('a too fast answer is tried again: nothing is paused, no admin gets a note', async () => {
+            await clearSessions()
+            const idle = await createRunning(new Date('2000-01-03T00:00:00Z'), 'fast-idle')
+            const admins = process.env.ADMIN_EMAILS
+            process.env.ADMIN_EMAILS = `sandbox-limits-${stamp}@example.com`
+            const redis = new Redis(process.env.REDIS_URL!)
+            await redis.del('e2b:account-full')
+            let calls = 0
+            let answers = 2
+            E2BSandboxService.setMockClient({
+                create: async () => {
+                    calls += 1
+                    if (calls <= answers) throw e2bRefusal('Rate limit exceeded')
+                    return { sandboxId: `vm-fast-${calls}` }
+                },
+            })
+            try {
+                const quick = await newSession('fast-1')
+                let waited = 0
+                const acquire = (sessionId: string) =>
+                    E2BSandboxService.acquireSessionSandbox({
+                        sessionId,
+                        userId,
+                        sleep: shortSleep,
+                        onWaiting: () => {
+                            waited += 1
+                        },
+                    })
+                await acquire(quick.id)
+                expect([calls, waited]).toEqual([3, 0])
+
+                // it stays too fast past the quick tries: the run waits, with the same rules
+                calls = 0
+                answers = 7
+                const slow = await newSession('fast-2')
+                await acquire(slow.id)
+                expect([calls, waited]).toEqual([8, 1])
+
+                expect(await sandboxOf(idle.id)).toBe('RUNNING')
+                expect(await redis.exists('e2b:account-full')).toBe(0)
+                expect(await prisma.notification.count({ where: { userId } })).toBe(0)
+            } finally {
+                if (admins === undefined) delete process.env.ADMIN_EMAILS
+                else process.env.ADMIN_EMAILS = admins
+                await redis.quit()
+                E2BSandboxService.resetMockClient()
+            }
+        })
+
+        it('a shutdown ends the wait and keeps the time it began', async () => {
+            await clearSessions()
+            for (let i = 0; i < LIMIT; i++) {
+                await createRunning(minutesAgo(3), `handed-${i}`, 'RUNNING')
+            }
+            const next = await newSession('handed-on')
+            const since = Date.now() - 5000
+            let handedOn = false
+            const error = await E2BSandboxService.acquireSessionSandbox({
+                sessionId: next.id,
+                userId,
+                waitingSince: since,
+                isHandedOn: () => handedOn,
+                sleep: async () => {
+                    handedOn = true
+                },
+            }).catch((e: unknown) => e)
+            expect(error).toBeInstanceOf(SandboxWaitHandedOnError)
+            expect((error as SandboxWaitHandedOnError).since).toBe(since)
+            expect(await sandboxOf(next.id)).toBeNull()
+        })
     })
 
     it('saves when the sandbox started: at a new sandbox and at a resume, not at a reuse', async () => {

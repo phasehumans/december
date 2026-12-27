@@ -26,6 +26,8 @@ export interface ProvisionSandboxInput {
     isStopped?: () => boolean
     /** the stop of the run: a clone in flight ends with its computer (#670) */
     stopSignal?: AbortSignal
+    /** E2B gave the computer: the run no longer waits for one */
+    onComputer?: () => void
 }
 
 export interface ProvisionSandboxResult {
@@ -149,6 +151,7 @@ export interface ResumeSandboxInput {
     secrets?: Array<{ key: string; value: string }>
     isStopped?: () => boolean
     stopSignal?: AbortSignal
+    onComputer?: () => void
 }
 
 export interface AcquireSessionSandboxInput {
@@ -159,6 +162,12 @@ export interface AcquireSessionSandboxInput {
     isStopped?: () => boolean
     /** the same stop as a signal: it ends the clone of a new computer */
     stopSignal?: AbortSignal
+    /** the run begins to wait for a free computer: called once, with the time it began */
+    onWaiting?: (since: number) => void
+    /** when the run began to wait on another worker, so it keeps its place */
+    waitingSince?: number
+    /** true once this worker shuts down: the wait ends, and goes on on another worker */
+    isHandedOn?: () => boolean
     /** tests: the clock and the wait between tries for a free computer */
     now?: () => number
     sleep?: (ms: number, isStopped: () => boolean) => Promise<void>

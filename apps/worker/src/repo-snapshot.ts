@@ -227,8 +227,10 @@ export const refreshSnapshot = async (data: {
     template: string
     redis: LockRedis
     build?: typeof buildSnapshot
+    hasRoom?: () => Promise<boolean>
 }): Promise<boolean> => {
     const { ref, repoUrl, template, redis, build = buildSnapshot } = data
+    const { hasRoom = accountHasRoom } = data
     if (!repoSnapshotsOn()) return false
     try {
         const slash = ref.repoPath.lastIndexOf('/')
@@ -247,7 +249,7 @@ export const refreshSnapshot = async (data: {
             }),
         ])
         if (!needsSnapshot({ setup, template, sessions })) return false
-        if (!(await accountHasRoom())) return false
+        if (!(await hasRoom())) return false
         const lock = `repo_snapshot:${ref.userId}:${ref.gitProvider}:${ref.repoPath.toLowerCase()}`
         const mine = await redis.set(lock, '1', 'EX', BUILD_LOCK_SECONDS, 'NX')
         if (mine !== 'OK') return false

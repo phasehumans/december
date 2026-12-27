@@ -8,9 +8,7 @@ import {
 
 import { envInt } from './env-number'
 import { isRunClosing, noRunClosingWhere, RUN_CLOSING_SELECT } from './run-closing'
-import { isE2bFull, SandboxBusyError } from './sandbox-busy'
-
-export { isE2bFull, SandboxBusyError }
+import { SandboxBusyError } from './sandbox-busy'
 
 // #624 part 4: running sandboxes are counted per user in the database (Session.sandboxStatus),
 // so the limit holds with any number of workers. paused sandboxes do not count. the limit is
@@ -45,6 +43,8 @@ export const maxRunningOnAccount = (): number => envInt('E2B_MAX_RUNNING', 0)
 // L1-B: a run waits this long for a free computer, trying again every BUSY_RETRY_MS
 export const BUSY_WAIT_MS = envInt('E2B_BUSY_WAIT_SECONDS', 600) * 1000
 export const BUSY_RETRY_MS = 15 * 1000
+// a run that is not the first in line looks at the line this often
+export const LINE_LOOK_MS = 3 * 1000
 
 const IDLE_OTHERS_WHERE = (now: number, excludeIds: string[]) => ({
     id: { notIn: excludeIds },
@@ -111,6 +111,10 @@ type ReserveSandboxSlotInput = {
     maxOnAccount?: number
     /** the computer starts or wakes with no prompt: the agent status (vmStatus) stays */
     withoutRun?: boolean
+    /** a run of this user waited longer for one of the user's computers (computer-line.ts) */
+    behindUser?: boolean
+    /** a run waited longer for a computer of the account */
+    behindAccount?: boolean
 }
 
 /**
@@ -118,9 +122,11 @@ type ReserveSandboxSlotInput = {
  * maximum running, the least recently used ones with an idle agent are marked PAUSED here (so
  * another worker does not count them) and returned: the caller pauses them in E2B. A sandbox
  * whose agent works is never paused: when too few are idle it throws SandboxBusyError with
- * scope `user` and claims nothing, unless this session's own sandbox already runs. With an account cap (L1) and the account full, the idle
+ * scope `user` and claims nothing. With an account cap (L1) and the account full, the idle
  * computers of other users go too (L1-C); when none is idle it throws SandboxBusyError and
- * claims nothing.
+ * claims nothing. A run that waited longer goes first: the start then throws as if no
+ * computer is free. A session whose own sandbox already runs takes no new place, so none of
+ * this holds it up.
  */
 export const reserveSandboxSlot = async (
     data: ReserveSandboxSlotInput
@@ -131,6 +137,8 @@ export const reserveSandboxSlot = async (
         maxRunning = maxRunningSandboxesPerUser(),
         maxOnAccount = maxRunningOnAccount(),
         withoutRun = false,
+        behindUser = false,
+        behindAccount = false,
     } = data
 
     return prisma.$transaction(async (tx) => {
@@ -181,11 +189,16 @@ export const reserveSandboxSlot = async (
             select: { vmStatus: true, sandboxStatus: true },
         })
         // a session whose own sandbox runs takes no new place, so it does not wait for one
-        if (overBy > victims.length && current?.sandboxStatus !== 'RUNNING') {
+        const takesPlace = current?.sandboxStatus !== 'RUNNING'
+        if (takesPlace && (behindUser || overBy > victims.length)) {
             throw new SandboxBusyError('every computer of the user is in use', true, 'user')
         }
+        // a computer of the user that pauses for this one takes nothing from the account
+        if (takesPlace && behindAccount && victims.length === 0) {
+            throw new SandboxBusyError('a run that waited longer goes first', true)
+        }
 
-        if (maxOnAccount > 0) {
+        if (takesPlace && maxOnAccount > 0) {
             const onAccount = await tx.session.count({
                 where: {
                     id: { not: sessionId },

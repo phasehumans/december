@@ -228,6 +228,11 @@ export interface RunSteering {
     hasWaiting: () => Promise<boolean>
     /** the run ended: no more messages are read, and what still waits starts a run */
     end: (data: EndRunSteering) => Promise<void>
+    /**
+     * This run goes on on another worker under the same id: the run mark and the
+     * messages that wait stay for it. Nothing is closed
+     */
+    handOver: () => void
 }
 
 /** Reads the steering messages of one session while its run is active. */
@@ -295,6 +300,10 @@ export const watchRunSteering = (data: WatchRunSteering): RunSteering => {
                 console.warn(`[RUN STEERING] could not count the messages of ${sessionId}`, error)
                 return false
             }
+        },
+        handOver: () => {
+            ended = true
+            if (heartbeat) clearInterval(heartbeat)
         },
         end: async ({ discard }) => {
             if (ended) return

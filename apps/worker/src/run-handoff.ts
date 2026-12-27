@@ -101,6 +101,25 @@ export const shutdownRuns = async (data: ShutdownRuns): Promise<{ handedOff: num
     return { handedOff: left.length }
 }
 
+/**
+ * The runs that wait for a free computer go on on another worker at once: their work
+ * did not start, so there is nothing to wait for. One that got its computer at this moment
+ * starts its agent here; shutdownRuns then finds it with the runs that work, so call this
+ * first.
+ */
+export const handOnWaitingRuns = async (data: {
+    tracker: RunTracker
+    settleMs?: number
+}): Promise<void> => {
+    const { tracker, settleMs = RUN_HANDOFF_GRACE_MS } = data
+    const waiting = tracker.active()
+    for (const run of waiting) run.handOff()
+    await settleWithin(
+        waiting.map((run) => run.done),
+        settleMs
+    )
+}
+
 /** saves a message of the user at the end of the chat; returns its sequence */
 export const saveUserMessage = async (sessionId: string, content: string): Promise<number> =>
     prisma.$transaction(async (tx) => {
