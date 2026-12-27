@@ -124,20 +124,20 @@ const pricingPlans = [
     <!-- Center Chassis (1152px wide, framed with clean line borders) -->
     <div class="relative z-10 mx-auto max-w-[1152px] border-x border-transparent lg:border-[#cbd5e1] bg-white">
       
-      <!-- Phones: the hero and the video have fixed gaps and the page flows on, so the "From a task to
-           a merged pull request" heading may show on the first screen (decided 22 Dec 2026, R2-B: good
-           spacing first, no full-screen hero). 44 px under the navbar, 20 px to the crew row, 28 px to
-           Get started, 24 px to the logos, 36 px to the video. sm and up are not changed. -->
+      <!-- Phones: the hero has fixed gaps and the page flows on, so the "From a task to a merged pull
+           request" heading shows on the first screen (decided 22 Dec 2026, R2-B: good spacing first, no
+           full-screen hero). 44 px under the navbar, 20 px to the crew row, 28 px to Get started, 24 px
+           to the logos, then the same 32 px as the end of the other sections. -->
       <!-- Hero Section -->
       <!-- overflow-x-clip keeps the dither inside the side rails -->
-      <section class="relative overflow-x-clip px-6 sm:px-8 md:px-10 lg:px-12">
+      <section id="hero" class="relative overflow-x-clip px-6 sm:px-8 md:px-10 lg:px-12">
         <HeroDither />
         <!-- First screen: from lg up the hero is the viewport height less two navbar heights (2 x 3rem).
              The navbar takes one at the top, and the divider under the hero sits one navbar height above
              the bottom edge. So the hero reads as a framed box (navbar line, side rails, divider) between
-             two bands of the same height, and the demo below starts after the fold. On tablets the hero keeps its
+             two bands of the same height, and the next section starts after the fold. On tablets the hero keeps its
              natural height, and so do phones (see the note above). -->
-        <div class="flex lg:min-h-[min(calc(100svh/var(--zoom)-6rem),820px)] flex-col justify-center pt-11 pb-0 sm:pt-10 sm:pb-8 lg:pb-24">
+        <div class="flex lg:min-h-[min(calc(100svh/var(--zoom)-6rem),820px)] flex-col justify-center pt-11 pb-8 sm:pt-10 lg:pb-24">
         <!-- Centered Hero Header & CLI Script -->
         <div data-dither-source class="text-center w-full max-w-3xl mx-auto flex flex-col items-center">
         <!-- Headline -->
@@ -186,7 +186,7 @@ const pricingPlans = [
           </div>
 
           <!-- Command Bar + Desktop Web CTA -->
-          <div data-dither-hole="box" class="flex items-center gap-3">
+          <div data-dither-hole="box" class="flex items-center justify-center gap-3">
           <InstallCommand />
           <a
             href={`${appUrl}/signup`}
@@ -322,56 +322,6 @@ const pricingPlans = [
         </div>
         </div>
 
-    </section>
-
-    <SectionDivider hideOnMobile />
-
-    <!-- Demo Section (below the fold, seen on scroll) -->
-    <section class="relative px-6 sm:px-8 md:px-10 lg:px-12 pt-9 pb-5 sm:pb-8 sm:pt-8 lg:py-12">
-      <div class="hidden sm:block w-full mb-8">
-        <h2 class="font-pixel text-[26px] sm:text-[30px] lg:text-[36px] font-normal text-[#090a0f] leading-[1.15] text-balance">
-          See December ship a real change.
-        </h2>
-        <div class="mt-2 space-y-2 text-[15px] sm:text-base text-[#52525b] leading-relaxed">
-          <p>
-            You describe the task in one prompt. December plans the change, edits the files, and runs your tests until they pass.
-          </p>
-        </div>
-      </div>
-
-      <div
-        id="hero-media-placeholder"
-        class="relative w-full mx-auto border border-[#e2e8f0] bg-[#090a0f] shadow-xs aspect-video"
-      >
-        <!-- Click-to-load facade: the YouTube player only loads after the visitor asks for it -->
-        <button
-          id="hero-video-facade"
-          type="button"
-          data-video-id="2b54j-EMY4k"
-          class="group absolute inset-0 w-full h-full cursor-pointer focus:outline-none"
-          aria-label="Play December demo video"
-        >
-          <img
-            src="https://i.ytimg.com/vi/2b54j-EMY4k/maxresdefault.jpg"
-            alt=""
-            class="w-full h-full object-cover"
-            width="1280"
-            height="720"
-            loading="eager"
-            fetchpriority="high"
-            decoding="async"
-          />
-          <!-- Below the title of the cover, which is in the middle and on white. Phones: a step
-               lower (80%), so the 40px button is 16px under the title and not 5px -->
-          <span class="absolute left-1/2 top-[80%] sm:top-[74%] -translate-x-1/2 -translate-y-1/2">
-            <!-- Mobile shows the play icon, sm+ shows the text only -->
-            <span class="inline-flex items-center justify-center w-10 h-10 sm:w-auto sm:px-4 bg-[#090a0f] group-hover:bg-[#27272a] text-white whitespace-nowrap border border-transparent group-focus-visible:border-[#87b2f4] font-mono text-xs font-medium shadow-xs transition-all group-active:scale-[0.98]">
-              <svg class="w-3.5 h-3.5 sm:hidden" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
-              <span class="hidden sm:inline">Watch the demo</span>
-            </span>
-          </span>
-        </button>
-      </div>
     </section>
 
     <SectionDivider hideOnMobile />
@@ -773,22 +723,7 @@ const pricingPlans = [
 
   // Page Client Scripts
   function initPageScripts() {
-    // 1b. Hero video facade: swap thumbnail for the YouTube player on click
-    const videoFacade = document.getElementById('hero-video-facade');
-    if (videoFacade) {
-      videoFacade.onclick = () => {
-        const videoId = videoFacade.dataset.videoId;
-        const iframe = document.createElement('iframe');
-        iframe.className = 'absolute inset-0 w-full h-full block';
-        iframe.src = `https://www.youtube-nocookie.com/embed/${videoId}?rel=0&autoplay=1`;
-        iframe.title = 'December Demo Video';
-        iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
-        iframe.allowFullscreen = true;
-        videoFacade.replaceWith(iframe);
-      };
-    }
-
-    // 2. FAQ Accordion Toggle Script
+    // 1. FAQ Accordion Toggle Script
     const faqList = document.getElementById('faq-list');
     if (faqList) {
       faqList.onclick = (e) => {
@@ -829,7 +764,7 @@ const pricingPlans = [
       };
     }
 
-    // 3. Minimal Action Bar: Install CLI Button
+    // 2. Minimal Action Bar: Install CLI Button
     const bottomInstallCliBtn = document.getElementById('bottom-install-cli-btn');
     const bottomInstallCliIcon = document.getElementById('bottom-install-cli-icon');
     const bottomInstallCliLabel = document.getElementById('bottom-install-cli-label');
@@ -868,7 +803,7 @@ const pricingPlans = [
 
     if (bottomInstallCliBtn) (bottomInstallCliBtn as HTMLElement).onclick = triggerInstallCliCopy;
 
-    // 4. Adoption card: the three numbers count up in 0.7 s when the card comes into view.
+    // 3. Adoption card: the three numbers count up in 0.7 s when the card comes into view.
     // They stay still for a visitor who set "reduce motion", in a browser with no
     // IntersectionObserver, and when the card is in view (or above it) as the page loads.
     countObserver?.disconnect();

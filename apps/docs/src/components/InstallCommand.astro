@@ -3,6 +3,8 @@
 // The page starts with the curl command. On Windows the script below changes it to
 // the PowerShell command. The small arrow opens a list to pick another command.
 // Phones (below sm) always show the npm command, with no list.
+// From sm up the bar is as wide as its command, and never narrower than the PowerShell
+// command (45 characters), so it stays the same size for the shorter commands.
 import { INSTALL_COMMANDS, PHONE_INSTALL_COMMAND } from '../lib/install-commands';
 
 interface Props {
@@ -13,7 +15,7 @@ const { class: className = '' } = Astro.props;
 const cmd = INSTALL_COMMANDS[0].cmd;
 ---
 
-<div class:list={['relative w-full min-w-0', className]} data-install-cmd={cmd}>
+<div class:list={['relative w-full sm:w-auto min-w-0', className]} data-install-cmd={cmd}>
   <div class="corner-brackets relative h-10 flex items-center justify-between border border-[#e2e8f0] bg-white rounded-none pl-3 sm:pl-3.5 pr-1.5 transition-all hover:border-[#87b2f4]">
     <span class="corner-brackets-tr"></span>
     <span class="corner-brackets-bl"></span>
@@ -25,7 +27,7 @@ const cmd = INSTALL_COMMANDS[0].cmd;
     >
       <span class="text-[#090a0f] select-none font-semibold shrink-0">$</span>
       <span data-install-phone-text class="sm:hidden font-normal text-[#0f172a] truncate">{PHONE_INSTALL_COMMAND}</span>
-      <span data-install-text class="hidden sm:block font-normal text-[#0f172a] truncate">{cmd}</span>
+      <span data-install-text class="hidden sm:block sm:min-w-[45ch] font-normal text-[#0f172a] truncate">{cmd}</span>
     </button>
 
     <div class="flex items-center gap-1 ml-2 shrink-0">
@@ -78,6 +80,20 @@ const cmd = INSTALL_COMMANDS[0].cmd;
     }
   </div>
 </div>
+
+<!-- Show the PowerShell command on Windows before the first paint, so the bar does not change its
+     width after the page loads. The script below sets up the rest. -->
+<script is:inline>
+  if (/windows/i.test(navigator.userAgent)) {
+    document.querySelectorAll('[data-install-cmd]').forEach((bar) => {
+      const option = bar.querySelector('[data-install-option="powershell"]');
+      const text = bar.querySelector('[data-install-text]');
+      if (!option || !text) return;
+      bar.dataset.installCmd = option.dataset.cmd;
+      text.textContent = option.dataset.cmd;
+    });
+  }
+</script>
 
 <script>
   import { shownInstallCommand } from '../lib/install-commands';

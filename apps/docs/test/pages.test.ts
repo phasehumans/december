@@ -139,13 +139,19 @@ describe('apps/docs page content & layout tests', () => {
             expect(html).not.toContain('id="back-to-top-btn"')
         })
 
-        it('renders hero video as a click-to-load privacy-enhanced YouTube facade', () => {
+        it('has no demo video section (removed 27 Dec 2026)', () => {
             const html = getLandingHtml()
 
-            expect(html).toContain('id="hero-media-placeholder"')
-            expect(html).toContain('id="hero-video-facade"')
-            expect(html).toContain('data-video-id="2b54j-EMY4k"')
+            expect(html).not.toContain('See December ship a real change.')
+            expect(html).not.toContain('i.ytimg.com')
             expect(html).not.toContain('<iframe')
+            // below lg the corner card opens when the hero is above the screen
+            expect(html).toContain('<section id="hero"')
+            const card = readFileSync(
+                join(__dirname, '../src/components/CloudAgentPopup.astro'),
+                'utf-8'
+            )
+            expect(card).toContain("const HERO_ID = 'hero'")
         })
 
         it('renders environments card auth links to /login and no floating cloud nudge', () => {
@@ -157,10 +163,10 @@ describe('apps/docs page content & layout tests', () => {
             expect(html).not.toContain('december_cloud_nudge_dismissed')
         })
 
-        it('renders the how it works steps in the place of the feature cards, after the video (decided 12 Dec 2026)', () => {
+        it('renders the how it works steps in the place of the feature cards, after the hero (decided 12 Dec 2026)', () => {
             const html = getLandingHtml()
             const start = html.indexOf('id="how-it-works"')
-            expect(start).toBeGreaterThan(html.indexOf('id="hero-video-facade"'))
+            expect(start).toBeGreaterThan(html.indexOf('<section id="hero"'))
             expect(start).toBeLessThan(html.indexOf('Built in public. Used every day.'))
             const sectionHtml = html.slice(start, html.indexOf('</section>', start))
 
@@ -368,8 +374,6 @@ describe('apps/docs page content & layout tests', () => {
             // L26: the pricing line names the computer only
             expect(html).toContain('Own cloud computer included')
             expect(html).not.toMatch(/live preview/i)
-            // L21: phones have the play button a step lower
-            expect(html).toContain('top-[80%] sm:top-[74%]')
             // L16: an answer stops at 720px. L17: the + box is on the middle of its row
             expect(html.match(/<p class="max-w-\[720px\]/g)?.length).toBeGreaterThanOrEqual(
                 landingFaq.length

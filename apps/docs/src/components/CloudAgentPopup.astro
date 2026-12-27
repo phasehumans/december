@@ -8,7 +8,7 @@
 // (25px from each side: the 24px page padding and the 1px side rail, so its edges are on the edges of
 // the cards of the page).
 // From lg (1024px) up it opens 3 seconds after the page loads. On smaller screens it opens when the
-// visitor scrolls past the hero (its button and its video are off the screen).
+// visitor scrolls past the hero (its button is off the screen).
 // The close button, Escape or the "Sign up" button close it for that visit. It also closes when the
 // last section of the page comes into view (the element with data-cloud-agent-end): that section
 // has the same sign-up button, and the card must not cover it or the footer.
@@ -121,13 +121,12 @@ const { signupUrl } = Astro.props;
   const OPEN_DELAY_MS = 3000;
   // The lg breakpoint of the landing page (Tailwind default)
   const DESKTOP_QUERY = '(min-width: 1024px)';
-  // Below lg the card covers a part of the hero: it waits until the last part of the hero
-  // (the video in index.astro) is above the screen. Then the card is the only sign-up button and
-  // the only video in view.
-  const HERO_END_ID = 'hero-media-placeholder';
+  // Below lg the card covers a part of the hero: it waits until the hero (in index.astro) is
+  // above the screen. Then the card is the only sign-up button in view.
+  const HERO_ID = 'hero';
   // The last section of the page (index.astro). When it comes into view, the card closes.
   const PAGE_END_SELECTOR = '[data-cloud-agent-end]';
-  // Used only if the page has no hero video: the share of the screen height to scroll
+  // Used only if the page has no hero: the share of the screen height to scroll
   const PHONE_SCROLL_SHARE = 1;
 
   let openTimer: ReturnType<typeof setTimeout> | undefined;
@@ -241,10 +240,10 @@ const { signupUrl } = Astro.props;
       return;
     }
 
-    const heroEnd = document.getElementById(HERO_END_ID);
+    const hero = document.getElementById(HERO_ID);
     const isPastHero = () =>
-      heroEnd
-        ? heroEnd.getBoundingClientRect().bottom <= 0
+      hero
+        ? hero.getBoundingClientRect().bottom <= 0
         : window.scrollY >= window.innerHeight * PHONE_SCROLL_SHARE;
 
     const onScroll = () => {
