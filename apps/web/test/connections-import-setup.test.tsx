@@ -98,7 +98,7 @@ const webPreview = {
             name: 'CLAUDE.md',
             exists: false,
             importable: false,
-            reason: 'The file is larger than 16 KiB.',
+            reason: 'The file is larger than 16 KB.',
         },
     ],
     truncated: false,
@@ -223,7 +223,7 @@ describe('import setup', () => {
         // rule files: each one becomes a memory from the user
         expect(view.getAllByText('AGENTS.md').length).toBeGreaterThan(0)
         expect(view.getAllByText('Saved as a memory').length).toBeGreaterThan(0)
-        expect(view.getByText('The file is larger than 16 KiB.')).toBeDefined()
+        expect(view.getByText('The file is larger than 16 KB.')).toBeDefined()
     })
 
     test('saved rows start unticked, new rows start ticked', async () => {

@@ -528,7 +528,7 @@ const importSetup = async (data: ImportSetup) => {
             skip(`You can keep up to ${MEMORIES_PER_USER_MAX} memories.`)
         } else if (isOverUserTotal({ memories, before: '', after: rule.body })) {
             skip(
-                `All your memories together can be up to ${USER_MEMORIES_TOTAL_MAX_BYTES / 1024} KiB.`
+                `All your memories together can be up to ${USER_MEMORIES_TOTAL_MAX_BYTES / 1024} KB.`
             )
         } else {
             const memory = await memoryRepository.createMemory({ userId, content: rule.body })

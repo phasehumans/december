@@ -352,14 +352,14 @@ describe('memory tab', () => {
             match: '/connections/memory',
             method: 'POST',
             status: 400,
-            message: 'All your memories together can be up to 32 KiB. Make one shorter.',
+            message: 'All your memories together can be up to 32 KB. Make one shorter.',
         }
         renderAt('/settings/connections/memory?add=1')
         typeInto(await screen.findByLabelText('Memory'), 'x')
         fireEvent.click(within(dialog()).getByRole('button', { name: 'Add memory' }))
         expect(
             await within(dialog()).findByText(
-                'All your memories together can be up to 32 KiB. Make one shorter.'
+                'All your memories together can be up to 32 KB. Make one shorter.'
             )
         ).toBeDefined()
     })

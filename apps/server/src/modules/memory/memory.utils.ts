@@ -21,7 +21,7 @@ export const toPublicMemory = (memory: StoredMemory) => ({
 
 /**
  * Why this text cannot be a memory of this source, or null (M7): the user writes up to
- * 16 KiB, a memory December saved stays at 500 characters, also when the user edits it.
+ * 16 KB, a memory December saved stays at 500 characters, also when the user edits it.
  */
 export const memoryLengthError = (source: string, content: string): string | null => {
     if (source === 'agent') {
@@ -30,7 +30,7 @@ export const memoryLengthError = (source: string, content: string): string | nul
             : null
     }
     return utf8Bytes(content) > USER_MEMORY_MAX_BYTES
-        ? `A memory is at most ${USER_MEMORY_MAX_BYTES / 1024} KiB.`
+        ? `A memory is at most ${USER_MEMORY_MAX_BYTES / 1024} KB.`
         : null
 }
 

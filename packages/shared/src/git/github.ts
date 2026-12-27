@@ -92,7 +92,7 @@ const listRepos: GitProvider['listRepos'] = async (data) => {
         if (!response.ok) {
             const errorText = await response.text()
             throw new GitProviderError(
-                `Failed to fetch GitHub repos: ${errorText}`,
+                `Failed to fetch GitHub repositories: ${errorText}`,
                 response.status
             )
         }

@@ -16,10 +16,10 @@ describe('toFoundRule', () => {
 
     it('refuses a file that is too large, empty or unreadable', () => {
         expect(toFoundRule('AGENTS.md', { size: 99_999, content: null }).reason).toBe(
-            'The file is larger than 16 KiB.'
+            'The file is larger than 16 KB.'
         )
         expect(toFoundRule('AGENTS.md', { size: 3, content: 'é'.repeat(8193) }).reason).toBe(
-            'The file is larger than 16 KiB.'
+            'The file is larger than 16 KB.'
         )
         expect(toFoundRule('AGENTS.md', { size: 1, content: ' ' }).reason).toBe(
             'The file is empty.'

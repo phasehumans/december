@@ -236,7 +236,7 @@ export const toFoundRule = (path: string, file: RepoTextFile | null): FoundRule 
     })
     if (!file) return unusable('The file could not be read.')
     if (file.content === null || utf8Bytes(file.content) > USER_MEMORY_MAX_BYTES) {
-        return unusable(`The file is larger than ${USER_MEMORY_MAX_BYTES / 1024} KiB.`)
+        return unusable(`The file is larger than ${USER_MEMORY_MAX_BYTES / 1024} KB.`)
     }
     const body = file.content.trim()
     if (!body) return unusable('The file is empty.')

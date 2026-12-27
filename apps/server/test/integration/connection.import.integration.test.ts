@@ -864,7 +864,7 @@ describe('Connections: import setup from a repository (#637)', () => {
                     name: 'AGENTS.md',
                     exists: false,
                     importable: false,
-                    reason: 'The file is larger than 16 KiB.',
+                    reason: 'The file is larger than 16 KB.',
                 },
                 {
                     path: 'CLAUDE.md',
@@ -880,7 +880,7 @@ describe('Connections: import setup from a repository (#637)', () => {
             })
             expect(res.body.data.imported.rules).toEqual([])
             expect(res.body.data.skipped.map((row: any) => row.reason)).toEqual([
-                'The file is larger than 16 KiB.',
+                'The file is larger than 16 KB.',
                 'The file is empty.',
             ])
         })
@@ -900,7 +900,7 @@ describe('Connections: import setup from a repository (#637)', () => {
                 {
                     kind: 'rule',
                     name: 'AGENTS.md',
-                    reason: 'All your memories together can be up to 32 KiB.',
+                    reason: 'All your memories together can be up to 32 KB.',
                 },
             ])
         })

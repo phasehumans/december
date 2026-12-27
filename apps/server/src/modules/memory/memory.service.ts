@@ -18,7 +18,7 @@ import type {
     UserRef,
 } from './memory.types'
 
-const USER_TOTAL_ERROR = `All your memories together can be up to ${USER_MEMORIES_TOTAL_MAX_BYTES / 1024} KiB. Make one shorter.`
+const USER_TOTAL_ERROR = `All your memories together can be up to ${USER_MEMORIES_TOTAL_MAX_BYTES / 1024} KB. Make one shorter.`
 
 /** every memory, newest first, and whether December saves and reads its own (M4) */
 const listMemories = async (data: UserRef) => {
@@ -36,7 +36,7 @@ const setMemoryEnabled = async (data: SetMemoryEnabled) => {
     return { enabled: user.memoryEnabled }
 }
 
-/** a memory from the user: up to 16 KiB, and 100 memories in all (M7, M8) */
+/** a memory from the user: up to 16 KB, and 100 memories in all (M7, M8) */
 const addMemory = async (data: AddMemory) => {
     const { userId, content } = data
     const lengthError = memoryLengthError('user', content)

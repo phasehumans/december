@@ -2730,11 +2730,11 @@ const clearSessionRepo = async (data: ClearSessionRepo): Promise<{ ok: true }> =
     const session = await sessionRepository.findSessionRepo({ sessionId, userId })
     if (!session) throw new AppError('Session not found', 404)
     if (session.prNumber !== null) {
-        throw new AppError('This session has a pull request. Its repo stays.', 409)
+        throw new AppError('This session has a pull request. Its repository stays.', 409)
     }
     const changed = await sessionRepository.clearSessionRepo(sessionId)
     if (changed === 0) {
-        throw new AppError('This session has a pull request. Its repo stays.', 409)
+        throw new AppError('This session has a pull request. Its repository stays.', 409)
     }
     await invalidateUserRecentSessions(userId)
     return { ok: true }
@@ -2749,7 +2749,7 @@ const queuePushWork = async (data: QueuePushWork): Promise<{ ok: true }> => {
     const session = await sessionRepository.findSessionRepo({ sessionId, userId })
     if (!session) throw new AppError('Session not found', 404)
     if (!session.githubRepoOwner || !session.githubRepoName) {
-        throw new AppError('This session has no repo.', 409)
+        throw new AppError('This session has no repository.', 409)
     }
     if (!(await claimOnce(`push-work:${sessionId}`, PUSH_WORK_INTERVAL_SECONDS))) {
         throw new AppError('A push just started. Try again in a moment.', 429)

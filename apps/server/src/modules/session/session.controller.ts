@@ -586,7 +586,7 @@ export const clearSessionRepo = asyncHandler(async (req: Request, res: Response)
     const { id } = sessionRepoParamsSchema.parse(req.params)
 
     const result = await sessionService.clearSessionRepo({ userId, sessionId: id })
-    return sendSuccess(res, 'the session has no repo now', result)
+    return sendSuccess(res, 'the session has no repository now', result)
 })
 
 export const pushSessionWork = asyncHandler(async (req: Request, res: Response) => {

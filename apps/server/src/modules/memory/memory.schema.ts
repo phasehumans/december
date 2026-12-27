@@ -9,7 +9,7 @@ const content = z
     .min(1, 'write the memory')
     .refine(
         (value) => utf8Bytes(value) <= USER_MEMORY_MAX_BYTES,
-        `a memory is at most ${USER_MEMORY_MAX_BYTES / 1024} KiB`
+        `a memory is at most ${USER_MEMORY_MAX_BYTES / 1024} KB`
     )
 
 export const memoryIdParamsSchema = z.object({ id: z.string().uuid('memory not found') }).strict()
