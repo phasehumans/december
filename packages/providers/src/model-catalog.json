@@ -461,7 +461,7 @@
                 {
                     "id": "meta-llama/llama-4-scout",
                     "label": "Meta: Llama 4 Scout",
-                    "contextWindow": 327680
+                    "contextWindow": 1310720
                 },
                 {
                     "id": "meta-llama/llama-3.3-70b-instruct",
@@ -962,7 +962,7 @@
                 {
                     "id": "GLM-5.3",
                     "label": "GLM 5.3",
-                    "contextWindow": 131072
+                    "contextWindow": 1048576
                 },
                 {
                     "id": "MiniMax-M3.1-Flash",
@@ -972,7 +972,7 @@
                 {
                     "id": "gemma-4-31B-it",
                     "label": "Gemma 4 31B It",
-                    "contextWindow": 262144
+                    "contextWindow": 131072
                 },
                 {
                     "id": "gpt-oss-120b",
