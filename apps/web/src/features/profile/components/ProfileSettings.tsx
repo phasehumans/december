@@ -48,6 +48,7 @@ import { profileAPI } from '@/features/profile/api/profile'
 import { sandboxAPI } from '@/features/profile/api/sandbox'
 import { SECRETS_LIST_KEY, secretsAPI } from '@/features/profile/api/secrets'
 import { TEAM_QUERY_KEY, teamAPI } from '@/features/profile/api/team'
+import { useBackToSettings } from '@/features/profile/hooks/useBackToSettings'
 import { isTeamsEnabled } from '@/features/profile/lib/teams'
 import { ApiError } from '@/shared/api/client'
 import { ErrorAlert } from '@/shared/components/ui/ErrorAlert'
@@ -209,6 +210,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ onSignOut, onB
     const isAuthenticated = useAppStore((s) => s.isAuthenticated)
     const isAuthRestored = useAppStore((s) => s.isAuthRestored)
     const openMobileSheet = useAppStore((s) => s.openMobileSheet)
+    const backToSettings = useBackToSettings()
     const isPhone = useIsPhone()
 
     const activeTabMatch = location.pathname.match(
@@ -499,12 +501,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ onSignOut, onB
                         <div className="flex-1 flex flex-col min-h-0 overflow-y-auto no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none]">
                             {/* Mobile top bar: "‹ Settings" opens the Settings level of the menu sheet */}
                             <MobileTopBar
-                                left={
-                                    <MobileBackButton
-                                        label="Back"
-                                        onClick={() => openMobileSheet('settings')}
-                                    />
-                                }
+                                left={<MobileBackButton label="Back" onClick={backToSettings} />}
                             />
 
                             {/* Mobile Content: Active Tab Content directly rendered */}

@@ -27,8 +27,12 @@ export const useBottomSheet = () => React.useContext(BottomSheetContext)
 interface BottomSheetProps {
     isOpen: boolean
     onClose: () => void
-    /** return true when the back press was handled inside the sheet (went up a level) */
+    /** goes up one level. return true when it did. needs depth */
     onBack?: () => boolean
+    /** how many levels are open now, the first one included (see useBackToClose) */
+    depth?: number
+    /** the names of the open levels, for a sheet that opens again when back lands on it */
+    levels?: string[]
     header?: React.ReactNode
     footer?: React.ReactNode
     children: React.ReactNode
@@ -66,6 +70,8 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     isOpen,
     onClose,
     onBack,
+    depth,
+    levels,
     header,
     footer,
     children,
@@ -82,7 +88,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     }, [onClose, onBack])
 
     // back button and back swipe: up a level, then close (shared with modals)
-    const { closeThen } = useBackToClose({ isOpen, onClose, onBack })
+    const { closeThen } = useBackToClose({ isOpen, onClose, onBack, depth, levels })
 
     // drag to close, only from the handle and header
     const [dragY, setDragY] = React.useState(0)

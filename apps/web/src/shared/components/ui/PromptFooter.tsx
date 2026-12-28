@@ -232,7 +232,9 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
     }
     /** Back in the model list: up to the keys, then up to Configuration */
     const backFromModels = () => {
-        if (!modelsLevel.back()) setConfigLevel('root')
+        if (modelsLevel.back()) return
+        setConfigLevel('root')
+        setConfigStart('root')
     }
     /** the phone back swipe in the model list: as Back, but a sheet that opened on the list
      * closes from its first step (false), and does not go up to Configuration */
@@ -242,6 +244,12 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
         setConfigLevel('root')
         return true
     }
+
+    /** Configuration, the model list, the models of one key: each one is a back step */
+    const configDepth =
+        configLevel === 'models'
+            ? 1 + (configStart === 'root' ? 1 : 0) + (modelsLevel.isKeyOpen ? 1 : 0)
+            : 1
 
     const isSignedIn = Boolean(isAuthenticated)
     // a signed-out visitor gets no lists: any row opens sign-up
@@ -640,6 +648,7 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                             setSheetItemId(null)
                             return true
                         }}
+                        depth={sheetItem ? 2 : 1}
                         ariaLabel="Add"
                         header={
                             sheetItem ? (
@@ -687,6 +696,7 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                             if (configLevel !== 'models') return false
                             return swipeBackFromModels()
                         }}
+                        depth={configDepth}
                         ariaLabel={configLevel === 'models' ? 'Models' : 'Configuration'}
                         header={
                             configLevel === 'models' ? (

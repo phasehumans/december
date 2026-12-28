@@ -9,6 +9,7 @@ import type { SlashMenuState } from './useSlashMenu'
 import { sessionMenuPanelClass } from '@/features/sessions/components/SessionMenu'
 import { Modal } from '@/shared/components/ui/Modal'
 import { cssRect, toCssPx, viewportSize } from '@/shared/lib/pageZoom'
+import { useBackToClose } from '@/shared/lib/useBackToClose'
 import { readIsPhone, useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
@@ -38,6 +39,19 @@ export const SlashMenu: React.FC<SlashMenuProps> = ({ menu, anchorRef, placement
     const [place, setPlace] = React.useState<SlashMenuPlacement | null>(null)
     const side = place?.side ?? (placement === 'top' ? 'top' : 'bottom')
     const { isOpen, dismiss, selectedIndex } = menu
+    const isPhone = useIsPhone()
+
+    // phones: back goes up from a list of choices, then closes the menu. the text stays (B10-A)
+    useBackToClose({
+        isOpen: isOpen && isPhone,
+        onClose: dismiss,
+        onBack: () => {
+            if (!menu.sub) return false
+            menu.back()
+            return true
+        },
+        depth: menu.sub ? 2 : 1,
+    })
 
     // the menu stays in the visible part of the screen. on a phone the keyboard covers
     // the rest, so the side and the height follow the visual viewport while it is open

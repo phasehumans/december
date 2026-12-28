@@ -17,6 +17,7 @@ import { useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { InstallSteps } from './InstallSteps'
 import { SearchModal } from './SearchModal'
 
+import type { MobileSheetStart } from '@/features/navigation/slice'
 import type { InboxFilter, Notification } from '@/features/notification/api/notification'
 import type { BackendSession } from '@/features/sessions/api/session'
 
@@ -37,10 +38,7 @@ import {
 } from '@/features/notification/lib/notificationLinks'
 import { openAppLink } from '@/features/notification/lib/openSession'
 import { profileAPI } from '@/features/profile/api/profile'
-import {
-    FROM_SETTINGS_SHEET,
-    MobileSettingsLevel,
-} from '@/features/profile/components/MobileSettingsLevel'
+import { MobileSettingsLevel } from '@/features/profile/components/MobileSettingsLevel'
 import { ProfileFeedbackModal } from '@/features/profile/components/ProfileFeedbackModal'
 import { LetterAvatar } from '@/features/profile/components/ProfileSettingsContent'
 import { ListArt } from '@/features/sessions/components/ListParts'
@@ -70,6 +68,7 @@ import { Icons } from '@/shared/components/ui/Icons'
 import { openInstallPrompt, useInstallWay } from '@/shared/lib/installApp'
 import { unreadRefetchInterval } from '@/shared/lib/liveSocket'
 import { formatRelativeTime } from '@/shared/lib/relativeTime'
+import { readLandedLevels, useBackToClose } from '@/shared/lib/useBackToClose'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
@@ -100,6 +99,29 @@ interface MobileMenuSheetProps {
 const RECENT_LIMIT = 5
 
 const LONG_PRESS_MS = 500
+
+/** the click of a lifted finger comes within this time */
+const RELEASE_CLICK_MS = 350
+
+// a hold opens another level under the finger, and the row that is there now would get the
+// click when the finger lifts (B7-A). that one click is dropped; the next touch counts again
+const dropReleaseClick = () => {
+    const done = new AbortController()
+    const options = { capture: true, signal: done.signal }
+    const lifted = () => setTimeout(() => done.abort(), RELEASE_CLICK_MS)
+    window.addEventListener(
+        'click',
+        (event) => {
+            event.stopPropagation()
+            event.preventDefault()
+            done.abort()
+        },
+        options
+    )
+    window.addEventListener('pointerdown', () => done.abort(), options)
+    window.addEventListener('pointerup', lifted, options)
+    window.addEventListener('pointercancel', lifted, options)
+}
 
 /** one Recent row: a tap opens the session, holding it opens its options */
 const RecentSheetRow: React.FC<{
@@ -134,6 +156,7 @@ const RecentSheetRow: React.FC<{
                 timer.current = setTimeout(() => {
                     held.current = true
                     timer.current = null
+                    dropReleaseClick()
                     onHold()
                 }, LONG_PRESS_MS)
             }}
@@ -462,6 +485,8 @@ const InboxMenu: React.FC<{
         document.addEventListener('pointerdown', onDown)
         return () => document.removeEventListener('pointerdown', onDown)
     }, [isOpen])
+    // back closes this menu first, then the inbox (B8-A)
+    const { closeThen } = useBackToClose({ isOpen, onClose: () => setIsOpen(false) })
     const items = [
         { label: 'Mark all read', icon: CheckCheck, run: onMarkAllRead },
         { label: 'Delete all read', icon: Trash2, run: onClearRead },
@@ -488,10 +513,7 @@ const InboxMenu: React.FC<{
                             key={label}
                             type="button"
                             role="menuitem"
-                            onClick={() => {
-                                setIsOpen(false)
-                                run()
-                            }}
+                            onClick={() => closeThen(run)}
                             // A26: the sizes of a sheet row (SheetRow): 40px, 14px medium
                             className="flex items-center gap-2.5 h-10 px-2.5 rounded-[10px] text-left text-[14px] font-medium text-[#EDEDEF] active:bg-[#2A2A2A] outline-none cursor-pointer"
                         >
@@ -806,7 +828,22 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
     const isOpen = useAppStore((s) => s.isMobileSidebarOpen)
     const setIsOpen = useAppStore((s) => s.setIsMobileSidebarOpen)
     const start = useAppStore((s) => s.mobileSheetStart)
-    const [level, setLevel] = React.useState<Level>(start)
+    const landedLevels = useAppStore((s) => s.mobileSheetLevels)
+    // the open levels, first one at the bottom: each is one back step (B1-A)
+    const [levels, setLevels] = React.useState<Level[]>([start])
+    const level = levels[levels.length - 1] ?? start
+    /** opens a level on top, or goes back to it when it is open under this one */
+    const setLevel = React.useCallback((next: Level) => {
+        setLevels((open) => {
+            const index = open.indexOf(next)
+            return index === -1 ? [...open, next] : open.slice(0, index + 1)
+        })
+    }, [])
+    const goUp = React.useCallback(
+        () => setLevels((open) => (open.length > 1 ? open.slice(0, -1) : open)),
+        []
+    )
+    const onUp = levels.length > 1 ? goUp : undefined
     const [note, setNote] = React.useState<Notification | null>(null)
     const [held, setHeld] = React.useState<HeldSession | null>(null)
     const [isSearchOpen, setIsSearchOpen] = React.useState(false)
@@ -822,15 +859,19 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
         else navigate('/')
     })
 
-    React.useEffect(() => {
-        if (isOpen) {
-            setLevel(start)
+    // set while it renders, not in an effect: the sheet counts its levels when it opens
+    const openedOn = isOpen ? start : null
+    const [lastOpenedOn, setLastOpenedOn] = React.useState<Level | null>(null)
+    if (openedOn !== lastOpenedOn) {
+        setLastOpenedOn(openedOn)
+        if (openedOn) {
+            setLevels((landedLevels as Level[] | null) ?? [openedOn])
             setNote(null)
         }
-    }, [isOpen, start])
+    }
 
-    // a back swipe from a settings page that was opened from the Settings level opens that
-    // level again, as the page's "‹ Back" does. the next back swipe closes it
+    // back from a page that was opened from the sheet (a settings page) lands on the sheet's
+    // history entry: the sheet opens again on the levels it had
     const location = useLocation()
     const navigationType = useNavigationType()
     const isPhone = useIsPhone()
@@ -840,11 +881,12 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
         const prev = prevLocationRef.current
         prevLocationRef.current = location
         if (navigationType !== 'POP' || prev.key === location.key || !isPhone) return
-        const cameFromSheet = Boolean(
-            (prev.state as Record<string, unknown> | null)?.[FROM_SETTINGS_SHEET]
-        )
-        if (!cameFromSheet || getViewForPath(location.pathname) === 'profile') return
-        openMobileSheet('settings')
+        if (useAppStore.getState().isMobileSidebarOpen) return
+        const landed = readLandedLevels()
+        // a held session or a notification is not in the entry: up to the level before it
+        const gone = landed?.findIndex((name) => name === 'session' || name === 'note') ?? -1
+        const open = gone === -1 ? landed : landed?.slice(0, gone)
+        if (open?.length) openMobileSheet(open[0] as MobileSheetStart, open)
     }, [location, navigationType, isPhone, openMobileSheet])
 
     // All or Mentions (K3-B), same filter as the desktop popover
@@ -867,23 +909,16 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
     const goBack = React.useCallback(() => {
         // K1-A: one screen back, then the menu (or close, when it opened on Super Crew)
         if (level === 'supercrew') {
-            return superCrewBack(superCrew, start === 'menu' ? () => setLevel('menu') : undefined)
+            return superCrewBack(superCrew, onUp)
         }
-        if (level === 'note') {
-            setLevel('inbox')
-            return true
-        }
-        // opened from the bell or a settings page, back closes the sheet; from the menu it
-        // goes back to the menu
-        if (
-            (level === 'inbox' || level === 'settings' || level === 'install') &&
-            start === 'menu'
-        ) {
-            setLevel('menu')
-            return true
-        }
-        return false
-    }, [level, start, superCrew])
+        // on the level the sheet opened on, back closes it
+        if (!onUp) return false
+        onUp()
+        return true
+    }, [level, onUp, superCrew])
+    // the screens of the Super Crew intro are back steps too
+    const depth =
+        levels.length + (level === 'supercrew' && superCrew.canBack ? superCrew.current : 0)
 
     const pickNote = (n: Notification) => {
         if (!n.isRead) inbox.markAsRead.mutate(n.id)
@@ -932,7 +967,8 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
             />
         )
     } else if (level === 'settings') {
-        header = <SheetHeader title="Settings" onBack={() => setLevel('menu')} />
+        // opened over a settings page there is nothing under it: ‹ goes to the menu
+        header = <SheetHeader title="Settings" onBack={onUp ?? (() => setLevels(['menu']))} />
         body = (
             <MobileSettingsLevel
                 isAuthenticated={isAuthenticated}
@@ -941,20 +977,10 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
             />
         )
     } else if (level === 'install') {
-        header = (
-            <SheetHeader
-                title="Install app"
-                onBack={start === 'menu' ? () => setLevel('menu') : undefined}
-            />
-        )
+        header = <SheetHeader title="Install app" onBack={onUp} />
         body = <InstallSteps />
     } else if (level === 'supercrew') {
-        header = (
-            <SuperCrewSheetHeader
-                intro={superCrew}
-                onMenu={start === 'menu' ? () => setLevel('menu') : undefined}
-            />
-        )
+        header = <SuperCrewSheetHeader intro={superCrew} onMenu={onUp} />
         body = <SuperCrewSheetBody intro={superCrew} />
     } else if (level === 'inbox') {
         header = (
@@ -962,7 +988,7 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
                 <SheetHeader
                     title="Inbox"
                     rows
-                    onBack={start === 'menu' ? () => setLevel('menu') : undefined}
+                    onBack={onUp}
                     action={
                         <InboxMenu
                             onMarkAllRead={() => inbox.markAllAsRead.mutate()}
@@ -1043,6 +1069,8 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
                 isOpen={isOpen}
                 onClose={close}
                 onBack={goBack}
+                depth={depth}
+                levels={levels}
                 header={header}
                 footer={footer}
                 className={level === 'supercrew' ? SUPER_CREW_SHEET_CLASS : undefined}

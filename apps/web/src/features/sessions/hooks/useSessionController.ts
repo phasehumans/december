@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import React from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useShallow } from 'zustand/react/shallow'
 
 import { useAppStore } from '@/app/store'
@@ -14,6 +14,13 @@ import { takeSessionDetail } from '@/features/sessions/lib/sessionDetailCache'
 import { FOLLOW_RUN_EVENT, type FollowRunDetail } from '@/shared/lib/appEvents'
 import { joinSessionRoom } from '@/shared/lib/pageSocket'
 
+/**
+ * a tapped session that opens faster than this keeps the page and its address until it is
+ * ready, so the screen does not blink. after it the loader shows, and the address is the
+ * session's
+ */
+export const OPEN_LOADER_DELAY_MS = 300
+
 export const useSessionController = (
     view: ViewState,
     abortGenerationRequest: () => void,
@@ -22,6 +29,7 @@ export const useSessionController = (
 ) => {
     const queryClient = useQueryClient()
     const navigate = useNavigate()
+    const location = useLocation()
 
     // one shallow selector: this re-renders when one of these changes, not on every store
 
@@ -123,6 +131,17 @@ export const useSessionController = (
     // the listener that follows a run already working when its session opens: dropped
     // when another session (or this one again) opens, so listeners do not pile up
     const followRunAbortRef = React.useRef<AbortController | null>(null)
+
+    // the session on its way, and the address it opens from. leaving that address (back, New)
+    // drops it: without this a slow session opened by itself later (B2-A)
+    const openingRef = React.useRef<{ path: string } | null>(null)
+    React.useEffect(() => {
+        const opening = openingRef.current
+        // the real address: the router's one can still be on its way
+        if (!opening || window.location.pathname === opening.path) return
+        openingRef.current = null
+        setIsProjectOpening(false)
+    }, [location, setIsProjectOpening])
 
     const requireAuthOr = React.useCallback(
         (action: () => void) => {
@@ -287,9 +306,11 @@ export const useSessionController = (
 
         const socket = getSharedSocket()
         const handleReconnect = async () => {
+            // another session is opening: this one is on its way out
+            if (openingRef.current) return
             try {
                 const refreshedDetail = await sessionAPI.getSessionDetail(activeProjectId)
-                if (refreshedDetail) {
+                if (refreshedDetail && !openingRef.current) {
                     hydrateProjectDetail(refreshedDetail)
                 }
             } catch {
@@ -309,33 +330,47 @@ export const useSessionController = (
             versionId,
             originView,
             abortActiveGeneration = false,
+            isTap = false,
         }: {
             projectId: string
             versionId?: string | null
             originView?: ViewState
             abortActiveGeneration?: boolean
+            /** opened from a row: a slow open sets the address before the session is here */
+            isTap?: boolean
         }) => {
-            // the chat follows the run of the session open before: another session stops
-            // following it (the run goes on, and is followed again when it opens)
             const isOtherSession = useAppStore.getState().activeProjectId !== projectId
-            if (abortActiveGeneration || isOtherSession) {
+            const stopGeneration = () => {
                 abortGenerationRequest()
                 setIsGenerating(false)
                 resetGenerationRefs()
             }
+            if (abortActiveGeneration) stopGeneration()
 
-            if (originView) {
-                outputOriginViewRef.current = originView
-            }
-
-            // the pull request in the store belongs to the session open before: dropped, so
-            // the pull request view reads the one of this session
-            useAppStore.getState().setPullRequest(null)
-
-            const startTime = Date.now()
             setIsMobileSidebarOpen(false)
             setIsProjectOpening(true)
             setProjectLoadError(null)
+
+            const opening = { path: window.location.pathname }
+            openingRef.current = opening
+            /** true when the user left, or another session opens: this one must not show */
+            const isDropped = () => {
+                if (openingRef.current !== opening) return true
+                if (window.location.pathname === opening.path) return false
+                openingRef.current = null
+                setIsProjectOpening(false)
+                return true
+            }
+            let hasOwnEntry = false
+            const addressTimer =
+                isTap && isOtherSession
+                    ? setTimeout(() => {
+                          if (isDropped()) return
+                          hasOwnEntry = true
+                          navigate(`/sessions/${projectId}`)
+                          opening.path = window.location.pathname
+                      }, OPEN_LOADER_DELAY_MS)
+                    : undefined
 
             try {
                 // a row prefetched it on hover or press (P1): then it opens without a wait
@@ -343,19 +378,38 @@ export const useSessionController = (
                 // ['session', id] holds the session itself (what getSession returns), not the
                 // whole detail: the header, the pull request load and the + menu read it
                 const openedSession = detail.project || detail.session
+                if (isDropped()) return
+                // the chat follows the run of the session open before: another session stops
+                // following it (the run goes on, and is followed again when it opens)
+                if (isOtherSession && !abortActiveGeneration) stopGeneration()
+                if (originView) {
+                    outputOriginViewRef.current = originView
+                }
+                // the pull request in the store belongs to the session open before: dropped,
+                // so the pull request view reads the one of this session
+                useAppStore.getState().setPullRequest(null)
                 if (openedSession) queryClient.setQueryData(['session', projectId], openedSession)
                 hydrateProjectDetail(detail)
             } catch (error) {
+                if (isDropped()) return
                 setProjectLoadError(
                     error instanceof Error ? error.message : 'Could not open the session'
                 )
+                if (hasOwnEntry) {
+                    // back to the page of the row; leaving the address ends the open
+                    navigate(-1)
+                    return
+                }
             } finally {
-                setIsProjectOpening(false)
+                clearTimeout(addressTimer)
             }
+            openingRef.current = null
+            setIsProjectOpening(false)
         },
         [
             abortGenerationRequest,
             hydrateProjectDetail,
+            navigate,
             queryClient,
             resetGenerationRefs,
             setIsGenerating,
@@ -373,6 +427,7 @@ export const useSessionController = (
                     projectId,
                     versionId,
                     originView: view,
+                    isTap: true,
                 })
             })
         },

@@ -5,6 +5,7 @@ if (!globalThis.document) {
     GlobalRegistrator.register()
 }
 
+import { readOpenSession, rememberOpenSession } from '../src/shared/lib/resumeSession'
 import { parentPathFor, seedParentEntry } from '../src/shared/lib/seedParentEntry'
 
 const realMatchMedia = window.matchMedia
@@ -16,7 +17,7 @@ const realMatchMedia = window.matchMedia
 
 const setPhone = (isPhone: boolean) => {
     window.matchMedia = ((query: string) => ({
-        matches: isPhone,
+        matches: isPhone && !query.includes('standalone'),
         media: query,
         addEventListener: () => {},
         removeEventListener: () => {},
@@ -77,6 +78,64 @@ describe('seedParentEntry', () => {
         openFresh('/sessions/fix-login')
         seedParentEntry()
         expect(window.history.state).toBeNull()
+    })
+
+    describe('the installed app starts on home', () => {
+        const KEY = 'december-open-session'
+        const save = (minutesAgo: number) =>
+            window.localStorage.setItem(
+                KEY,
+                JSON.stringify({ sessionId: 'abc', at: Date.now() - minutesAgo * 60_000 })
+            )
+        const setInstalled = (isInstalled: boolean) =>
+            Object.defineProperty(navigator, 'standalone', {
+                value: isInstalled,
+                configurable: true,
+            })
+        afterEach(() => {
+            window.localStorage.removeItem(KEY)
+            setInstalled(false)
+        })
+
+        test('a session open less than 30 minutes ago opens again, with home behind it', () => {
+            setPhone(true)
+            setInstalled(true)
+            save(29)
+            openFresh('/')
+            const replace = spyOn(History.prototype, 'replaceState')
+            seedParentEntry()
+            expect(replace.mock.calls.map((call) => call[2])).toEqual(['/'])
+            replace.mockRestore()
+            expect(window.location.pathname).toBe('/sessions/abc')
+        })
+
+        test('after 30 minutes, in a browser tab, or from "New session" it stays on home', () => {
+            setPhone(true)
+            setInstalled(true)
+            save(31)
+            openFresh('/')
+            seedParentEntry()
+            expect(window.location.pathname).toBe('/')
+
+            save(1)
+            openFresh('/?new')
+            seedParentEntry()
+            expect(window.location.pathname + window.location.search).toBe('/')
+
+            setInstalled(false)
+            openFresh('/')
+            seedParentEntry()
+            expect(window.location.pathname).toBe('/')
+        })
+
+        test('leaving from another page forgets the session', () => {
+            setPhone(true)
+            setInstalled(true)
+            rememberOpenSession('abc')
+            expect(readOpenSession()).toBe('abc')
+            rememberOpenSession(null)
+            expect(readOpenSession()).toBeNull()
+        })
     })
 
     test('a top-level page adds nothing', () => {

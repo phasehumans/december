@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
-import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test'
 import React from 'react'
 
 if (!globalThis.document) {
@@ -8,15 +8,17 @@ if (!globalThis.document) {
 
 const { render, cleanup, act } = await import('@testing-library/react')
 
-import { useBackToClose } from '../src/shared/lib/useBackToClose'
+import { readLandedLevels, useBackToClose } from '../src/shared/lib/useBackToClose'
 
 const Popup: React.FC<{
     isOpen: boolean
     onClose: () => void
     onBack?: () => boolean
+    depth?: number
+    levels?: string[]
     onReady?: (closeThen: (fn: () => void) => void) => void
-}> = ({ isOpen, onClose, onBack, onReady }) => {
-    const { closeThen } = useBackToClose({ isOpen, onClose, onBack })
+}> = ({ isOpen, onClose, onBack, depth, levels, onReady }) => {
+    const { closeThen } = useBackToClose({ isOpen, onClose, onBack, depth, levels })
     onReady?.(closeThen)
     return null
 }
@@ -70,12 +72,80 @@ describe('useBackToClose', () => {
             levels -= 1
             return true
         }
-        render(<Popup isOpen onClose={onClose} onBack={onBack} />)
+        const { rerender } = render(<Popup isOpen onClose={onClose} onBack={onBack} />)
+        rerender(<Popup isOpen onClose={onClose} onBack={onBack} depth={2} />)
 
         await pressBack()
         expect(onClose).not.toHaveBeenCalled()
+        rerender(<Popup isOpen onClose={onClose} onBack={onBack} depth={1} />)
         await pressBack()
         expect(onClose).toHaveBeenCalledTimes(1)
+        expect(window.location.pathname).toBe('/start')
+    })
+
+    test('back never adds an entry: the next back press would leave the app (B1)', async () => {
+        const props = { isOpen: true, onClose: () => {}, onBack: () => true }
+        const { rerender } = render(<Popup {...props} />)
+        rerender(<Popup {...props} depth={2} />)
+        const push = spyOn(History.prototype, 'pushState')
+        await pressBack()
+        rerender(<Popup {...props} depth={1} />)
+        await settle()
+        expect(push).not.toHaveBeenCalled()
+        push.mockRestore()
+    })
+
+    test('the header arrow takes the entry of its level away', async () => {
+        const onClose = mock(() => {})
+        const { rerender } = render(<Popup isOpen onClose={onClose} depth={1} />)
+        rerender(<Popup isOpen onClose={onClose} depth={3} />)
+        rerender(<Popup isOpen onClose={onClose} depth={1} />)
+        await settle()
+        expect(onClose).not.toHaveBeenCalled()
+        await pressBack()
+        expect(onClose).toHaveBeenCalledTimes(1)
+        expect(window.history.state).toEqual({ page: 'start' })
+    })
+
+    test('a page opened on top keeps the levels, and back opens the popup on them', async () => {
+        const onClose = mock(() => {})
+        const levels = ['menu', 'settings']
+        const { rerender } = render(<Popup isOpen onClose={onClose} levels={['menu']} />)
+        rerender(<Popup isOpen onClose={onClose} levels={levels} depth={2} />)
+        window.history.pushState({ page: 'next' }, '', '/next')
+        rerender(<Popup isOpen={false} onClose={onClose} levels={levels} depth={2} />)
+        await settle()
+        expect(window.location.pathname).toBe('/next')
+
+        await pressBack()
+        expect(readLandedLevels()).toEqual(levels)
+        const length = window.history.length
+        rerender(<Popup isOpen onClose={onClose} levels={levels} depth={2} />)
+        await settle()
+        expect(window.history.length).toBe(length)
+        rerender(<Popup isOpen onClose={onClose} onBack={() => true} levels={levels} depth={2} />)
+        await pressBack()
+        expect(readLandedLevels()).toEqual(['menu'])
+        rerender(<Popup isOpen onClose={onClose} levels={['menu']} depth={1} />)
+        await pressBack()
+        expect(onClose).toHaveBeenCalledTimes(1)
+        expect(readLandedLevels()).toBeNull()
+    })
+
+    test('a popup that opens as another one closes takes over its entry', async () => {
+        const onClose = mock(() => {})
+        const both = (first: boolean) => (
+            <>
+                <Popup isOpen={first} onClose={() => {}} />
+                <Popup isOpen={!first} onClose={onClose} />
+            </>
+        )
+        const { rerender } = render(both(true))
+        rerender(both(false))
+        await settle()
+        await pressBack()
+        expect(onClose).toHaveBeenCalledTimes(1)
+        expect(window.history.state).toEqual({ page: 'start' })
     })
 
     test('with two popups open, back closes only the top one', async () => {

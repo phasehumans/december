@@ -17,13 +17,13 @@ import { MemoryTab } from './MemoryTab'
 import { PluginsTab } from './PluginsTab'
 import { SkillsTab } from './SkillsTab'
 
-import { useAppStore } from '@/app/store'
 import { MobileBackButton, MobileTopBar } from '@/features/navigation/components/MobileTopBar'
 import {
     pageSubtitleClass,
     pageTitleClass,
     sectionSpaceClass,
 } from '@/features/profile/components/settingsStyles'
+import { useBackToSettings } from '@/features/profile/hooks/useBackToSettings'
 import { cn } from '@/shared/lib/utils'
 
 /** the accounts (GitHub, GitLab) are on the Repositories page (U7-A) */
@@ -75,11 +75,12 @@ const redirectFor = (pathname: string, search: string): string | null => {
 export const ConnectionsPage: React.FC = () => {
     const location = useLocation()
     const { toTab } = useConnectionsNav()
-    const openMobileSheet = useAppStore((s) => s.openMobileSheet)
+    const backToSettings = useBackToSettings()
 
     const redirect = redirectFor(location.pathname, location.search)
     if (redirect) {
-        return <Navigate to={redirect} replace />
+        // the state says the page was opened from the Settings sheet
+        return <Navigate to={redirect} replace state={location.state} />
     }
 
     const parts = location.pathname.slice(CONNECTIONS_BASE_PATH.length).split('/').filter(Boolean)
@@ -115,10 +116,7 @@ export const ConnectionsPage: React.FC = () => {
                             onClick={() => toTab(tab)}
                         />
                     ) : (
-                        <MobileBackButton
-                            label="Back"
-                            onClick={() => openMobileSheet('settings')}
-                        />
+                        <MobileBackButton label="Back" onClick={backToSettings} />
                     )
                 }
             />

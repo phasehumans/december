@@ -535,6 +535,9 @@ describe('phone menu sheet Recent', () => {
         fireEvent.pointerDown(row, { clientX: 10, clientY: 10 })
         await act(() => new Promise((r) => setTimeout(r, 600)))
         fireEvent.pointerUp(row)
+        // the click of the lifted finger is not for the row that is under it now (B7-A)
+        fireEvent.click(await screen.findByText('Rename'))
+        expect(screen.getByText('Rename')).toBeTruthy()
 
         expect(await screen.findByText('Rename')).toBeTruthy()
         // no pull request link and no repository on this session
@@ -560,6 +563,8 @@ describe('phone menu sheet Recent', () => {
 
         expect(await screen.findByText('New session in this repository')).toBeTruthy()
         expect(screen.queryByText('Open in new tab')).toBeNull()
+        // a new touch counts at once
+        fireEvent.pointerDown(screen.getByText('Open pull request'))
         fireEvent.click(screen.getByText('Open pull request'))
         await waitFor(() =>
             expect(open).toHaveBeenCalledWith(

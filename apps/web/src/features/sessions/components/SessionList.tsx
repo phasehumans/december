@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import React, { useCallback, useState, useEffect, useMemo } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useNavigationType } from 'react-router-dom'
 
 import { ARCHIVE_UNDO_MS } from '../hooks/useSessionActions'
 import { useSessionDialogs } from '../hooks/useSessionDialogs'
@@ -36,6 +36,10 @@ import { useTimedMessage } from '@/shared/lib/useTimedMessage'
 /** ms after the last key before the search goes to the server */
 const SEARCH_DELAY_MS = 250
 
+// where the user left the list. back from a session shows it again (B3-A); a new visit starts
+// at the top with every session
+const listPlace = { top: 0, status: 'all' as 'all' | 'running', search: '' }
+
 export const SessionList: React.FC<{
     onOpenProject: (projectId: string) => void
 }> = ({ onOpenProject }) => {
@@ -50,9 +54,14 @@ export const SessionList: React.FC<{
     }, [isAuthRestored, isAuthenticated, navigate])
 
     const [menuOpenId, setMenuOpenId] = useState<string | null>(null)
-    const [searchQuery, setSearchQuery] = useState('')
+    // read once: a sheet that closes over the list is a back step too
+    const cameBack = useNavigationType() === 'POP'
+    const [firstPlace] = useState(() =>
+        cameBack ? { ...listPlace } : { top: 0, status: 'all' as const, search: '' }
+    )
+    const [searchQuery, setSearchQuery] = useState(firstPlace.search)
     // the server search waits until typing stops, so each letter does not send a request
-    const [serverSearch, setServerSearch] = useState('')
+    const [serverSearch, setServerSearch] = useState(firstPlace.search.trim())
     useEffect(() => {
         const timer = setTimeout(() => setServerSearch(searchQuery.trim()), SEARCH_DELAY_MS)
         return () => clearTimeout(timer)
@@ -64,7 +73,11 @@ export const SessionList: React.FC<{
         setView(merged)
         writeSessionsView(merged)
     }
-    const [statusFilter, setStatusFilter] = useState<'all' | 'running'>('all')
+    const [statusFilter, setStatusFilter] = useState<'all' | 'running'>(firstPlace.status)
+    useEffect(() => {
+        listPlace.status = statusFilter
+        listPlace.search = searchQuery
+    }, [statusFilter, searchQuery])
     const queryClient = useQueryClient()
 
     const queryFilters = useMemo(() => {
@@ -321,15 +334,26 @@ export const SessionList: React.FC<{
         onOpenProject(id)
     }
 
+    const scrollRef = React.useRef<HTMLDivElement | null>(null)
+    const isPlacedRef = React.useRef(false)
+    React.useLayoutEffect(() => {
+        if (isInitialLoading || isPlacedRef.current || !scrollRef.current) return
+        isPlacedRef.current = true
+        scrollRef.current.scrollTop = firstPlace.top
+        listPlace.top = firstPlace.top
+    }, [isInitialLoading, firstPlace])
+
     if (!isAuthRestored || !isAuthenticated) {
         return null
     }
 
     return (
         <div
+            ref={scrollRef}
             className="relative h-full w-full flex-1 overflow-y-auto bg-background font-sans no-scrollbar"
             onScroll={(e) => {
                 const target = e.currentTarget
+                listPlace.top = target.scrollTop
                 if (
                     target.scrollHeight - target.scrollTop - target.clientHeight < 150 &&
                     hasNextPage &&

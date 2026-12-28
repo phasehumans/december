@@ -38,7 +38,7 @@
     "shortcuts": [
         {
             "name": "New session",
-            "url": "/",
+            "url": "/?new",
             "icons": [
                 { "src": "/assets/app-icon-192.png", "sizes": "192x192", "type": "image/png" }
             ]

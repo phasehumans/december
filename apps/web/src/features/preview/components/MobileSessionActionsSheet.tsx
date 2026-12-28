@@ -411,6 +411,7 @@ export const MobileSessionActionsSheet: React.FC<MobileSessionActionsSheetProps>
             isOpen={isOpen}
             onClose={onClose}
             onBack={handleBack}
+            depth={level === 'root' ? 1 : 2}
             header={header}
             ariaLabel="Session actions"
         >

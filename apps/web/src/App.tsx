@@ -21,6 +21,7 @@ import { SuperCrewCard } from './features/supercrew/components/SuperCrewCard'
 
 import { useAppStore } from '@/app/store'
 import { getViewForPath, isAppPath } from '@/app/types'
+import { OPEN_LOADER_DELAY_MS } from '@/features/sessions/hooks/useSessionController'
 import { LogoLoader } from '@/shared/components/ui/LogoLoader'
 import { getWebUrl } from '@/shared/config/env'
 import { isInstalledApp } from '@/shared/lib/installApp'
@@ -65,9 +66,6 @@ const LazySuperCrewModal: React.FC = () => {
         </React.Suspense>
     )
 }
-
-/** opening a session faster than this shows no loader, so the screen does not blink */
-const OPEN_LOADER_DELAY_MS = 300
 
 const App: React.FC = () => {
     const {

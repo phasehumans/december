@@ -334,6 +334,7 @@ export function ViewMenu<T extends string>({
                         setOpenList(null)
                         return true
                     }}
+                    depth={openList ? 2 : 1}
                     ariaLabel="Sort and filter"
                     header={
                         activeList ? (

@@ -29,6 +29,7 @@ import { NEW_SESSION_REQUEST_EVENT, OPEN_SESSION_EVENT } from '@/shared/lib/appE
 import { isInstalledApp } from '@/shared/lib/installApp'
 import { closePageSocket } from '@/shared/lib/pageSocket'
 import { resetUserQueryCache } from '@/shared/lib/query-cache'
+import { rememberOpenSession } from '@/shared/lib/resumeSession'
 import {
     clearLoggedInCookie,
     hasLoggedInCookie,
@@ -424,6 +425,18 @@ export const useAppController = () => {
         }
         closeOpenSessionRef.current()
     }, [location.key, location.pathname, navigationType, navigate])
+
+    // the installed app: the open session is saved when the app goes to the background (V2-A)
+    React.useEffect(() => {
+        const onHide = () => {
+            if (document.visibilityState !== 'hidden') return
+            const { activeProjectId: openId } = useAppStore.getState()
+            const isOnSession = getViewForPath(window.location.pathname) === 'project'
+            rememberOpenSession(isOnSession ? openId : null)
+        }
+        document.addEventListener('visibilitychange', onHide)
+        return () => document.removeEventListener('visibilitychange', onHide)
+    }, [])
 
     // a new session started on home gets its own history entry once it has an id, so a
     // back swipe from it returns to home

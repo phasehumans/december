@@ -2,7 +2,9 @@ import { ArrowUpRight, ChevronRight } from 'lucide-react'
 import React from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
+import { useAppStore } from '@/app/store'
 import { useAdminPath } from '@/features/profile/hooks/useAdminPath'
+import { FROM_SETTINGS_SHEET } from '@/features/profile/lib/settingsSheet'
 import { isTeamsEnabled } from '@/features/profile/lib/teams'
 import { SheetRow, useBottomSheet } from '@/shared/components/ui/BottomSheet'
 import { getWebUrl } from '@/shared/config/env'
@@ -38,9 +40,6 @@ interface MobileSettingsLevelProps {
     onSendFeedback: () => void
 }
 
-/** location state of a settings page opened from the Settings level of the menu sheet */
-export const FROM_SETTINGS_SHEET = 'fromSettingsSheet'
-
 export const MobileSettingsLevel: React.FC<MobileSettingsLevelProps> = ({
     isAuthenticated,
     onOpenAuth,
@@ -51,13 +50,16 @@ export const MobileSettingsLevel: React.FC<MobileSettingsLevelProps> = ({
     const adminPath = useAdminPath(isAuthenticated)
     const path = useLocation().pathname
 
-    // the page remembers it came from this list: a back swipe from it opens the list again
-    const openPage = (slug: string) =>
-        closeThen(
-            isAuthenticated
-                ? () => navigate(`/settings/${slug}`, { state: { [FROM_SETTINGS_SHEET]: true } })
-                : onOpenAuth
-        )
+    const setIsSheetOpen = useAppStore((s) => s.setIsMobileSidebarOpen)
+
+    // the page opens on top of the sheet's history entries, so back lands on them and the sheet
+    // opens again on this list. the page first: a sheet that closes with its entries on top
+    // takes them away
+    const openPage = (slug: string) => {
+        if (!isAuthenticated) return closeThen(onOpenAuth)
+        navigate(`/settings/${slug}`, { state: { [FROM_SETTINGS_SHEET]: true } })
+        setIsSheetOpen(false)
+    }
 
     return (
         <div className="flex flex-col pb-1">

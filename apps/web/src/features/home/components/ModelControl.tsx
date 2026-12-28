@@ -557,6 +557,8 @@ export const useModelsLevel = (props: ModelControlProps, onPicked: () => void) =
 
     return {
         title: openGroup ? openGroup.name : 'Model',
+        /** the models of one key are on screen, one step under the keys */
+        isKeyOpen: Boolean(openGroup),
         /** up one step inside the list. false when the list is at its first step */
         back: () => {
             if (!openGroup) return false

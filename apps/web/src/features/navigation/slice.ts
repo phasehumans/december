@@ -18,6 +18,8 @@ export interface NavigationSlice {
      * the install steps
      */
     mobileSheetStart: MobileSheetStart
+    /** the levels to open the sheet with, when back lands on it. null: only the start level */
+    mobileSheetLevels: string[] | null
     importState: {
         status: 'idle' | 'loading' | 'failed' | 'ready'
         message?: string | null
@@ -28,7 +30,7 @@ export interface NavigationSlice {
     setIsSuperCrewOpen: (isOpen: boolean) => void
     setIsSuperCrewModalOpen: (isOpen: boolean) => void
     setCornerCardHeight: (height: number) => void
-    openMobileSheet: (start: MobileSheetStart) => void
+    openMobileSheet: (start: MobileSheetStart, levels?: string[]) => void
     setImportState: (state: NavigationSlice['importState']) => void
     setProjectType: (type: NavigationSlice['projectType']) => void
 }
@@ -40,6 +42,7 @@ export const createNavigationSlice: StateCreator<NavigationSlice> = (set) => ({
     isSuperCrewModalOpen: false,
     cornerCardHeight: 0,
     mobileSheetStart: 'menu',
+    mobileSheetLevels: null,
     importState: { status: 'idle', message: null },
     projectType: 'generated',
     setView: (view) => set({ view }),
@@ -47,7 +50,8 @@ export const createNavigationSlice: StateCreator<NavigationSlice> = (set) => ({
     setIsSuperCrewOpen: (isSuperCrewOpen) => set({ isSuperCrewOpen }),
     setIsSuperCrewModalOpen: (isSuperCrewModalOpen) => set({ isSuperCrewModalOpen }),
     setCornerCardHeight: (cornerCardHeight) => set({ cornerCardHeight }),
-    openMobileSheet: (mobileSheetStart) => set({ mobileSheetStart, isMobileSidebarOpen: true }),
+    openMobileSheet: (mobileSheetStart, levels) =>
+        set({ mobileSheetStart, mobileSheetLevels: levels ?? null, isMobileSidebarOpen: true }),
     setImportState: (importState) => set({ importState }),
     setProjectType: (projectType) => set({ projectType }),
 })

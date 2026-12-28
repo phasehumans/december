@@ -308,6 +308,7 @@ export const ComputerMenu: React.FC<{
                         setLevel('main')
                         return true
                     }}
+                    depth={level === 'main' ? 1 : 2}
                     ariaLabel="Computer"
                     header={
                         level === 'downloads' || levelRow ? (

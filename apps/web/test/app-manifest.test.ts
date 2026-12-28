@@ -53,7 +53,7 @@ describe('the web app manifest', () => {
             shortcut.url,
         ])
         expect(shortcuts).toEqual([
-            ['New session', '/'],
+            ['New session', '/?new'],
             ['Sessions', '/sessions'],
             ['Pull requests', '/pull-requests'],
         ])
