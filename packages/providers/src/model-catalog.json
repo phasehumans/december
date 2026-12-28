@@ -1886,16 +1886,6 @@
                     "id": "mercury-3",
                     "label": "Mercury 3",
                     "contextWindow": 1000000
-                },
-                {
-                    "id": "mercury-2",
-                    "label": "Inception: Mercury 2",
-                    "contextWindow": 128000
-                },
-                {
-                    "id": "mercury-2.5",
-                    "label": "Inception: Mercury 2.5",
-                    "contextWindow": 260000
                 }
             ]
         },
@@ -2402,6 +2392,11 @@
                     "label": "Kimi K2.6",
                     "contextWindow": 262144,
                     "thinking": true
+                },
+                {
+                    "id": "kimi-k3.2-flash",
+                    "label": "Kimi K3.2 Flash",
+                    "contextWindow": 1048576
                 }
             ]
         }

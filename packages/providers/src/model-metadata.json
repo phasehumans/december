@@ -1,6 +1,6 @@
 {
     "source": "models.dev (MIT, github.com/sst/models.dev)",
-    "generated": "2026-12-26",
+    "generated": "2026-12-28",
     "providers": {
         "abacus": {
             "qwen/qwen3.8-flash-next": ["Qwen3.8 Flash Next", 1000000, 21, "2026-08-27"],
@@ -1068,6 +1068,18 @@
             "qwen-3.8-27b": ["Qwen3.8 27B", 131072, 21, "2026-08-14", 7]
         },
         "chutes": {
+            "qwen/qwen3-vl-30b-a3b-instruct-tee": [
+                "Qwen3 VL 30B A3B Instruct TEE",
+                262144,
+                17,
+                "2025-10-04"
+            ],
+            "qwen/qwen3-30b-a3b-instruct-2507-tee": [
+                "Qwen3 30B A3B Instruct 2507 TEE",
+                262144,
+                1,
+                "2025-07-28"
+            ],
             "qwen/qwen3.8-27b-tee": ["Qwen3.8 27B TEE", 262144, 21, "2026-08-14"],
             "qwen/qwen3.8-max-0902": ["Qwen3.8 Max 0902", 1000000, 21, "2026-09-02"],
             "qwen/qwen3.6-27b-tee": ["Qwen3.6 27B TEE", 262144, 21, "2026-04-22"],
@@ -1076,6 +1088,8 @@
             "qwen/qwen3.8-flash": ["Qwen3.8 Flash", 1000000, 21, "2026-08-26", 11],
             "qwen/qwen4-35b-a3b-tee": ["Qwen4 35B A3B TEE", 1048576, 21, "2026-12-04", 13],
             "qwen/qwen3.5-27b-tee": ["Qwen3.5 27B TEE", 262144, 21, "2026-02-23"],
+            "qwen/qwen3-coder-next-tee": ["Qwen3 Coder Next TEE", 262144, 1, "2026-02-03"],
+            "openai/gpt-oss-120b-tee": ["GPT OSS 120B TEE", 131072, 5, "2025-08-05", 7],
             "coder3101/gemma-4-31b-it-heretic-tee": [
                 "Gemma 4 31B IT Heretic TEE",
                 131072,
@@ -1084,6 +1098,12 @@
             ],
             "google/gemma-4-31b-turbo-tee": ["gemma 4 31B turbo TEE", 131072, 21, "2026-04-02"],
             "google/gemma-4-26b-a4b-it-tee": ["Gemma 4 26B A4B IT TEE", 262144, 21, "2026-04-02"],
+            "mistralai/mistral-nemo-instruct-2407-tee": [
+                "Mistral Nemo Instruct 2407 TEE",
+                131072,
+                1,
+                "2024-07-18"
+            ],
             "sn120/sn120-i-9b-tee": ["SN120 I 9B TEE", 262144, 21, "2026-12-18"],
             "orcarouter/qwen3.8-27b-uncensored-tee": [
                 "Qwen3.8 27B Uncensored TEE",
@@ -1155,6 +1175,7 @@
                 "2026-12-14",
                 21
             ],
+            "deepseek-ai/deepseek-v3.2-tee": ["DeepSeek V3.2 TEE", 163840, 5, "2025-12-01"],
             "deepseek-ai/deepseek-v4.1-flash-1017": [
                 "DeepSeek V4.1 Flash 1017",
                 1000000,
@@ -1163,6 +1184,13 @@
                 21
             ],
             "deepseek-ai/deepseek-v4-pro": ["DeepSeek V4 Pro", 1000000, 5, "2026-04-24", 20],
+            "meta/muse-glimmer-1.5-30b-tee": [
+                "Muse Glimmer 1.5 30B TEE",
+                1048576,
+                21,
+                "2026-12-18",
+                15
+            ],
             "tencent/hy4.1-flash-tee": ["Hy4.1 Flash TEE", 1048576, 21, "2026-12-24", 4],
             "moonshotai/kimi-k2.7-code": ["Kimi K2.7 Code", 262144, 21, "2026-06-12"],
             "moonshotai/kimi-k3.1-pro-tee": ["Kimi K3.1 Pro TEE", 1048576, 21, "2026-10-23", 21],
@@ -1249,7 +1277,7 @@
             "@cf/deepseek-ai/deepseek-v4.1-flash-1017": [
                 "DeepSeek V4.1 Flash 1017",
                 1048576,
-                21,
+                29,
                 "2026-10-17",
                 21
             ],
@@ -1587,6 +1615,7 @@
             "openai/gpt-oss-20b": ["GPT OSS 20B", 131072, 5, "2025-08-05", 7],
             "openai/gpt-oss-120b": ["GPT OSS 120B", 131072, 5, "2025-08-05", 7],
             "radixark/daisyrose-27b": ["DaisyRose-27B", 262144, 21, "2026-11-18", 11],
+            "inclusionai/ling-3.3-flash": ["Ling 3.3 Flash", 262144, 21, "2026-12-26"],
             "inclusionai/ling-3.2-flash": ["Ling 3.2 Flash", 262144, 21, "2026-11-05"],
             "inclusionai/lingsante-3.1-air-vl": ["LingSante 3.1 Air VL", 131072, 21, "2026-11-19"],
             "google/gemma-3-27b-it": ["Gemma 3 27B IT", 131072, 17, "2025-03-12"],
@@ -2300,6 +2329,13 @@
                 "2026-08-03",
                 11
             ],
+            "accounts/fireworks/routers/glm-5p4-spot": [
+                "GLM-5.4 Spot",
+                1048573,
+                21,
+                "2026-11-23",
+                21
+            ],
             "accounts/fireworks/routers/kimi-k3-spot": [
                 "Kimi K3 Spot",
                 1048576,
@@ -2373,7 +2409,6 @@
         },
         "friendli": {
             "google/gemma-4-31b-it": ["Gemma 4 31B IT", 262144, 21, "2026-04-02"],
-            "zai-org/glm-5.2": ["GLM-5.2", 1048576, 5, "2026-06-16", 20],
             "zai-org/glm-5.3-flash": ["GLM-5.3-Flash", 1048576, 21, "2026-08-26", 21],
             "zai-org/glm-5.4": ["GLM-5.4", 1048576, 21, "2026-11-23", 21],
             "zai-org/glm-5.3": ["GLM-5.3", 1048576, 5, "2026-08-14", 21]
@@ -2521,12 +2556,6 @@
             ],
             "qwen/qwen2.5-vl-72b-instruct": ["Qwen2.5-VL 72B Instruct", 128000, 18, "2025-01-26"],
             "qwen/qwen3.6-35b-a3b": ["Qwen3.6 35B-A3B", 262144, 21, "2026-04-17"],
-            "qwen/qwen3-30b-a3b-instruct-2507": [
-                "Qwen3 30B-A3B Instruct 2507",
-                262144,
-                1,
-                "2025-07-28"
-            ],
             "qwen/qwen3-next-80b-a3b-instruct": ["Qwen3-Next-80B-A3B-Instruct", 262144, 1],
             "qwen/qwen3-coder-480b-a35b-instruct": [
                 "Qwen3-Coder 480B-A35B Instruct",
@@ -2840,6 +2869,7 @@
             "mistral-small-2603": ["Mistral Small 4", 262144, 21, "2026-03-16", 4]
         },
         "moonshot": {
+            "kimi-k3.2-flash": ["Kimi K3.2 Flash", 1048576, 21, "2026-12-22", 31],
             "kimi-k3.1-pro-highspeed": ["Kimi K3.1 Pro Highspeed", 1048576, 21, "2026-10-23", 21],
             "kimi-k2.6": ["Kimi K2.6", 262144, 29, "2026-04-20"],
             "kimi-k2.7-code": ["Kimi K2.7 Code", 262144, 29, "2026-06-12"],
@@ -2848,6 +2878,7 @@
             "kimi-k3.1-pro": ["Kimi K3.1 Pro", 1048576, 21, "2026-10-23", 21]
         },
         "moonshot-cn": {
+            "kimi-k3.2-flash": ["Kimi K3.2 Flash", 1048576, 21, "2026-12-22", 31],
             "kimi-k3.1-pro-highspeed": ["Kimi K3.1 Pro Highspeed", 1048576, 21, "2026-10-23", 21],
             "kimi-k2.6": ["Kimi K2.6", 262144, 29, "2026-04-20"],
             "kimi-k2.7-code": ["Kimi K2.7 Code", 262144, 29, "2026-06-12"],
@@ -3044,6 +3075,7 @@
             "inclusionai/ling-3.0-flash": ["Ling 3.0 Flash", 262144, 5, "2026-07-23"],
             "inclusionai/ling-3.0-flash-vl": ["Ling 3.0 Flash VL", 262144, 21, "2026-09-10"],
             "inclusionai/ling-3.1-flash": ["Ling 3.1 Flash 1019", 1000000, 5, "2026-10-30"],
+            "inclusionai/ling-3.3-flash": ["Ling 3.3 Flash", 1000000, 21, "2026-12-26"],
             "microsoft/wizardlm-2-8x22b": ["WizardLM 2 8x22B", 65535, 2, "2024-04-15"],
             "meta-llama/llama-4-scout-17b-16e-instruct": [
                 "Llama 4 Scout 17B Instruct",
@@ -3515,6 +3547,7 @@
             "openai/gpt-5.2-pro": ["GPT-5.2 Pro", 400000, 21, "2025-12-11", 14],
             "openai/gpt-6.2-astra-pro": ["GPT-6.2 Astra Pro", 1050000, 21, "2026-11-17", 31],
             "openai/gpt-4o-2024-05-13": ["GPT-4o (2024-05-13)", 128000, 25, "2024-05-13"],
+            "openai/gpt-oss-120b:tee": ["gpt-oss-120b (TEE)", 131072, 5, "2025-08-05", 7],
             "openai/gpt-4o-mini-2024-07-18": ["GPT-4o-mini (2024-07-18)", 128000, 17, "2024-07-18"],
             "openai/gpt-5.4": ["GPT-5.4", 1050000, 21, "2026-03-05", 15],
             "openai/gpt-6-astra-pro": ["GPT-6 Astra Pro", 1050000, 21, "2026-09-04", 31],
@@ -3687,6 +3720,7 @@
             ],
             "mistralai/voxtral-small-24b-2507": ["Voxtral Small 24B 2507", 32768, 1, "2025-07-15"],
             "mistralai/mistral-large-4-0": ["Mistral Large 4", 1048576, 21, "2026-10-05", 7],
+            "mistralai/mistral-nemo:tee": ["Mistral Nemo (TEE)", 131072, 1, "2024-07-18"],
             "mistralai/mistral-small-3.1-24b-instruct": [
                 "Mistral Small 3.1 24B",
                 128000,
@@ -3749,6 +3783,7 @@
                 21
             ],
             "deepseek/deepseek-chat": ["DeepSeek Chat", 163840, 1, "2025-12-01"],
+            "deepseek/deepseek-v3.2:tee": ["DeepSeek V3.2 (TEE)", 163840, 5, "2025-12-01"],
             "deepseek/deepseek-v4.1-flash-1214": [
                 "DeepSeek V4.1 Flash 1214",
                 1048576,
@@ -3952,6 +3987,12 @@
             ],
             "qwen/qwen3.8-omni-flash": ["Qwen3.8 Omni Flash", 1000000, 21, "2026-09-17"],
             "qwen/qwen3.5-397b-a17b": ["Qwen3.5 397B-A17B", 262144, 21, "2026-02-15"],
+            "qwen/qwen3-30b-a3b-instruct-2507:tee": [
+                "Qwen3 30B A3B Instruct 2507 (TEE)",
+                262144,
+                1,
+                "2025-07-28"
+            ],
             "qwen/qwen3-235b-a22b-2507": ["Qwen3 235B A22B Instruct 2507", 262144, 1, "2025-07-21"],
             "qwen/qwen4-35b-a3b:tee": ["Qwen4 35B A3B (TEE)", 1048576, 21, "2026-12-04", 13],
             "qwen/qwen3-vl-235b-a22b-instruct": [
@@ -3962,6 +4003,7 @@
             ],
             "qwen/qwen3.5-9b": ["Qwen3.5 9B", 262144, 21, "2026-02-23"],
             "qwen/qwen3.7-max": ["Qwen3.7 Max", 1000000, 5, "2026-05-21"],
+            "qwen/qwen3-coder-next:tee": ["Qwen3 Coder Next (TEE)", 262144, 1, "2026-02-03"],
             "qwen/qwen3-coder-flash": ["Qwen3 Coder Flash", 1000000, 1, "2025-07-28"],
             "qwen/qwen3-32b": ["Qwen3 32B", 131072, 5, "2025-04-28"],
             "qwen/qwen3-30b-a3b": ["Qwen3 30B A3B", 40960, 5, "2025-04-28"],
@@ -3989,6 +4031,12 @@
             "qwen/qwen3.8-flash": ["Qwen3.8 Flash", 1000000, 21, "2026-08-26"],
             "qwen/qwen3.5-27b": ["Qwen3.5 27B", 262144, 21, "2026-02-23"],
             "qwen/qwen3.5-plus-02-15": ["Qwen3.5 Plus 2026-02-15", 1000000, 21, "2026-02-16"],
+            "qwen/qwen3-vl-30b-a3b-instruct:tee": [
+                "Qwen3 VL 30B A3B Instruct (TEE)",
+                262144,
+                17,
+                "2025-10-04"
+            ],
             "qwen/qwen3-14b": ["Qwen3 14B", 40960, 5, "2025-04-28"],
             "qwen/qwen3.5-flash-02-23": ["Qwen3.5-Flash", 1000000, 21, "2026-02-25"],
             "~moonshotai/kimi-pro-latest:tee": [
@@ -3999,7 +4047,6 @@
                 21
             ],
             "~moonshotai/kimi-latest": ["Kimi Latest", 1048576, 21, "2026-04-27", 21],
-            "~moonshotai/kimi-latest:tee": ["Kimi Latest (TEE)", 1048576, 21, "2026-04-27", 21],
             "~moonshotai/kimi-pro-latest": ["Kimi Pro Latest", 1048576, 21, "2026-11-30", 21],
             "motif-technologies/motif-3": ["Motif 3", 262144, 5, "2026-11-02"],
             "thinkingmachines/inkling-2-small:tee": [
@@ -4022,7 +4069,7 @@
             "inclusionai/lingsante-3.1-air-vl": ["LingSante 3.1 Air VL", 131072, 29, "2026-11-19"],
             "inclusionai/ling-3.2-air": ["Ling 3.2 Air", 262144, 21, "2026-11-24"],
             "inclusionai/ling-3.1-flash": ["Ling 3.1 Flash", 1048576, 5, "2026-09-29"],
-            "inclusionai/ling-3.2-flash": ["Ling 3.2 Flash", 262144, 21, "2026-11-05"],
+            "inclusionai/ling-3.2-flash": ["Ling 3.2 Flash", 262144, 29, "2026-11-05"],
             "prime-intellect/intellect-4:free": [
                 "INTELLECT-4 (free)",
                 1048576,
@@ -4089,12 +4136,14 @@
             "meta/muse-spark-1.3": ["Muse Spark 1.3", 1048576, 21, "2026-09-02", 31],
             "meta/muse-spark-1.1": ["Muse Spark 1.1", 1048576, 21, "2026-04-08", 15],
             "meta/muse-glimmer-30b": ["Muse Glimmer 30B", 131072, 21, "2026-08-10", 15],
+            "meta/muse-glimmer-1.5:tee": ["Muse Glimmer 1.5 (TEE)", 1048576, 21, "2026-12-18", 15],
             "meta/muse-glimmer-1.5": ["Muse Glimmer 1.5", 1048576, 21, "2026-12-18", 15],
             "meta/muse-ember": ["Muse Ember", 1048576, 21, "2026-11-09", 31],
             "meta/muse-spark-open": ["Muse Spark Open", 1048576, 21, "2026-10-15", 15],
             "meta/muse-ember-1.1": ["Muse Ember 1.1", 1048576, 21, "2026-12-08", 31],
             "meta/muse-wonder": ["Muse Wonder", 1048576, 21, "2026-10-12", 31],
             "meta/muse-spark-1.2": ["Muse Spark 1.2", 1048576, 21, "2026-08-05", 15],
+            "tencent/hy4.1-flash:tee": ["Hy4.1 flash (TEE)", 1048576, 21, "2026-12-24", 4],
             "tencent/hy-mt2-1.8b": ["Hy-MT2-1.8B", 8192, 2, "2026-05-21"],
             "tencent/hy-mt2-7b": ["Hy-MT2-7B", 8192, 2, "2026-05-21"],
             "tencent/hy4-flash": ["Hy4 flash", 1048576, 21, "2026-11-16"],
@@ -4117,7 +4166,6 @@
             "moonshotai/kimi-k2.7-code": ["Kimi K2.7 Code", 262144, 21, "2026-06-12"],
             "moonshotai/kimi-k3": ["Kimi K3", 1048576, 21, "2026-07-16", 21],
             "moonshotai/kimi-k3.1-pro": ["Kimi K3.1 Pro", 1048576, 21, "2026-10-23", 21],
-            "moonshotai/kimi-k3:tee": ["Kimi K3 (TEE)", 1048576, 21, "2026-07-16", 21],
             "inference-net/schematron-v2-small": ["Schematron V2 Small", 128000, 2, "2026-04-16"],
             "inference-net/schematron-v2-turbo": ["Schematron V2 Turbo", 128000, 2, "2026-04-16"]
         },
@@ -5014,7 +5062,6 @@
             "openai-gpt-56-luna-pro": ["GPT-5.6 Luna Pro", 1000000, 21, "2026-07-09", 31],
             "openai-gpt-55": ["GPT-5.5", 1000000, 21, "2026-04-23", 15],
             "deepseek-v4-pro-0813": ["DeepSeek V4 Pro 0813", 1000000, 5, "2026-08-13", 21],
-            "deepseek-v4-pro": ["DeepSeek V4 Pro", 1000000, 13, "2026-04-24", 7],
             "gemini-4-hydrogen": ["Gemini 4 Hydrogen", 1000000, 21, "2026-11-12", 15],
             "deepseek-v4-1-flash-1017": [
                 "DeepSeek v4.1 Flash (1017)",
@@ -5132,7 +5179,6 @@
             "mistral/mistral-medium-3.5": ["Mistral Medium Latest", 262144, 21, "2026-04-28", 4],
             "fireworks/ember-1": ["Ember-1", 1048576, 21, "2026-09-22", 7],
             "particle/particle-1": ["Particle-1", 1048576, 21, "2026-10-28", 21],
-            "inception/mercury-3": ["Mercury 3", 1000000, 13, "2026-10-19", 7],
             "openai/gpt-5.1-thinking": ["GPT 5.1 Thinking", 400000, 21, "2025-11-12", 7],
             "openai/gpt-5": ["GPT-5", 400000, 21, "2025-08-07", 7],
             "openai/gpt-5.6-luna-fast": ["GPT 5.6 Luna (Fast)", 1050000, 21, "2026-07-09", 31],
@@ -5243,7 +5289,7 @@
                 "2026-10-06",
                 6
             ],
-            "google/gemini-4-neon-fast": ["Gemini 4 Neon (Fast)", 1000000, 21, "2026-11-18", 15],
+            "google/gemini-4-neon-fast": ["Gemini 4 Neon (Fast)", 1048576, 21, "2026-11-18", 15],
             "google/gemini-3.5-flash-lite": ["Gemini 3.5 Flash Lite", 1000000, 21, "2026-07-21", 7],
             "google/gemini-3.1-flash-lite": ["Gemini 3.1 Flash Lite", 1000000, 21, "2026-05-07", 7],
             "google/gemini-3.1-flash-lite-image": [
@@ -5263,7 +5309,7 @@
             "google/gemini-2.5-flash-lite": ["Gemini 2.5 Flash Lite", 1048576, 21, "2025-07-22", 7],
             "google/gemini-helium": ["Gemini Helium", 1048576, 21, "2026-12-18", 15],
             "google/gemini-4-hydrogen": ["Gemini 4 Hydrogen", 1000000, 21, "2026-11-12", 15],
-            "google/gemini-4-neon": ["Gemini 4 Neon", 1000000, 21, "2026-11-18", 15],
+            "google/gemini-4-neon": ["Gemini 4 Neon", 1048576, 21, "2026-11-18", 15],
             "google/gemini-2.5-pro": ["Gemini 2.5 Pro", 1048576, 21, "2025-06-17", 7],
             "google/gemini-3.8-flash": ["Gemini 3.8 Flash", 1000000, 21, "2026-09-02", 7],
             "google/gemma-4-31b-it": ["Gemma 4 31B IT", 256000, 21, "2026-04-02"],
@@ -5470,13 +5516,6 @@
             "anthropic/claude-opus-4.8": ["Claude Opus 4.8", 1000000, 21, "2026-05-28", 31],
             "anthropic/claude-haiku-5.5": ["Claude Haiku 5.5", 1000000, 21, "2026-10-07", 31],
             "anthropic/claude-opus-4.7": ["Claude Opus 4.7", 1000000, 21, "2026-04-16", 31],
-            "anthropic/claude-opus-4.8-fast": [
-                "Claude Opus 4.8 (Fast)",
-                1000000,
-                21,
-                "2026-05-28",
-                31
-            ],
             "anthropic/claude-fable-5": ["Claude Fable 5", 1000000, 21, "2026-06-09", 31],
             "anthropic/claude-opus-5.6": ["Claude Opus 5.6", 1000000, 21, "2026-12-21", 31],
             "anthropic/claude-fable-5.2": ["Claude Fable 5.2", 1000000, 21, "2026-11-09", 31],
@@ -5581,7 +5620,7 @@
             "tencent/hy4-flash": ["Tencent Hy4 Flash", 262144, 21, "2026-11-16", 7],
             "tencent/hy4": ["Tencent Hy4", 1048576, 21, "2026-11-04", 4],
             "tencent/hy4-preview": ["Tencent Hy4 Preview", 1024000, 5, "2026-08-28", 4],
-            "tencent/hy4.1-flash": ["Tencent Hy4.1 Flash", 1024000, 21, "2026-12-24", 4],
+            "tencent/hy4.1-flash": ["Tencent Hy4.1 Flash", 1048576, 21, "2026-12-24", 4],
             "tencent/hy3": ["Hy3", 262144, 5, "2026-07-06", 5],
             "xiaomi/mimo-v2.6-pro": ["MiMo V2.6 Pro", 1048576, 21, "2026-09-22", 7],
             "xiaomi/mimo-v2.6-pro-ultraspeed": [

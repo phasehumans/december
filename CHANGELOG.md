@@ -1,3 +1,20 @@
+## [0.4.30] - 2026-12-28
+
+### Features
+
+- _(web,docs)_ Ui polish review, rounds 1 and 2
+- _(web)_ One connector window, readable logos and phone fixes
+- _(docs)_ Remove the demo video section, raise the hero waves, fit the install box
+- _(tui,cli,docs)_ The thought of the model is the loader line
+- _(web,docs,cli,server)_ Npm-only install, two-step onboarding, landing demo loop
+- _(docs,web)_ The steps section works like december, and phone settings polish
+
+### Bug Fixes
+
+- _(server)_ Say repository and kb in the texts the user reads
+- _(worker)_ A real line for a free computer
+- _(web)_ The phone back button goes up one level and never closes the app with a sheet open
+
 ## [0.4.29] - 2026-12-26
 
 ### Features
@@ -25,7 +42,6 @@
 ### Miscellaneous Tasks
 
 - A deploy waits for ci of the same commit, provider tests run in their own job
-- Merge origin/main
 
 ## [0.4.28] - 2026-12-25
 
@@ -57,7 +73,6 @@
 ### Miscellaneous Tasks
 
 - Use the bun version of package.json in every workflow
-- _(release)_ V0.4.28
 
 ## [0.4.27] - 2026-12-24
 
@@ -101,7 +116,6 @@
 ### Miscellaneous Tasks
 
 - _(docs)_ Better google results, no open source wording
-- _(release)_ V0.4.27
 
 ## [0.4.26] - 2026-12-20
 
@@ -113,7 +127,6 @@
 ### Miscellaneous Tasks
 
 - Release commits authored by trydecember[bot], no ai co-author trailers
-- _(release)_ V0.4.26
 
 ## [0.4.25] - 2026-12-17
 
@@ -138,7 +151,6 @@
 
 - _(sandbox)_ Track the sandbox desktop scripts
 - _(sandbox)_ Mark the sandbox desktop scripts as executable
-- _(release)_ V0.4.25
 
 ## [0.4.24] - 2026-12-14
 
@@ -152,10 +164,6 @@
 - _(editor)_ Real ide features and a look that matches the workspace tabs
 - _(computer)_ Fix connection lost, one computer tab, start/pause, saved logins and recordings
 - _(workspace)_ Computer tab rebuild, new computer desktop, repo git flow and ui fixes
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.4.24
 
 ## [0.4.23] - 2026-12-12
 
@@ -201,7 +209,6 @@
 - _(web)_ Remove the sample auto top-up section from billing (#638)
 - _(docs)_ Update sachin's quote on the landing page
 - _(docs)_ Shorten sachin's quote
-- _(release)_ V0.4.23
 
 ## [0.4.22] - 2026-11-24
 
@@ -242,7 +249,6 @@
 ### Miscellaneous Tasks
 
 - _(server)_ Remove the unused cli-token route
-- _(release)_ V0.4.22
 
 ## [0.4.21] - 2026-11-22
 
@@ -264,10 +270,6 @@
 ### Styling
 
 - _(docs)_ Replace the hatched side gutters with section dividers and darker rails
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.4.21
 
 ## [0.4.20] - 2026-11-21
 
@@ -294,7 +296,6 @@
 ### Miscellaneous Tasks
 
 - _(docs,web,cli)_ Drop (so much) from tagline, use a better coding agent
-- _(release)_ V0.4.20
 
 ## [0.4.19] - 2026-11-18
 
@@ -315,10 +316,6 @@
 ### Testing
 
 - _(docs)_ Match docs nav list with or without trailing semicolon
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.4.19
 
 ## [0.4.18] - 2026-11-13
 
@@ -347,10 +344,6 @@
 
 - _(tui)_ Update thought indicator assertion in message line cache
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.4.18
-
 ## [0.4.17] - 2026-11-07
 
 ### Features
@@ -367,7 +360,6 @@
 
 - _(docs)_ Remove workflows and comparison sections
 - _(docs)_ Remove intelligence section and clean /me social icons
-- _(release)_ V0.4.17
 
 ## [0.4.16] - 2026-11-02
 
@@ -424,10 +416,6 @@
 
 - _(providers)_ Import reasoning support helpers in models test
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.4.16
-
 ## [0.4.15] - 2026-10-26
 
 ### Features
@@ -465,7 +453,6 @@
 ### Miscellaneous Tasks
 
 - _(scripts)_ Add announcement email engine and agent marketing standards
-- _(release)_ V0.4.15
 
 ## [0.4.14] - 2026-10-19
 
@@ -478,10 +465,6 @@
 - _(tui)_ Inline subagent breadcrumb ticker without emojis
 - _(cli)_ Ephemeral side questions via /btw with prompt cache prefix reuse
 - _(cli,tui,agent)_ Reasoning controls, session artifacts viewer, and interactive menus
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.4.14
 
 ## [0.4.13] - 2026-10-18
 
@@ -497,10 +480,6 @@
 ### Documentation
 
 - Simplify tagline to a (so much) better coding agent
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.4.13
 
 ## [0.4.12] - 2026-10-17
 
@@ -521,10 +500,6 @@
 - _(tui)_ Remove redundant /tui command
 - _(tui)_ Simplify diff viewer, remove tabs and comments, and polish navigation
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.4.12
-
 ## [0.4.11] - 2026-10-17
 
 ### Features
@@ -542,10 +517,6 @@
 - _(tui)_ Cleanly restore terminal buffer and clear screen on exit
 - _(cli,tui)_ Add line spacing before login success and fix header memo reactivity on auth change
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.4.11
-
 ## [0.4.10] - 2026-10-16
 
 ### Features
@@ -557,10 +528,6 @@
 ### Documentation
 
 - Update install commands to irm style and separate boxes without comments across all readmes
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.4.10
 
 ## [0.4.9] - 2026-10-13
 
@@ -579,29 +546,17 @@
 
 - _(tui)_ Optimize scrolling, memoization, and input responsiveness for large chats
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.4.9
-
 ## [0.4.8] - 2026-10-10
 
 ### Features
 
 - _(cli)_ Remove standalone install script and update installer references to npm
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.4.8
-
 ## [0.4.7] - 2026-10-10
 
 ### Features
 
 - _(docs)_ Add installer redirects for install.sh and install
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.4.7
 
 ## [0.4.6] - 2026-10-10
 
@@ -611,20 +566,12 @@
 - _(docs,web)_ Clean redundant png assets, add marathi readme, and update landing hero
 - _(docs)_ Update brand blue banner, navbar links, and profile cards
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.4.6
-
 ## [0.4.5] - 2026-10-05
 
 ### Features
 
 - _(cli,tui)_ Add voice input dictation and workspace trust verification
 - _(tools,cli)_ Interactive cdp browser engine and browser_action tool (#506, #509)
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.4.5
 
 ## [0.4.4] - 2026-10-03
 
@@ -645,10 +592,6 @@
 - _(agent)_ Add lsp-client unit tests
 - _(agent)_ Add workspace memory loop integration tests
 - _(cli)_ Add unit tests for lsp and diagnostics in local-operations
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.4.4
 
 ## [0.4.3] - 2026-10-02
 
@@ -673,7 +616,6 @@
 ### Miscellaneous Tasks
 
 - Apply assorted fixes and improvements across workspace
-- _(release)_ V0.4.3
 
 ## [0.4.2] - 2026-09-30
 
@@ -698,20 +640,12 @@
 
 - _(billing)_ Verify billing and usage workflows and expand test coverage
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.4.2
-
 ## [0.4.1] - 2026-09-30
 
 ### Features
 
 - _(cache)_ Implement client and server side caching with redis
 - _(auth)_ Redis session cache, rate limiting, and token auth (#349)
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.4.1
 
 ## [0.4.0] - 2026-09-29
 
@@ -729,19 +663,11 @@
 - _(infra)_ Bind server port 4000 to localhost to restrict direct public access
 - _(ci)_ Hard reset ec2 deployment working tree and bump publish node version
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.4.0
-
 ## [0.3.34] - 2026-09-28
 
 ### Bug Fixes
 
 - _(githubapp)_ Make userid nullable and update provider count to 150+ (#534)
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.3.34
 
 ## [0.3.33] - 2026-09-23
 
@@ -764,20 +690,12 @@
 
 - Update cloud cta on landing page and footer links
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.3.33
-
 ## [0.3.32] - 2026-09-21
 
 ### Features
 
 - _(auth)_ Enforce strict authentication isolation and multi-domain redirects
 - _(env)_ Standardize url env vars to web_url, app_url, and server_url
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.3.32
 
 ## [0.3.31] - 2026-09-20
 
@@ -805,7 +723,6 @@
 - Remove docs from git tracking and add to gitignore
 - _(distribution)_ Standardize on npm distribution and remove curl installer
 - _(env)_ Configure web_url, docs_url, landing_url, and local dev port 2000
-- _(release)_ V0.3.31
 
 ## [0.3.30] - 2026-09-18
 
@@ -828,10 +745,6 @@
 
 - _(cli)_ Provide dynamic provider-aware rate limit notices and simplify thought display
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.3.30
-
 ## [0.3.29] - 2026-09-17
 
 ### Features
@@ -847,10 +760,6 @@
 - _(cli)_ Handle copilot 403 no_copilot_access with clean human error message
 - _(tui)_ Render entire collapsed thought line in uniform grey
 - _(tui,cli)_ Preserve actual measured thought duration on completion
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.3.29
 
 ## [0.3.28] - 2026-09-12
 
@@ -875,10 +784,6 @@
 - _(web)_ Align account skeleton layout 1:1 with real ui and eliminate unwanted scroll
 - _(web)_ Render section titles and descriptive labels as skeletons in settings
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.3.28
-
 ## [0.3.27] - 2026-09-11
 
 ### Features
@@ -902,10 +807,6 @@
 
 - _(cli)_ End-to-end byok provider regression and switching verification (#495)
 - _(cli)_ Isolate test config directory from user home directory
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.3.27
 
 ## [0.3.26] - 2026-09-08
 
@@ -932,10 +833,6 @@
 
 - _(tui)_ Update skills_guide block unit test description
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.3.26
-
 ### Revert
 
 - _(tui)_ Restore collapsible thoughts and ctrl+o toggle (#480)
@@ -953,10 +850,6 @@
 - _(tui)_ Expand command column width with margin and truncate long command names
 - _(cli)_ Enforce active binary verification and shadowing detection during update
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.3.25
-
 ## [0.3.24] - 2026-09-04
 
 ### Bug Fixes
@@ -968,7 +861,6 @@
 ### Miscellaneous Tasks
 
 - Remove justfile and cspell
-- _(release)_ V0.3.24
 
 ## [0.3.23] - 2026-09-04
 
@@ -1001,7 +893,6 @@
 ### Miscellaneous Tasks
 
 - _(platform,web)_ Remove unused import and downloadzip module
-- _(release)_ V0.3.23
 
 ## [0.3.22] - 2026-08-31
 
@@ -1040,7 +931,6 @@
 - Remove standalone pr review and canvas modules to simplify coding agent
 - Remove fake settings stubs, dead modals, and clean diff tokenizer
 - Remove dead canvas subsystem, unrendered session filters, and clean unused web code
-- _(release)_ V0.3.22
 
 ## [0.3.21] - 2026-08-28
 
@@ -1065,25 +955,13 @@
 - _(stream)_ Implement 60fps raf batching and instant scroll anchoring in workspace and search
 - _(stream)_ Add warm socket, raf batching, format cache, and containment
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.3.21
-
 ## [0.3.20] - 2026-08-27
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.3.20
 
 ## [0.3.19] - 2026-08-27
 
 ### Bug Fixes
 
 - _(cli)_ Use scripts/postinstall.js for pre-build compatibility
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.3.19
 
 ## [0.3.18] - 2026-08-26
 
@@ -1099,10 +977,6 @@
 - _(agent)_ Make telemetry flush detached and document error fallback
 - Fix docker files, exclude tests
 - _(e2b,usage)_ Remove python repl and standardize usage on sessionid
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.3.18
 
 ## [0.3.17] - 2026-08-25
 
@@ -1129,15 +1003,7 @@
 - _(tui)_ Refine mcp manager styling and theme conformance
 - _(tui)_ Display mcp command inline in front of server row
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.3.17
-
 ## [0.3.16] - 2026-08-24
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.3.16
 
 ## [0.3.15] - 2026-08-24
 
@@ -1148,10 +1014,6 @@
 ### Bug Fixes
 
 - _(tui)_ Handle double ctrl+c exit globally and abort streaming
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.3.15
 
 ## [0.3.14] - 2026-08-24
 
@@ -1165,10 +1027,6 @@
 
 - _(tui)_ Eliminate cli startup input lag and optimize render pipeline
 - _(web)_ Update mobile workspace screen menu and session insights
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.3.14
 
 ## [0.3.13] - 2026-08-23
 
@@ -1206,7 +1064,6 @@
 - Update gitignore for local deploy notes
 - _(infra)_ Organize nginx reverse proxy config and remove unused bare-metal files
 - _(deploy)_ Add automated ec2 deployment workflow on push to main
-- _(release)_ V0.3.13
 
 ## [0.3.12] - 2026-08-22
 
@@ -1229,10 +1086,6 @@
 - _(web)_ Use server_url directly for proxy target
 - Remove unused docs_url across server, web, and env configs
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.3.12
-
 ## [0.3.11] - 2026-08-21
 
 ### Features
@@ -1242,7 +1095,6 @@
 ### Miscellaneous Tasks
 
 - _(web)_ Configure vercel spa routing and server url
-- _(release)_ V0.3.11
 
 ## [0.3.10] - 2026-08-21
 
@@ -1270,7 +1122,6 @@
 ### Miscellaneous Tasks
 
 - Ignore .december/logs in git, prettier, eslint and handoff archive
-- _(release)_ V0.3.10
 
 ## [0.3.9] - 2026-08-18
 
@@ -1307,7 +1158,6 @@
 ### Miscellaneous Tasks
 
 - _(env)_ Add .env.example with multi-provider llm configuration
-- _(release)_ V0.3.9
 
 ## [0.3.8] - 2026-08-15
 
@@ -1324,10 +1174,6 @@
 - _(workspace)_ Fix workspace stream and ui
 - _(workspace)_ Fix workspace stream and ui (#392)
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.3.8
-
 ## [0.3.7] - 2026-08-13
 
 ### Bug Fixes
@@ -1335,10 +1181,6 @@
 - Update license MIT
 - _(workspace)_ Fix workspace ui and add searchspace
 - _(workspace)_ Fix workspace ui and add searchspace (#380)
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.3.7
 
 ## [0.3.6] - 2026-08-12
 
@@ -1367,20 +1209,12 @@
 
 - _(worker)_ Add extensive unit and mock integration test suites
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.3.6
-
 ## [0.3.5] - 2026-08-10
 
 ### Bug Fixes
 
 - Npm prvenance issue
 - Npm link issue
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.3.5
 
 ## [0.3.4] - 2026-08-10
 
@@ -1409,13 +1243,8 @@
 ### Miscellaneous Tasks
 
 - Add comprehensive build, test, and database entries to .gitignore
-- _(release)_ V0.3.4
 
 ## [0.3.3] - 2026-08-07
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.3.3
 
 ## [0.3.2] - 2026-08-06
 
@@ -1439,33 +1268,13 @@
 - _(auth)_ Add unit and integration tests
 - _(cli)_ Add unit and integration test coverage for server CLI module
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.3.2
-
 ## [0.3.1] - 2026-08-04
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.3.1
 
 ## [0.2.29] - 2026-08-04
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.2.29
-
 ## [0.2.28] - 2026-08-03
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.2.28
-
 ## [0.2.27] - 2026-08-03
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.2.27
 
 ## [0.2.26] - 2026-08-03
 
@@ -1489,10 +1298,6 @@
 - _(providers)_ Add extensive unit test suite for models, OpenAI, and Gemini
 - _(tools,providers)_ Add extensive unit & integration tests and cleanup redundant files
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.2.26
-
 ## [0.2.25] - 2026-08-02
 
 ### Features
@@ -1512,10 +1317,6 @@
 
 - _(runtime)_ Clean removal of legacy firecracker architecture (#313)
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.2.25
-
 ## [0.2.24] - 2026-08-01
 
 ### Features
@@ -1528,10 +1329,6 @@
 
 - Git diffs and codeblocks render
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.2.24
-
 ## [0.2.23] - 2026-07-31
 
 ### Features
@@ -1543,10 +1340,6 @@
 
 - Remove login via december browser mode
 - _(cli)_ Resolve typescript errors in chat hook and device test
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.2.23
 
 ## [0.2.22] - 2026-07-30
 
@@ -1568,10 +1361,6 @@
 ### Styling
 
 - _(tui)_ Update auth banner, success status blocks, and file change indicators
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.2.22
 
 ## [0.2.21] - 2026-07-29
 
@@ -1622,10 +1411,6 @@
 - _(shared)_ Add unit and integration test structure for shared package (#246)
 - Comprehensive unit and integration test architecture across packages (#246, #247, #248, #249) (#250)
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.2.21
-
 ## [0.2.20] - 2026-07-25
 
 ### Features
@@ -1674,10 +1459,6 @@
 - Add testing and environment setup instructions to AGENTS.md
 - Add server module architecture and service layer standards to AGENTS.md
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.2.20
-
 ## [0.2.19] - 2026-07-21
 
 ### Features
@@ -1690,19 +1471,11 @@
 - Extensive test coverage for all cli domains
 - Extensive test coverage for tools and providers
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.2.19
-
 ## [0.2.18] - 2026-07-20
 
 ### Bug Fixes
 
 - _(usage)_ Add usage redirect and .december workspace
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.2.18
 
 ## [0.2.17] - 2026-07-19
 
@@ -1717,10 +1490,6 @@
 
 - _(cli)_ Add test for cli configs and sessions
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.2.17
-
 ## [0.2.16] - 2026-07-18
 
 ### Features
@@ -1732,22 +1501,9 @@
 
 - _(agent/provider)_ Add test to agent and provider
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.2.16
-
 ## [0.2.15] - 2026-07-17
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.2.13
-- _(release)_ V0.2.15
-
 ## [0.2.14] - 2026-07-17
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.2.14
 
 ## [0.2.13] - 2026-07-17
 
@@ -1766,10 +1522,6 @@
 ### Refactor
 
 - _(lint)_ Lint check
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.2.13
 
 ## [0.2.12] - 2026-07-17
 
@@ -1790,10 +1542,6 @@
 ### Refactor
 
 - _(server)_ Migrated from project based to session based
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.2.12
 
 ## [0.2.11] - 2026-07-15
 
@@ -1820,15 +1568,7 @@
 - _(providers)_ Add test to providers, wrap in factory pattern
 - _(tui)_ Add test in tui
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.2.11
-
 ## [0.2.10] - 2026-07-14
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.2.10
 
 ## [0.2.9] - 2026-07-14
 
@@ -1840,7 +1580,6 @@
 ### Miscellaneous Tasks
 
 - Add remaining refactor and formatting changes
-- _(release)_ V0.2.9
 
 ## [0.2.8] - 2026-07-13
 
@@ -1852,10 +1591,6 @@
 ### Bug Fixes
 
 - _(tui)_ Fix chat interface and multi loader (#188)
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.2.8
 
 ## [0.2.7] - 2026-07-12
 
@@ -1870,19 +1605,11 @@
 - _(ui)_ Fix ui and added zustand, fix mobile view (#186)
 - _(tui/cli)_ Refactor bloat and fix quota key err (#187)
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.2.7
-
 ## [0.2.6] - 2026-07-11
 
 ### Bug Fixes
 
 - _(cli)_ Add robust init command and resolve TUI layout bugs
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.2.6
 
 ## [0.2.5] - 2026-07-11
 
@@ -1893,10 +1620,6 @@
 - Grillme cmd
 - Tasks, settings and resume mcd
 - _(cmds)_ Add advance cmds like grill me , settings, hooks, tasks and resume (#185)
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.2.5
 
 ## [0.2.4] - 2026-07-09
 
@@ -1914,10 +1637,6 @@
 
 - Add OpenRouter model fallbacks and restore full tool blocks on resume
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.2.4
-
 ## [0.2.3] - 2026-07-05
 
 ### Features
@@ -1934,21 +1653,9 @@
 
 - _(agent)_ Fix agent loop and esc agent and improve tui #164
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.2.3
-
 ## [0.2.2] - 2026-07-01
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.2.2
-
 ## [0.2.1] - 2026-07-01
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.2.1
 
 ## [0.2.0] - 2026-07-01
 
@@ -1957,19 +1664,11 @@
 - Agent loop and cli iteration
 - _(agent)_ Add agent loop and fix cli iteration #161
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.2.0
-
 ## [0.1.7] - 2026-06-30
 
 ### Bug Fixes
 
 - _(ui)_ Improve sidebar visuals with color change, tooltip, and search #157
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.1.7
 
 ## [0.1.6] - 2026-06-26
 
@@ -1990,20 +1689,12 @@
 - _(canavas/notification/import/profile)_ Add test unit and integration #110
 - Billing module
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.1.6
-
 ## [0.1.5] - 2026-06-22
 
 ### Testing
 
 - _(auth)_ Add auth tests #103
 - _(canvas)_ Added tests #105
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.1.5
 
 ## [0.1.4] - 2026-06-17
 
@@ -2017,20 +1708,12 @@
 
 - _(db)_ Env load err
 
-### Miscellaneous Tasks
-
-- _(release)_ V0.1.4
-
 ## [0.1.3] - 2026-06-16
 
 ### Testing
 
 - _(canvas)_ Fix and tested canvas module
 - _(canvas/integration/upload)_ Fix and tested modules #93
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.1.3
 
 ## [0.1.1] - 2026-06-15
 
@@ -2041,10 +1724,6 @@
 ### Refactor
 
 - _(module)_ Fix types and inline destructure and types files
-
-### Miscellaneous Tasks
-
-- _(release)_ V0.1.1
 
 ## [0.1.0] - 2026-06-14
 
@@ -2292,17 +1971,7 @@
 - Configure git-cliff
 - Add changeset
 - Add release automation
-- _(release)_ V0.1.1
 - Configure .devcontainer and project workspace settings
 - Add ai skills and prompts to .december workspace
 - Add more ai skills and prompts to .december
 - Rename and refine ai skills and prompts
-- _(release)_ V0.2.0
-- _(release)_ V0.2.0
-- _(release)_ V0.2.1
-- _(release)_ V0.2.1
-- _(release)_ V0.2.2
-- _(release)_ V0.3.0
-- _(release)_ V0.3.1
-- _(release)_ V0.1.0
-- _(release)_ V0.1.0

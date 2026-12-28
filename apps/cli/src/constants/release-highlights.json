@@ -1,9 +1,9 @@
 {
-    "version": "0.4.29",
-    "title": "What's New in v0.4.29",
+    "version": "0.4.30",
+    "title": "What's New in v0.4.30",
     "bullets": [
-        "One page socket, account memory and skills, /cloud, time worked, vertex us and eu",
-        "All skills page, git-guardrails and using-december-skills"
+        "Ui polish review, rounds 1 and 2",
+        "One connector window, readable logos and phone fixes"
     ],
     "url": "https://trydecember.com/docs/changelog"
 }
