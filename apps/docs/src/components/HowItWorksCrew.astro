@@ -9,7 +9,10 @@
 // HowItWorksMock starts 61 px from the top of its 475 px stage, so its edge is 12.84% down.
 //
 // The people are a decoration: screen readers skip them. They load when the picture is near the
-// screen, move only while they are on the screen, and are still with reduced motion.
+// screen, and move only while they are on the screen. When the picture comes on the screen the people
+// and the window below them (src/lib/steps-window.ts) do the work of the step one time. Then the
+// window stays complete, and the people only blink and look around. With reduced motion, or without
+// the script, the picture is complete from the start.
 
 import { HEAD_X, STAGE_H, STAGE_W, STEP_CREW, type CrewStep } from '../lib/steps-crew';
 
@@ -29,24 +32,32 @@ const { step } = Astro.props;
   <canvas class="absolute inset-0 h-full w-full"></canvas>
   {STEP_CREW[step].map(({ name, x }) => (
     <span
-      class="pointer-events-none absolute -translate-x-1/2 whitespace-nowrap rounded-full bg-[#171717] px-[5px] sm:px-[7px] text-[10.5px] leading-[15px] sm:text-[12px] sm:leading-[17px] font-medium text-[#ededef]"
+      class="pointer-events-none absolute -translate-x-1/2 whitespace-nowrap border border-[#d6e6fd] bg-white px-[4px] sm:px-[6px] font-mono text-[10px] leading-[14px] sm:text-[11px] sm:leading-[17px] font-medium text-[#090a0f]"
       style={`left: calc(var(--s) * ${x + HEAD_X}px); bottom: calc(var(--s) * 65px);`}
     >{name}</span>
   ))}
 </div>
 
 <script>
-  import { LOOP_S, STAGE_H, STAGE_W, STILL_S, drawStep, type CrewStep } from '../lib/steps-crew';
+  import { STAGE_H, STAGE_W, STEP_TIME, drawStep, type CrewStep } from '../lib/steps-crew';
+  import { createStepWindow, type StepWindow } from '../lib/steps-window';
 
   const ART_URL = '/illustrations/steps-crew.webp';
-  /** each picture starts at another moment, so they do not all do the same */
-  const START_STEP_S = 1.7;
+  /** the people of each picture blink at another moment */
+  const ALIVE_STEP_S = 1.7;
+  /** how much of the picture is on the screen when the work starts */
+  const START_VISIBLE = 0.45;
 
   interface Actor {
     root: HTMLElement;
     ctx: CanvasRenderingContext2D;
     step: CrewStep;
+    /** the picture the people sit on */
+    panel: Element | null;
+    window: StepWindow | null;
     seconds: number;
+    alive: number;
+    started: boolean;
     mouseX: number | null;
     labelHalf: number[];
     visible: boolean;
@@ -72,12 +83,23 @@ const { step } = Astro.props;
       const ctx = root.querySelector('canvas')?.getContext('2d');
       if (!ctx) return [];
       const step = root.dataset.stepsCrew as CrewStep;
-      return [{ root, ctx, step, seconds: i * START_STEP_S, mouseX: null, labelHalf: [], visible: false }];
+      const picture = root.parentElement?.querySelector<HTMLElement>('[data-steps-window]');
+      return [{
+        root, ctx, step,
+        panel: root.previousElementSibling,
+        window: picture ? createStepWindow(picture, STEP_TIME[step].end) : null,
+        seconds: 0, alive: i * ALIVE_STEP_S, started: false,
+        mouseX: null, labelHalf: [], visible: false,
+      }];
     });
 
     const draw = (actor: Actor) => {
-      const { ctx, step, seconds, mouseX, labelHalf } = actor;
-      drawStep(ctx, art, { step, seconds: calm.matches ? STILL_S : seconds, mouseX, labelHalf });
+      const { ctx, step, window: picture, mouseX, labelHalf } = actor;
+      const { end } = STEP_TIME[step];
+      const seconds = calm.matches ? end : actor.seconds;
+      // 3 s: nobody blinks
+      drawStep(ctx, art, { step, seconds, alive: calm.matches ? 3 : actor.alive, mouseX, labelHalf });
+      picture?.show(seconds);
     };
 
     // The canvas has whole screen pixels for each art pixel. On phones the art is made smaller, so
@@ -100,7 +122,8 @@ const { step } = Astro.props;
       last = now;
       const onScreen = actors.filter(({ visible }) => visible);
       onScreen.forEach((actor) => {
-        actor.seconds = (actor.seconds + passed) % LOOP_S;
+        actor.alive += passed;
+        if (actor.started) actor.seconds = Math.min(STEP_TIME[actor.step].end, actor.seconds + passed);
         draw(actor);
       });
       frame = onScreen.length > 0 && !calm.matches ? requestAnimationFrame(run) : 0;
@@ -141,6 +164,17 @@ const { step } = Astro.props;
       });
       wake();
     });
+    const working = new IntersectionObserver(
+      (entries) => {
+        entries.forEach(({ target, isIntersecting }) => {
+          const actor = actors.find(({ panel }) => panel === target);
+          if (!actor || !isIntersecting) return;
+          actor.started = true;
+          working.unobserve(target);
+        });
+      },
+      { threshold: START_VISIBLE }
+    );
     const resized = new ResizeObserver((entries) => {
       entries.forEach(({ target }) => {
         const actor = actors.find(({ root }) => root === target);
@@ -153,6 +187,7 @@ const { step } = Astro.props;
       near.observe(root);
       onScreen.observe(root);
       resized.observe(root);
+      if (actor.panel) working.observe(actor.panel);
       // A person waves when the mouse is on them. A finger that scrolls the page does not count.
       root.addEventListener(
         'pointermove',
@@ -171,6 +206,7 @@ const { step } = Astro.props;
       cleanup.abort();
       near.disconnect();
       onScreen.disconnect();
+      working.disconnect();
       resized.disconnect();
       cancelAnimationFrame(frame);
       art.onload = null;

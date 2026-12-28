@@ -1,6 +1,8 @@
-import { ArrowUpRight, ChevronRight } from 'lucide-react'
+import { ArrowUpRight } from 'lucide-react'
 import React from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
+
+import { SETTINGS_ICONS } from './settingsIcons'
 
 import { useAppStore } from '@/app/store'
 import { useAdminPath } from '@/features/profile/hooks/useAdminPath'
@@ -10,29 +12,30 @@ import { SheetRow, useBottomSheet } from '@/shared/components/ui/BottomSheet'
 import { getWebUrl } from '@/shared/config/env'
 
 // phones only: the Settings level of the menu sheet (A1). a row closes the sheet and opens
-// that settings page. desktop keeps its settings sidebar.
+// that settings page. desktop keeps its settings sidebar. icons and no arrows, like the first
+// level; the links that leave the app keep their arrow (M1-B).
 
-const SETTINGS_ROWS: { slug: string; label: string }[] = [
-    { slug: 'account', label: 'Account' },
-    { slug: 'connections', label: 'Connections' },
-    { slug: 'repositories', label: 'Repositories' },
-    { slug: 'pull-requests', label: 'Pull requests' },
-    { slug: 'sandbox', label: 'Computer' },
-    { slug: 'secrets', label: 'Secrets' },
-    { slug: 'models', label: 'API keys' },
-    { slug: 'billing', label: 'Billing' },
-    { slug: 'usage', label: 'Usage' },
+const SETTINGS_ROWS: { slug: string; label: string; icon: React.ReactNode }[] = [
+    { slug: 'account', label: 'Account', icon: SETTINGS_ICONS.account },
+    { slug: 'connections', label: 'Connections', icon: SETTINGS_ICONS.connections },
+    { slug: 'repositories', label: 'Repositories', icon: SETTINGS_ICONS.repositories },
+    { slug: 'pull-requests', label: 'Pull requests', icon: SETTINGS_ICONS.pullRequests },
+    { slug: 'sandbox', label: 'Computer', icon: SETTINGS_ICONS.computer },
+    { slug: 'secrets', label: 'Secrets', icon: SETTINGS_ICONS.secrets },
+    { slug: 'models', label: 'API keys', icon: SETTINGS_ICONS.apiKeys },
+    { slug: 'billing', label: 'Billing', icon: SETTINGS_ICONS.billing },
+    { slug: 'usage', label: 'Usage', icon: SETTINGS_ICONS.usage },
     // off today (see lib/teams.ts)
-    ...(isTeamsEnabled() ? [{ slug: 'members', label: 'Members' }] : []),
+    ...(isTeamsEnabled()
+        ? [{ slug: 'members', label: 'Members', icon: SETTINGS_ICONS.members }]
+        : []),
 ]
 
 // the same outside links as the desktop settings sidebar, in the same order
 const EXTERNAL_ROWS = [
-    { label: 'Privacy policy', path: '/privacy' },
-    { label: 'Terms of service', path: '/terms' },
+    { label: 'Privacy policy', path: '/privacy', icon: SETTINGS_ICONS.legal },
+    { label: 'Terms of service', path: '/terms', icon: SETTINGS_ICONS.legal },
 ]
-
-const trailingIconClass = 'w-4 h-4 text-[#7B7A79] shrink-0'
 
 interface MobileSettingsLevelProps {
     isAuthenticated: boolean
@@ -66,9 +69,9 @@ export const MobileSettingsLevel: React.FC<MobileSettingsLevelProps> = ({
             {SETTINGS_ROWS.map((row) => (
                 <SheetRow
                     key={row.slug}
+                    icon={row.icon}
                     label={row.label}
                     active={path.startsWith(`/settings/${row.slug}`)}
-                    trailing={<ChevronRight className={trailingIconClass} strokeWidth={1.75} />}
                     onClick={() => openPage(row.slug)}
                 />
             ))}
@@ -76,21 +79,28 @@ export const MobileSettingsLevel: React.FC<MobileSettingsLevelProps> = ({
             {EXTERNAL_ROWS.map((row) => (
                 <SheetRow
                     key={row.path}
+                    icon={row.icon}
                     label={row.label}
-                    trailing={<ArrowUpRight className={trailingIconClass} strokeWidth={1.75} />}
+                    trailing={
+                        <ArrowUpRight
+                            className="w-4 h-4 text-[#7B7A79] shrink-0"
+                            strokeWidth={1.75}
+                        />
+                    }
                     onClick={() =>
                         window.open(`${getWebUrl()}${row.path}`, '_blank', 'noopener,noreferrer')
                     }
                 />
             ))}
             <SheetRow
+                icon={SETTINGS_ICONS.feedback}
                 label="Send feedback"
                 onClick={() => closeThen(isAuthenticated ? onSendFeedback : onOpenAuth)}
             />
             {adminPath && (
                 <SheetRow
+                    icon={SETTINGS_ICONS.admin}
                     label="Admin panel"
-                    trailing={<ChevronRight className={trailingIconClass} strokeWidth={1.75} />}
                     // U2: the panel is its own tool, so it opens in a new tab
                     onClick={() =>
                         closeThen(() => window.open(adminPath, '_blank', 'noopener,noreferrer'))

@@ -491,12 +491,16 @@ describe('billing page: add credits', () => {
         expect(view.getByRole('button', { name: 'Pay ₹945' })).toBeTruthy()
     })
 
-    test('a quick amount fills the box and marks the button as picked', async () => {
+    test('the amount is the only control: no quick amounts (C2-A), and the box is as wide as the number', async () => {
         const view = await openDialog()
-        fireEvent.click(view.getByRole('button', { name: '$25' }))
-        expect((view.getByLabelText('Amount in US dollars') as HTMLInputElement).value).toBe('25')
-        expect(view.getByRole('button', { name: '$25' }).getAttribute('aria-pressed')).toBe('true')
-        expect(view.getByRole('button', { name: 'Pay ₹2,362.50' })).toBeTruthy()
+        expect(view.queryByRole('button', { name: /^\$\d+$/ })).toBeNull()
+        const input = view.getByLabelText('Amount in US dollars') as HTMLInputElement
+        expect(input.style.width).toBe('2.3ch')
+        typeInto(input, '5')
+        expect(input.style.width).toBe('1.3ch')
+        // an empty box keeps the room of its placeholder
+        typeInto(input, '')
+        expect(input.style.width).toBe('2.3ch')
     })
 
     // #668: a 5% fee on top of the credits. the user sees it before the payment
@@ -505,7 +509,7 @@ describe('billing page: add credits', () => {
         expect(bill(view)).toEqual(['Credits$10.00', 'Fee (5%)$0.50', 'Total$10.50'])
         expect(view.getByRole('button', { name: 'Pay ₹945' })).toBeTruthy()
 
-        fireEvent.click(view.getByRole('button', { name: '$50' }))
+        typeInto(view.getByLabelText('Amount in US dollars'), '50')
         expect(bill(view)).toEqual(['Credits$50.00', 'Fee (5%)$2.50', 'Total$52.50'])
         expect(view.getByRole('button', { name: 'Pay ₹4,725' })).toBeTruthy()
 
@@ -525,7 +529,7 @@ describe('billing page: add credits', () => {
         // 1050 cents at 92.68 is 97314 paise
         await view.findByRole('button', { name: 'Pay ₹973.14' })
 
-        fireEvent.click(view.getByRole('button', { name: '$50' }))
+        typeInto(view.getByLabelText('Amount in US dollars'), '50')
         expect(view.getByRole('button', { name: 'Pay ₹4,865.70' })).toBeTruthy()
     })
 

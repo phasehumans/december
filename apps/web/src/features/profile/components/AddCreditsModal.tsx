@@ -22,8 +22,8 @@ interface AddCreditsModalProps {
     doneLabel?: string
 }
 
-/** one tap amounts under the input. all are inside the top-up limits */
-const QUICK_AMOUNTS = [5, 10, 25, 50]
+/** the amount in the box when the dialog opens */
+const START_AMOUNT = '10'
 
 const NOT_DIGITS = /[^0-9]/g
 
@@ -44,7 +44,7 @@ export const AddCreditsModal: React.FC<AddCreditsModalProps> = ({
 }) => {
     const { data: overview } = useBillingOverview()
     const usdToInrRate = overview?.usdToInrRate ?? 92.68
-    const [amountStr, setAmountStr] = useState('10')
+    const [amountStr, setAmountStr] = useState(START_AMOUNT)
     const [paid, setPaid] = useState<PaidTopUp | null>(null)
     // the hook refreshes the balance before onPaid runs, so the page behind has the new
     // balance too
@@ -130,48 +130,29 @@ export const AddCreditsModal: React.FC<AddCreditsModalProps> = ({
                 }}
                 className="flex flex-col gap-4"
             >
-                {/* amount */}
-                <div className="flex items-center p-4 bg-[#191919] border border-[#242323] rounded-xl">
-                    <span className="text-[#7B7A79] text-3xl font-medium mr-2 select-none">$</span>
-                    <input
-                        id="credit-amount-input"
-                        type="text"
-                        inputMode="numeric"
-                        pattern="[0-9]*"
-                        aria-label="Amount in US dollars"
-                        value={amountStr}
-                        onChange={(e) => handleAmountChange(e.target.value)}
-                        className="w-full bg-transparent text-white text-3xl font-medium focus:outline-none placeholder-[#7B7A79] tracking-tight"
-                        placeholder="10"
-                        disabled={isProcessing}
-                        autoComplete="off"
-                        autoFocus
-                    />
-                </div>
-
-                {/* quick amounts */}
-                <div className="flex gap-2" role="group" aria-label="Quick amounts">
-                    {QUICK_AMOUNTS.map((amount) => {
-                        const isPicked = amountStr === String(amount)
-                        return (
-                            <button
-                                key={amount}
-                                type="button"
-                                aria-pressed={isPicked}
-                                disabled={isProcessing}
-                                onClick={() => handleAmountChange(String(amount))}
-                                className={cn(
-                                    'btn-press flex-1 py-1.5 rounded-lg border text-[13px] font-medium text-[#D6D5C9] transition-colors cursor-pointer disabled:opacity-50',
-                                    isPicked
-                                        ? 'border-[#2B2A29] bg-[#2B2A29]'
-                                        : 'border-[#383736] hover:bg-[#242323]'
-                                )}
-                            >
-                                ${amount}
-                            </button>
-                        )
-                    })}
-                </div>
+                {/* C1-B: the amount on a dashed line, like a blank to fill in. a tap anywhere in
+                    the row puts the cursor in it */}
+                <label className="group flex justify-center py-2 cursor-text">
+                    <span className="flex items-center px-1 pb-1.5 border-b-2 border-dashed border-[#5E5D5B] group-focus-within:border-[#8F8E8D] text-3xl font-medium transition-colors">
+                        <span className="text-[#7B7A79] mr-2 select-none">$</span>
+                        <input
+                            id="credit-amount-input"
+                            type="text"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            aria-label="Amount in US dollars"
+                            value={amountStr}
+                            onChange={(e) => handleAmountChange(e.target.value)}
+                            // as wide as the digits, with a little room for the cursor
+                            style={{ width: `${(amountStr || START_AMOUNT).length + 0.3}ch` }}
+                            className="bg-transparent text-white focus:outline-none placeholder-[#7B7A79] tracking-tight tabular-nums"
+                            placeholder={START_AMOUNT}
+                            disabled={isProcessing}
+                            autoComplete="off"
+                            autoFocus
+                        />
+                    </span>
+                </label>
 
                 <FormError>{amountError ?? error}</FormError>
 

@@ -149,7 +149,8 @@ describe('no connection (W6-B)', () => {
     test('a page load gets the offline page', async () => {
         const html = await offlinePage()
         expect(html).toContain("<h1>You're offline</h1>")
-        expect(html).toContain('<p>Your sessions keep running.</p>')
+        // a title and a button only (O1-A)
+        expect(html).not.toContain('<p>')
         expect(html).toContain('>Try again</button>')
     })
 

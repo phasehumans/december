@@ -22,6 +22,15 @@
 //     pill, left out here on purpose (decided 12 Dec 2026)
 //   - on GitHub: a review that only comments, the line comment, the "Tests:" line, the commit subject of
 //     a check fix and the footer of each reply (apps/worker/src/github-run.ts)
+// The pictures play one time when they come on the screen (src/lib/steps-window.ts, decided 28 Dec 2026):
+// the HTML is the complete picture, and data-at / data-until say when each part comes and goes. What
+// moves is what December does:
+//   - the live line under the steps: the breathing star and a sentence with a light over it (LiveLine.tsx)
+//   - reads that open under "Exploring" and fold, "Creating" that turns into "Created +71" (StepRows.tsx)
+//   - the Agent view: a grey $ while a command runs, green when it passed, output in parts (AgentCommands.tsx)
+//   - on GitHub: the eyes on the comment and the "Reviewing." reply (apps/server githubapp.service.ts), then
+//     the review; the fix commit, then the reply, then the checks (github-run.ts)
+// The times belong together with STEP_TIME in src/lib/steps-crew.ts.
 // The task, the repository, the people and the code are an example: a team task board.
 //
 // All of it is HTML on a 760 x 475 stage, which is then scaled down to the panel width, so it stays
@@ -101,27 +110,78 @@ const plan = [
   'Add tests in filters.test.ts',
 ];
 
-// the edits of the code step, the files of the plan: file name, + and - (a created file shows only +)
-const edits: [verb: string, name: string, added: number, removed: number | null][] = [
-  ['Created', 'filters.ts', 71, null],
-  ['Created', 'FilterBar.tsx', 94, null],
-  ['Edited', 'board.ts', 6, 2],
-  ['Created', 'filters.test.ts', 88, null],
+// what December reads before the plan, and when each one comes: 6 files, 2 searches
+const reads: [at: number, verb: string, target: string][] = [
+  [1.4, 'Read', 'board.ts'],
+  [1.4, 'Read', 'Board.tsx'],
+  [1.9, 'Searched', 'assignee'],
+  [2.2, 'Read', 'types.ts'],
+  [2.5, 'Read', 'TaskCard.tsx'],
+  [2.9, 'Searched', 'useSearchParams'],
+  [3.2, 'Read', 'board.test.ts'],
+  [3.5, 'Read', 'package.json'],
+];
+const readCounts: [from: number, until: number, text: string][] = [
+  [1.4, 1.9, '2 files'],
+  [1.9, 2.2, '2 files, 1 search'],
+  [2.2, 2.5, '3 files, 1 search'],
+  [2.5, 2.9, '4 files, 1 search'],
+  [2.9, 3.2, '4 files, 2 searches'],
+  [3.2, 3.5, '5 files, 2 searches'],
+];
+const READS_DONE = 3.8;
+const PLAN_AT = 5.1;
+
+// the edits of the code step, the files of the plan: when it starts and ends, file name, + and -
+// (a created file shows only +)
+const edits: { from: number; at: number; live: string; verb: string; name: string; added: number; removed: number | null }[] = [
+  { from: 0.9, at: 1.7, live: 'Creating', verb: 'Created', name: 'filters.ts', added: 71, removed: null },
+  { from: 1.7, at: 2.6, live: 'Creating', verb: 'Created', name: 'FilterBar.tsx', added: 94, removed: null },
+  { from: 2.6, at: 3.1, live: 'Editing', verb: 'Edited', name: 'board.ts', added: 6, removed: 2 },
+  { from: 3.1, at: 3.9, live: 'Creating', verb: 'Created', name: 'filters.test.ts', added: 88, removed: null },
 ];
 
-// the commands in the Terminal tab, in the order December ran them; npm test is open, in vitest's format
-const commands: [command: string, output: string][] = [
-  ['npm install', ''],
-  ['npm test', `> board@0.4.0 test
-> vitest run
+// the sentences of the live line (activitySentence in the web app's activity.ts)
+const liveLines: Record<'plan' | 'code', [from: number, until: number, text: string][]> = {
+  plan: [
+    [0.7, 1.4, 'Thinking'],
+    [1.4, 2.2, 'Looking through Board.tsx'],
+    [2.2, 2.9, 'Looking through TaskCard.tsx'],
+    [2.9, READS_DONE, 'Looking through package.json'],
+    [READS_DONE, 6.4, 'Planning the filters'],
+  ],
+  code: [
+    [0.2, 0.9, 'Thinking'],
+    ...edits.map(({ from, at, name }): [number, number, string] => [from, at, `Editing ${name}`]),
+    [3.9, 4.9, 'Thinking'],
+    [4.9, 6.7, 'Running npm test'],
+    [6.7, 8.1, 'Running npm run lint'],
+    [8.1, 9.8, 'Writing the reply'],
+  ],
+};
 
- ✓ src/lib/filters.test.ts (9 tests) 14ms
- ✓ src/lib/board.test.ts (5 tests) 6ms
+// the reply comes in words, from this second, one each WORD_S
+const REPLY_AT = 8.3;
+const WORD_S = 0.06;
+const words = (text: string, start: number) =>
+  text.split(' ').map((word, i) => ({ word, at: Number((REPLY_AT + (start + i) * WORD_S).toFixed(2)) }));
 
- Test Files  2 passed (2)
-      Tests  14 passed (14)
-   Duration  412ms`],
-  ['npm run lint', ''],
+// the commands in the Terminal tab, in the order December ran them: when each one starts and ends, and
+// its output with the second each part comes, in the format of npm and vitest
+const commands: { command: string; from: number; at: number; output: [at: number, lines: string][] }[] = [
+  { command: 'npm install', from: 0, at: 0, output: [[0, 'added 187 packages in 6s']] },
+  {
+    command: 'npm test',
+    from: 4.9,
+    at: 6.7,
+    output: [
+      [5.1, '> board@0.4.0 test\n> vitest run\n '],
+      [5.8, ' ✓ src/lib/filters.test.ts (9 tests) 14ms'],
+      [6.1, ' ✓ src/lib/board.test.ts (5 tests) 6ms\n '],
+      [6.5, ' Test Files  2 passed (2)\n      Tests  14 passed (14)\n   Duration  412ms'],
+    ],
+  },
+  { command: 'npm run lint', from: 6.9, at: 7.9, output: [] },
 ];
 
 // GitHub's dark theme
@@ -136,12 +196,23 @@ const gh = {
   branch: 'px-[6px] py-[1px] rounded-[6px] bg-[#388bfd26] font-mono text-[12px] text-[#4493f8]',
 };
 
-// the dot of a step row: grey when done, blue while it runs
-const dot = (live = false) => `w-[6px] h-[6px] rounded-full shrink-0 ${live ? 'bg-[#87B2F4]' : 'bg-[#5E5D5C]'}`;
----
+// the dot of a step row: grey when done, blue while it runs (data-busy)
+const dot = 'w-[6px] h-[6px] rounded-full shrink-0 bg-[#5E5D5C] data-busy:bg-[#87B2F4] transition-colors duration-300';
+
+// the fix step: the first check run fails, the fix commit starts a second one that passes
+const FAILED_AT = 1;
+const FIX_AT = 5.2;
+const FIX_REPLY_AT = 6.2;
+const PASSED_AT = 7.6;
+const pendingDot = 'M8 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z';
+const mergeStates: { from: number; until: number; icon: string; color: string; title: string; text: string }[] = [
+  { from: 0, until: FAILED_AT, icon: pendingDot, color: 'bg-[#9e6a03]', title: 'Some checks haven’t completed yet', text: '1 pending, 1 successful check' },
+  { from: FAILED_AT, until: FIX_AT, icon: octicon.x, color: 'bg-[#da3633]', title: 'Some checks were not successful', text: '1 failing, 1 successful check' },
+  { from: FIX_AT, until: PASSED_AT, icon: pendingDot, color: 'bg-[#9e6a03]', title: 'Some checks haven’t completed yet', text: '1 pending, 1 successful check' },
+];---
 
 <!-- data-nosnippet: search results must not quote the text of this picture -->
-<div class="absolute inset-0 overflow-hidden" role="img" aria-label={labels[step]} data-nosnippet>
+<div class="absolute inset-0 overflow-hidden" role="img" aria-label={labels[step]} data-nosnippet data-steps-window>
   <div
     class="absolute left-0 top-0 w-[760px] h-[475px] origin-top-left select-none font-sans leading-normal"
     style="transform: scale(tan(atan2(100cqw, 760px)))"
@@ -206,25 +277,39 @@ const dot = (live = false) => `w-[6px] h-[6px] rounded-full shrink-0 ${live ? 'b
 
             {step === 'plan' && (
               <div class="flex flex-col pl-[10px] pr-[6px]">
-                <p class="mt-[10px] rounded-[14px] bg-[#1f1f1f] px-[16px] py-[10px] text-[15px] leading-[1.55]">
+                <p data-at="0.2" data-rise class="mt-[10px] rounded-[14px] bg-[#1f1f1f] px-[16px] py-[10px] text-[15px] leading-[1.55]">
                   Add assignee, label and priority filters to the board.
                 </p>
-                <p class="mt-[10px] flex items-center gap-[8px] text-[14px] leading-[1.6] text-[#8E8D8C]">
-                  <span class={dot()}></span>Explored <span class="text-[#D6D5D4]">6 files, 2 searches</span>
+                <p data-at="1.4" class="mt-[10px] flex items-center gap-[8px] text-[14px] leading-[1.6] text-[#8E8D8C]">
+                  <span class={dot} data-busy-until={READS_DONE}></span>
+                  <span data-live data-until={READS_DONE}>Exploring</span><span data-at={READS_DONE}>Explored</span>
+                  {readCounts.map(([from, until, text]) => <span data-live data-at={from} data-until={until} data-still class="text-[#D6D5D4]">{text}</span>)}
+                  <span data-at="3.5" data-still class="text-[#D6D5D4]">6 files, 2 searches</span>
                 </p>
-                <p class="flex items-center gap-[8px] text-[14px] leading-[1.6] text-[#8E8D8C]">
-                  <span class={dot()}></span>Planned <span class="text-[#D6D5D4]">· 4 steps</span>
+                <!-- The reads are open while they are the newest step, then the group folds -->
+                <div data-live data-at="1.4" data-until={READS_DONE + 0.4} data-fold-at={READS_DONE}>
+                  <div class="min-h-0 overflow-hidden">
+                    {reads.map(([at, verb, target]) => (
+                      <p data-at={at} class="flex items-center gap-[8px] ml-[2px] pl-[13px] text-[14px] leading-[1.6] text-[#8E8D8C]">
+                        <span class={dot} data-busy-from={at} data-busy-until={at + 0.35}></span>{verb}
+                        <span class:list={['text-[#D6D5D4]', verb === 'Searched' && 'font-mono text-[13px]']}>{target}</span>
+                      </p>
+                    ))}
+                  </div>
+                </div>
+                <p data-at={PLAN_AT} class="flex items-center gap-[8px] text-[14px] leading-[1.6] text-[#8E8D8C]">
+                  <span class={dot} data-busy-until={PLAN_AT + 0.6}></span>Planned <span class="text-[#D6D5D4]">· 4 steps</span>
                   <svg class="w-[13px] h-[13px] text-[#5E5D5C]" viewBox="0 0 24 24" set:html={lucide.chevron} />
                 </p>
-                <ol class="my-[3px] ml-[2px] pl-[13px] border-l border-[#2A2A2D] flex flex-col gap-[2px]">
-                  {plan.map((text) => (
-                    <li class="flex items-center gap-[9px] text-[14px] leading-[1.55] text-[#B7B6B5] whitespace-nowrap">
+                <ol class="my-[3px] ml-[2px] pl-[13px] flex flex-col gap-[2px]">
+                  {plan.map((text, i) => (
+                    <li data-at={(PLAN_AT + 0.12 * (i + 1)).toFixed(2)} class="flex items-center gap-[9px] text-[14px] leading-[1.55] text-[#B7B6B5] whitespace-nowrap">
                       <span class="w-[12px] h-[12px] rounded-full border-[1.5px] border-[#4A4A4D] shrink-0"></span>{text}
                     </li>
                   ))}
                 </ol>
                 <!-- The plan-first question: no file changes until it is answered -->
-                <div class="mt-[12px] px-[16px] pt-[14px] pb-[16px] rounded-[12px] border border-[#2A2A2D] bg-[#161618]">
+                <div data-at="6.4" data-rise class="mt-[12px] px-[16px] pt-[14px] pb-[16px] rounded-[12px] border border-[#2A2A2D] bg-[#161618]">
                   <p class="text-[14.5px] font-medium">Approve this plan?</p>
                   <p class="mt-[2px] text-[13px] text-[#8E8D8C]">No files change until you answer.</p>
                   <div class="mt-[12px] flex gap-[8px] text-[13.5px] font-medium">
@@ -237,41 +322,56 @@ const dot = (live = false) => `w-[6px] h-[6px] rounded-full shrink-0 ${live ? 'b
 
             {step === 'code' && (
               <div class="flex flex-col pl-[10px] pr-[6px] text-[14px]">
-                <p class="mt-[10px] flex items-center gap-[8px] leading-[1.6] text-[#8E8D8C]">
+                <p data-at="0.9" class="mt-[10px] flex items-center gap-[8px] leading-[1.6] text-[#8E8D8C]">
                   <svg class="w-[11px] h-[11px] -rotate-90 text-[#5E5D5C]" viewBox="0 0 24 24" set:html={lucide.chevron} />Thought for 3s
                 </p>
                 <div class="flex flex-col leading-[1.6] text-[#8E8D8C] whitespace-nowrap">
-                  {edits.map(([verb, name, added, removed]) => (
-                    <p class="flex items-center gap-[8px] min-w-0">
-                      <span class={dot()}></span>
-                      <span>{verb}</span>
+                  {edits.map(({ from, at, live, verb, name, added, removed }) => (
+                    <p data-at={from} class="flex items-center gap-[8px] min-w-0">
+                      <span class={dot} data-busy-from={from} data-busy-until={at}></span>
+                      <span data-live data-until={at}>{live}</span><span data-at={at}>{verb}</span>
                       <span class="text-[#D6D5D4]">{name}</span>
-                      <span class="flex gap-[6px] font-mono text-[13px] font-medium">
+                      <span data-at={at} class="flex gap-[6px] font-mono text-[13px] font-medium">
                         <span class="text-[#4ADE80]">+{added}</span>
                         {removed !== null && <span class="text-[#F87171]">-{removed}</span>}
                       </span>
                     </p>
                   ))}
-                  {['npm test', 'npm run lint'].map((command) => (
-                    <p class="flex items-center gap-[8px]"><span class={dot()}></span>Ran <span class="font-mono text-[13.5px] text-[#D6D5D4]">{command}</span></p>
+                  {commands.slice(1).map(({ command, from, at }) => (
+                    <p data-at={from} class="flex items-center gap-[8px]">
+                      <span class={dot} data-busy-from={from} data-busy-until={at}></span>
+                      <span data-live data-until={at}>Running</span><span data-at={at}>Ran</span>
+                      <span class="font-mono text-[13.5px] text-[#D6D5D4]">{command}</span>
+                    </p>
                   ))}
                 </div>
                 <!-- The reply, in the chat's markdown: bold labels and inline code -->
-                <div class="mt-[12px] text-[15px] leading-[1.65] text-[#d4d4d4]">
-                  <p>The board has filters for assignee, label and priority.</p>
+                <div data-at={REPLY_AT} class="mt-[12px] text-[15px] leading-[1.65] text-[#d4d4d4]">
+                  <p>{words('The board has filters for assignee, label and priority.', 0).map(({ word, at }) => <span data-at={at} data-still>{word} </span>)}</p>
                   <ul class="mt-[6px] flex flex-col gap-[4px]">
-                    <li class="flex gap-[10px]"><span class="text-[#8E8D8C]">•</span><span><span class="font-semibold text-[#EDEDEF]">Filters:</span> kept in the URL by <span class="font-mono text-[12.5px] px-[5px] py-[1px] rounded-[5px] bg-[#262626] text-[#ededef] whitespace-nowrap">filters.ts</span>.</span></li>
-                    <li class="flex gap-[10px]"><span class="text-[#8E8D8C]">•</span><span><span class="font-semibold text-[#EDEDEF]">Tests:</span> 14 pass, 9 of them new.</span></li>
+                    <li data-at="8.84" class="flex gap-[10px]"><span class="text-[#8E8D8C]">•</span><span><span class="font-semibold text-[#EDEDEF]">Filters: </span>{words('kept in the URL by', 10).map(({ word, at }) => <span data-at={at} data-still>{word} </span>)}<span data-at="9.2" data-still><span class="font-mono text-[12.5px] px-[5px] py-[1px] rounded-[5px] bg-[#262626] text-[#ededef] whitespace-nowrap">filters.ts</span>.</span></span></li>
+                    <li data-at="9.26" class="flex gap-[10px]"><span class="text-[#8E8D8C]">•</span><span><span class="font-semibold text-[#EDEDEF]">Tests: </span>{words('14 pass, 9 of them new.', 17).map(({ word, at }) => <span data-at={at} data-still>{word} </span>)}</span></li>
                   </ul>
                 </div>
               </div>
+            )}
+
+            <!-- The live line: only while the work plays -->
+            {isApp && (
+              <p data-live data-at={liveLines[step][0][0]} data-until={liveLines[step].at(-1)![1]} class="mt-[10px] ml-[10px] flex items-center gap-[8px] text-[14px] leading-[1.6] whitespace-nowrap">
+                <span data-star class="inline-block w-[12px] shrink-0 text-center font-mono text-[15px] leading-none text-[#89B4F8]">✱</span>
+                {liveLines[step].map(([from, until, text]) => <span data-live data-at={from} data-until={until} class="steps-shimmer">{text}…</span>)}
+                <span data-elapsed class="font-mono text-[12.5px] text-[#7B7A79]"></span>
+              </p>
             )}
           </div>
 
           <!-- The workspace panel: Changes, Computer, Terminal -->
           <div class="flex-1 min-w-0 flex flex-col mt-[6px] mr-[6px] mb-[6px] rounded-[14px] border border-[#262626] bg-[#191919] overflow-hidden">
             <div class="flex items-center gap-[2px] h-[44px] shrink-0 px-[8px] text-[14px] text-[#8E8D8C] whitespace-nowrap">
-              <span class={`px-[11px] py-[6px] rounded-[8px] ${step === 'plan' ? 'bg-[#262626] text-[#ededef]' : ''}`}>Changes{step === 'code' && <span class="ml-[6px] text-[#6b6b6b]">4</span>}</span>
+              <span class={`px-[11px] py-[6px] rounded-[8px] ${step === 'plan' ? 'bg-[#262626] text-[#ededef]' : ''}`}>Changes{step === 'code' && edits.map(({ at }, i) => (
+                <span data-live={i < 3 ? '' : undefined} data-at={at} data-until={edits[i + 1]?.at} data-rise class="inline-block ml-[6px] text-[#8E8D8C]">{i + 1}</span>
+              ))}</span>
               <span class="px-[11px] py-[6px]">Computer</span>
               <span class={`px-[11px] py-[6px] rounded-[8px] ${step === 'code' ? 'bg-[#262626] text-[#ededef]' : ''}`}>Terminal</span>
               <svg class="ml-auto mr-[8px] w-[17px] h-[17px] shrink-0" viewBox="0 0 24 24" set:html={lucide.panelRight} />
@@ -283,23 +383,21 @@ const dot = (live = false) => `w-[6px] h-[6px] rounded-full shrink-0 ${live ? 'b
 
             {step === 'code' && (
               <>
-                <!-- The Terminal tab, Agent view: each command December ran; npm test is open (AgentCommands.tsx) -->
-                <div class="flex items-center gap-[10px] h-[36px] shrink-0 px-[14px] whitespace-nowrap">
+                <!-- The Terminal tab, Agent view: the commands December ran, with their output (AgentCommands.tsx) -->
+                <div class="flex items-center h-[36px] shrink-0 px-[14px] whitespace-nowrap">
                   <span class="flex items-center p-[2px] rounded-[4px] bg-[#1E1E1E] text-[11px] font-medium">
                     <span class="px-[8px] py-[2px] rounded-[4px] bg-[#2A2928] text-white">Agent</span>
                     <span class="px-[8px] py-[2px] text-[#8E8D8C]">Shell</span>
                   </span>
-                  <span class="ml-auto text-[12px] text-[#8E8D8C]">{commands.length} commands</span>
                 </div>
-                <div class="py-[6px] font-mono">
-                  {commands.map(([command, output]) => (
-                    <div class={output ? 'bg-[#202020]' : ''}>
-                      <p class="flex items-center gap-[10px] px-[14px] py-[6px] text-[12px] text-[#E4E4E7]">
-                        <span class="w-[6px] h-[6px] rounded-full bg-[#4ADE80] shrink-0"></span>{command}
+                <div class="px-[14px] pt-[8px] font-mono text-[12px] leading-[1.55] text-[#A1A1AA]">
+                  {commands.map(({ command, from, at, output }) => (
+                    <div data-at={from} class="pb-[10px]">
+                      <p class="flex gap-[8px] text-[#E4E4E7]">
+                        <span data-busy-from={from} data-busy-until={at} class="text-[#4ADE80] data-busy:text-[#8E8D8C]">$</span>{command}
                       </p>
-                      {output && (
-                        <pre class="m-0 pl-[30px] pr-[14px] pb-[10px] font-mono text-[11.5px] leading-[1.55] text-[#8E8D8C] whitespace-pre">{output}</pre>
-                      )}
+                      {output.map(([second, lines]) => <pre data-at={second} data-still class="m-0 font-mono whitespace-pre">{lines}</pre>)}
+                      <span data-live data-at={from} data-until={at} class="inline-block w-px h-[11px] bg-[#5E5D5C]"></span>
                     </div>
                   ))}
                 </div>
@@ -314,7 +412,7 @@ const dot = (live = false) => `w-[6px] h-[6px] rounded-full shrink-0 ${live ? 'b
         <div class="relative flex-1 min-h-0 overflow-hidden bg-[#0d1117]">
           <div class={`absolute left-0 top-0 w-[1375px] origin-top-left scale-[0.8] flex flex-col text-[14px] leading-[1.5] ${gh.fg}`} style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
             <!-- The bar GitHub pins to the top of a pull request after a scroll -->
-            <div class={`flex items-center gap-[12px] h-[56px] shrink-0 px-[32px] border-b ${gh.border} whitespace-nowrap`}>
+            <div class={`relative z-10 bg-[#0d1117] flex items-center gap-[12px] h-[56px] shrink-0 px-[32px] border-b ${gh.border} whitespace-nowrap`}>
               <span class="inline-flex items-center gap-[5px] h-[30px] px-[11px] rounded-full bg-[#238636] text-[14px] font-medium text-white">
                 <svg class="w-[16px] h-[16px]" viewBox="0 0 16 16" fill="currentColor"><path d={octicon.pullRequest} /></svg>Open
               </span>
@@ -328,22 +426,57 @@ const dot = (live = false) => `w-[6px] h-[6px] rounded-full shrink-0 ${live ? 'b
 
             <div class="flex gap-[24px] px-[32px] pt-[12px]">
               <!-- Timeline -->
-              <div class="relative w-[716px] shrink-0">
-                <span class="absolute left-[72px] top-0 h-[600px] w-[2px] bg-[#3d444d]"></span>
+              <div class="relative w-[716px] shrink-0" data-scroll-at={step === 'review' ? 5.3 : undefined}>
+                <span class="absolute left-[72px] top-0 h-[900px] w-[2px] bg-[#3d444d]"></span>
 
                 {step === 'review' && (
                   <>
+                    <!-- Before the review: the comment that asks for it, the eyes and the reply. The page then
+                         scrolls to the review -->
+                    <div data-live class="pb-[14px]">
+                      {['Add a due date to each card', 'Sort the cards by due date'].map((subject, i) => (
+                        <div class="relative flex items-center gap-[10px] h-[28px] ml-[65px] whitespace-nowrap text-[13px]">
+                          <span class={`flex items-center justify-center w-[18px] h-[18px] bg-[#0d1117] ${gh.muted}`}>
+                            <svg class="w-[16px] h-[16px]" viewBox="0 0 16 16" fill="currentColor"><path d={octicon.commit} /></svg>
+                          </span>
+                          <img src={avatar} width="20" height="20" alt="" loading="lazy" decoding="async" draggable="false" class="w-[20px] h-[20px] rounded-full" />
+                          {subject}
+                          <span class={`ml-auto font-mono text-[12px] ${gh.muted}`}>{['5b20e17', 'c94fd08'][i]}</span>
+                        </div>
+                      ))}
+                      {[
+                        { at: 0.5, name: 'phasehumans' },
+                        { at: 2, name: 'trydecember' },
+                      ].map(({ at, name }) => (
+                        <div data-at={at} class={`relative ml-[56px] mt-[10px] rounded-[6px] border ${gh.border} bg-[#0d1117]`}>
+                          <div class={`flex items-center gap-[6px] h-[40px] px-[16px] rounded-t-[6px] border-b ${gh.border} ${gh.head} ${gh.muted}`}>
+                            <span class={`font-semibold ${gh.fg}`}>{name}</span>{name === 'trydecember' && <span class={gh.label}>bot</span>} commented now
+                            <svg class="ml-auto w-[16px] h-[16px]" viewBox="0 0 16 16" fill="currentColor"><path d={octicon.kebab} /></svg>
+                          </div>
+                          <div class="px-[16px] py-[12px] whitespace-nowrap overflow-hidden">
+                            {name === 'phasehumans' ? (
+                              <>
+                                <p><span class="font-semibold">@trydecember</span> review</p>
+                                <p data-at="1.2" class={`mt-[10px] inline-flex items-center gap-[6px] h-[26px] px-[8px] rounded-full border ${gh.border} text-[12px] ${gh.muted}`}><span class="text-[14px] leading-none">👀</span>1</p>
+                              </>
+                            ) : (
+                              <p>Reviewing. Follow the session: <span class={`underline ${gh.accent}`}>https://app.trydecember.com/sessions/0193c2f4</span></p>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                     <!-- The review: who and when, then the summary and its footer -->
-                    <div class="relative flex items-center gap-[8px] ml-[57px] whitespace-nowrap">
+                    <div data-at="5.2" data-scroll-to class="relative flex items-center gap-[8px] ml-[57px] whitespace-nowrap">
                       <span class={`flex items-center justify-center w-[32px] h-[32px] shrink-0 rounded-full bg-[#212830] border-2 border-[#0d1117] ${gh.muted}`}>
                         <svg class="w-[16px] h-[16px]" viewBox="0 0 16 16" fill="currentColor"><path d={octicon.eye} /></svg>
                       </span>
                       <span class={`flex items-center justify-center w-[20px] h-[20px] rounded-[5px] border ${gh.border} bg-[#0b0b0c]`}><MockLogo class="w-[13px] h-[13px] text-white" strokeWidth={1.4} /></span>
                       <span class="font-semibold">trydecember</span><span class={gh.label}>bot</span>
-                      <span class={gh.muted}>reviewed 1 minute ago</span>
+                      <span class={gh.muted}>reviewed now</span>
                       <span class={`ml-auto flex items-center h-[28px] px-[12px] rounded-[6px] border ${gh.border} bg-[#212830] text-[12px] font-medium`}>View reviewed changes</span>
                     </div>
-                    <div class={`relative ml-[56px] mt-[8px] rounded-[6px] border ${gh.border} bg-[#0d1117]`}>
+                    <div data-at="5.2" class={`relative ml-[56px] mt-[8px] rounded-[6px] border ${gh.border} bg-[#0d1117]`}>
                       <div class={`flex items-center gap-[6px] h-[40px] px-[16px] rounded-t-[6px] border-b ${gh.border} ${gh.head} ${gh.muted}`}>
                         <span class={`font-semibold ${gh.fg}`}>trydecember</span><span class={gh.label}>bot</span> left a comment
                         <svg class="ml-auto w-[16px] h-[16px]" viewBox="0 0 16 16" fill="currentColor"><path d={octicon.kebab} /></svg>
@@ -355,7 +488,7 @@ const dot = (live = false) => `w-[6px] h-[6px] rounded-full shrink-0 ${live ? 'b
                       </div>
                     </div>
                     <!-- The comment on a line -->
-                    <div class={`relative ml-[56px] mt-[10px] rounded-[6px] border ${gh.border} bg-[#0d1117] overflow-hidden`}>
+                    <div data-at="5.2" class={`relative ml-[56px] mt-[10px] rounded-[6px] border ${gh.border} bg-[#0d1117] overflow-hidden`}>
                       <p class={`flex items-center h-[36px] px-[16px] border-b ${gh.border} ${gh.head} font-mono text-[12px] ${gh.accent}`}>src/lib/dueDate.ts</p>
                       <div class="font-mono text-[12px] leading-[22px]">
                         {[
@@ -375,7 +508,7 @@ const dot = (live = false) => `w-[6px] h-[6px] rounded-full shrink-0 ${live ? 'b
                           <MockLogo class="w-[17px] h-[17px] text-white" strokeWidth={1.3} />
                         </span>
                         <div class="min-w-0">
-                          <p class={`flex items-center gap-[6px] ${gh.muted}`}><span class={`font-semibold ${gh.fg}`}>trydecember</span><span class={gh.label}>bot</span>1 minute ago</p>
+                          <p class={`flex items-center gap-[6px] ${gh.muted}`}><span class={`font-semibold ${gh.fg}`}>trydecember</span><span class={gh.label}>bot</span>now</p>
                           <p class="mt-[4px]"><span class={gh.code}>new Date('2026-12-12')</span> is midnight in UTC, which is 7 pm on 11 December in New York. A card that is due today shows as overdue all day there. Compare the dates in local time.</p>
                         </div>
                       </div>
@@ -392,29 +525,30 @@ const dot = (live = false) => `w-[6px] h-[6px] rounded-full shrink-0 ${live ? 'b
                   <>
                     <!-- The two commits: the first fails the changelog check, the fix passes -->
                     {[
-                      { subject: 'fix #12: Add filters to the board', sha: 'a41c9e2', ok: false },
-                      { subject: 'update #15: fix failed checks', sha: '7d03f1b', ok: true },
+                      { subject: 'fix #12: Add filters to the board', sha: 'a41c9e2', ok: false, from: 0, at: FAILED_AT },
+                      { subject: 'update #15: fix failed checks', sha: '7d03f1b', ok: true, from: FIX_AT, at: PASSED_AT },
                     ].map((commit) => (
-                      <div class="relative flex items-center gap-[10px] h-[28px] ml-[65px] whitespace-nowrap">
+                      <div data-at={commit.from} class="relative flex items-center gap-[10px] h-[28px] ml-[65px] whitespace-nowrap">
                         <span class={`flex items-center justify-center w-[18px] h-[18px] bg-[#0d1117] ${gh.muted}`}>
                           <svg class="w-[16px] h-[16px]" viewBox="0 0 16 16" fill="currentColor"><path d={octicon.commit} /></svg>
                         </span>
                         <span class={`flex items-center justify-center w-[20px] h-[20px] rounded-[5px] border ${gh.border} bg-[#0b0b0c]`}><MockLogo class="w-[12px] h-[12px] text-white" strokeWidth={1.4} /></span>
                         <span class={`text-[13px] ${gh.muted}`}><span class={gh.fg}>{commit.subject}</span></span>
                         <span class={`ml-auto flex items-center gap-[10px] font-mono text-[12px] ${gh.muted}`}>
-                          <svg class={`w-[16px] h-[16px] ${commit.ok ? 'text-[#3fb950]' : 'text-[#f85149]'}`} viewBox="0 0 16 16" fill="currentColor"><path d={commit.ok ? octicon.check : octicon.x} /></svg>
+                          <svg data-live data-until={commit.at} class="w-[16px] h-[16px] text-[#d29922]" viewBox="0 0 16 16" fill="currentColor"><path d={pendingDot} /></svg>
+                          <svg data-at={commit.at} class={`w-[16px] h-[16px] ${commit.ok ? 'text-[#3fb950]' : 'text-[#f85149]'}`} viewBox="0 0 16 16" fill="currentColor"><path d={commit.ok ? octicon.check : octicon.x} /></svg>
                           {commit.sha}
                         </span>
                       </div>
                     ))}
                     <!-- The reply after the fix -->
-                    <div class="relative flex gap-[16px] mt-[10px]">
+                    <div data-at={FIX_REPLY_AT} class="relative flex gap-[16px] mt-[10px]">
                       <span class={`flex items-center justify-center w-[40px] h-[40px] shrink-0 rounded-[6px] border ${gh.border} bg-[#0b0b0c]`}>
                         <MockLogo class="w-[26px] h-[26px] text-white" strokeWidth={1.2} />
                       </span>
                       <div class={`flex-1 min-w-0 rounded-[6px] border ${gh.border} bg-[#0d1117]`}>
                         <div class={`flex items-center gap-[6px] h-[40px] px-[16px] rounded-t-[6px] border-b ${gh.border} ${gh.head} ${gh.muted} whitespace-nowrap`}>
-                          <span class={`font-semibold ${gh.fg}`}>trydecember</span><span class={gh.label}>bot</span> commented 1 minute ago
+                          <span class={`font-semibold ${gh.fg}`}>trydecember</span><span class={gh.label}>bot</span> commented now
                           <span class="ml-auto flex items-center gap-[10px]"><span class={gh.label}>Author</span><svg class="w-[16px] h-[16px]" viewBox="0 0 16 16" fill="currentColor"><path d={octicon.kebab} /></svg></span>
                         </div>
                         <div class="px-[16px] pt-[10px] pb-[10px]">
@@ -427,22 +561,47 @@ const dot = (live = false) => `w-[6px] h-[6px] rounded-full shrink-0 ${live ? 'b
                     </div>
                     <!-- The merge box -->
                     <div class="relative flex gap-[16px] mt-[10px]">
-                      <span class="flex items-center justify-center w-[40px] h-[40px] shrink-0 rounded-[6px] bg-[#238636] text-white">
+                      <span class="flex items-center justify-center w-[40px] h-[40px] shrink-0 rounded-[6px] bg-[#238636] data-busy:bg-[#3d444d] text-white" data-busy-until={PASSED_AT}>
                         <svg class="w-[20px] h-[20px]" viewBox="0 0 16 16" fill="currentColor"><path d={octicon.pullRequest} /></svg>
                       </span>
                       <div class={`flex-1 min-w-0 rounded-[6px] border ${gh.border} bg-[#0d1117]`}>
                         <div class={`flex items-center gap-[12px] px-[16px] py-[10px] border-b ${gh.border}`}>
-                          <span class="flex items-center justify-center w-[32px] h-[32px] rounded-full bg-[#238636] text-white shrink-0">
+                          {mergeStates.map(({ from, until, icon, color, title, text }) => (
+                            <span data-live data-at={from} data-until={until} data-still class="flex items-center gap-[12px]">
+                              <span class={`flex items-center justify-center w-[32px] h-[32px] rounded-full ${color} text-white shrink-0`}>
+                                <svg class="w-[16px] h-[16px]" viewBox="0 0 16 16" fill="currentColor"><path d={icon} /></svg>
+                              </span>
+                              <span>
+                                <span class="block font-semibold leading-[1.35]">{title}</span>
+                                <span class={`block text-[12px] leading-[1.4] ${gh.muted}`}>{text}</span>
+                              </span>
+                            </span>
+                          ))}
+                          <span data-at={PASSED_AT} data-still class="flex items-center justify-center w-[32px] h-[32px] rounded-full bg-[#238636] text-white shrink-0">
                             <svg class="w-[16px] h-[16px]" viewBox="0 0 16 16" fill="currentColor"><path d={octicon.check} /></svg>
                           </span>
-                          <div>
+                          <div data-at={PASSED_AT} data-still>
                             <p class="font-semibold leading-[1.35]">All checks have passed</p>
                             <p class={`text-[12px] leading-[1.4] ${gh.muted}`}>2 successful checks</p>
                           </div>
                           <span class={`ml-auto text-[13px] ${gh.accent}`}>Show all checks</span>
                         </div>
+                        <!-- The list of checks: GitHub opens it while a check runs or fails -->
+                        <div data-live data-until={PASSED_AT} class={`px-[16px] py-[8px] border-b ${gh.border} text-[13px] whitespace-nowrap`}>
+                          {[
+                            { from: 0, until: FAILED_AT, icon: pendingDot, color: 'text-[#d29922]', name: 'changelog', text: 'In progress' },
+                            { from: FAILED_AT, until: FIX_AT, icon: octicon.x, color: 'text-[#f85149]', name: 'changelog', text: 'Failing after 9s' },
+                            { from: FIX_AT, until: PASSED_AT, icon: pendingDot, color: 'text-[#d29922]', name: 'changelog', text: 'In progress' },
+                            { from: 0, until: undefined, icon: octicon.check, color: 'text-[#3fb950]', name: 'test', text: 'Successful in 41s' },
+                          ].map(({ from, until, icon, color, name, text }) => (
+                            <p data-at={from} data-until={until} data-still class="flex items-center gap-[10px] h-[28px]">
+                              <svg class={`w-[16px] h-[16px] ${color}`} viewBox="0 0 16 16" fill="currentColor"><path d={icon} /></svg>
+                              <span class="font-semibold">ci / {name}</span><span class={gh.muted}>{text}</span>
+                            </p>
+                          ))}
+                        </div>
                         <div class="flex items-center gap-[12px] px-[16px] py-[10px] whitespace-nowrap">
-                          <span class="inline-flex h-[32px] rounded-[6px] bg-[#238636] text-[14px] font-semibold text-white">
+                          <span data-busy-until={PASSED_AT} class="inline-flex h-[32px] rounded-[6px] bg-[#238636] text-[14px] font-semibold text-white data-busy:bg-[#212830] data-busy:text-[#9198a1]">
                             <span class="flex items-center px-[12px]">Merge pull request</span>
                             <span class="flex items-center px-[8px] border-l border-black/25"><svg class="w-[16px] h-[16px]" viewBox="0 0 16 16" fill="currentColor"><path d={octicon.triangleDown} /></svg></span>
                           </span>
@@ -485,3 +644,51 @@ const dot = (live = false) => `w-[6px] h-[6px] rounded-full shrink-0 ${live ? 'b
     </div>
   </div>
 </div>
+
+<style is:global>
+  /* The work in the windows, while it plays (src/lib/steps-window.ts). Without the script, and at the
+     end, the parts that are only live are not there and all other parts are */
+  [data-steps-window]:not([data-playing]) [data-live],
+  [data-steps-window][data-playing] [data-off] {
+    display: none;
+  }
+  /* a new row fades in, a card rises too, as in the app. words and output just come */
+  [data-playing] [data-at]:not([data-still]) {
+    animation: steps-row-in 140ms ease-out;
+  }
+  [data-playing] [data-at][data-rise] {
+    animation: steps-rise 200ms ease-out;
+  }
+  [data-playing] [data-fold-at] {
+    display: grid;
+    grid-template-rows: 1fr;
+    transition: grid-template-rows 200ms ease-out, opacity 200ms ease-out;
+  }
+  [data-playing] [data-fold-at][data-folded] {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+  [data-playing] [data-scroll-at] {
+    transition: transform 700ms cubic-bezier(0.3, 0, 0.2, 1);
+  }
+  /* the light that moves over the live line */
+  .steps-shimmer {
+    color: transparent;
+    background: linear-gradient(90deg, #8e8d8c 40%, #ededef 50%, #8e8d8c 60%) 0 0 / 250% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+  }
+  [data-playing] .steps-shimmer {
+    animation: steps-shimmer 1.8s linear infinite;
+  }
+  @keyframes steps-row-in {
+    from { opacity: 0; }
+  }
+  @keyframes steps-rise {
+    from { opacity: 0; transform: translateY(6px); }
+  }
+  @keyframes steps-shimmer {
+    from { background-position: 100% 0; }
+    to { background-position: -150% 0; }
+  }
+</style>

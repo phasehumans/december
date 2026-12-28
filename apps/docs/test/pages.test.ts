@@ -30,6 +30,7 @@ import {
 } from '../src/lib/landing-tools'
 import { MARQUEE_PX_PER_SECOND, marqueeSeconds } from '../src/lib/logo-marquee'
 import { BUTTONDOWN_USERNAME, buttondownSubscribeUrl } from '../src/lib/newsletter'
+import { STEP_TIME, workAt } from '../src/lib/steps-crew'
 
 // A text as the built page has it: Astro writes these five characters as entities
 const HTML_ENTITIES: Record<string, string> = {
@@ -210,9 +211,51 @@ describe('apps/docs page content & layout tests', () => {
                 ['review', ['reviewer']],
                 ['fix', ['ops', 'backend']],
             ])
+            // the names are tags in the style of the page's boxes, not black pills (decided 28 Dec 2026)
+            for (const [, , , content] of sectionHtml.matchAll(
+                /<div data-steps-crew="(\w+)"([^>]*)>([\s\S]*?)<\/div>/g
+            )) {
+                expect(content).toContain('border-[#d6e6fd] bg-white')
+                expect(content).not.toContain('bg-[#171717]')
+            }
             // only the people of this section, not the full 80 KB picture of the web app
             const picture = join(__dirname, '../public/illustrations/steps-crew.webp')
             expect(statSync(picture).size).toBeLessThan(40_000)
+        })
+
+        it('plays the work in each window one time and has the complete picture without the script (decided 28 Dec 2026)', () => {
+            const html = getLandingHtml()
+            const start = html.indexOf('id="how-it-works"')
+            const sectionHtml = html.slice(start, html.indexOf('</section>', start))
+            const windows = sectionHtml.split('data-steps-window').slice(1)
+            const steps = Object.values(STEP_TIME)
+            expect(windows.length).toBe(steps.length)
+            windows.forEach((windowHtml, i) => {
+                // nothing is off or playing in the HTML, so the picture is complete before the script runs
+                expect(windowHtml).not.toMatch(/ data-(off|playing|busy|folded)[ =>]/)
+                const times = [
+                    ...windowHtml.matchAll(
+                        / data-(?:at|until|busy-until|fold-at|scroll-at)="([^"]+)"/g
+                    ),
+                ].map(([, second]) => Number(second))
+                expect(times.length).toBeGreaterThan(5)
+                // each part comes before the end of its step
+                times.forEach((second) => expect(second).toBeLessThan(steps[i].end))
+            })
+            // step 4 ends with a green merge button that you press: December does not merge
+            expect(windows[3]).toContain('All checks have passed')
+            expect(windows[3]).toContain('Merge pull request')
+        })
+
+        it('hands the task card from the first person to the second one, then the work is done', () => {
+            const { handOver, done } = STEP_TIME.code
+            const [ready, begin] = handOver!
+            expect(workAt('code', 0.5).works.map(({ active }) => active)).toEqual([true, false])
+            expect(workAt('code', ready).card).toBe(0)
+            expect(workAt('code', begin).card).toBeNull()
+            expect(workAt('code', begin).works.map(({ active }) => active)).toEqual([false, true])
+            expect(workAt('code', done).works.every((work) => work.done)).toBe(true)
+            expect(workAt('plan', STEP_TIME.plan.done).works).toHaveLength(1)
         })
 
         it('renders docs and github text links in the header on all sizes and github and email icons in the single-line mobile footer', () => {

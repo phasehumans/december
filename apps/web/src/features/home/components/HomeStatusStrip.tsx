@@ -89,11 +89,10 @@ export const HomeStatusStrip: React.FC = () => {
     // GitLab read is ready and not connected, so it does not hide the line
     if (github.isReady && gitlab.isReady && !github.isConnected && !gitlab.isConnected) {
         status = {
-            // a prompt runs without GitHub too, so the line says what the user gets
-            text: github.connectError ?? 'Work on your own repositories',
+            text: github.connectError ?? 'GitHub is not connected',
             actions: [
                 {
-                    label: github.connectError ? 'Connect' : 'Connect GitHub',
+                    label: 'Connect',
                     href: github.connectUrl,
                     onClick: markGithubConnectStarted,
                 },
@@ -126,8 +125,9 @@ export const HomeStatusStrip: React.FC = () => {
             {status && (
                 <div
                     data-testid="home-status-strip"
+                    // smaller text on phones, so the usual lines never wrap (L1-B)
                     // R3: a menu of the box opens over this line, so the line steps aside for it
-                    className="[*:has([data-prompt-box]_[data-prompt-menu])>&]:invisible -mt-[18px] flex items-start justify-between gap-3 rounded-b-[17px] border border-[#262626] bg-[#171717] px-5 pt-[23px] pb-[5px] text-[12px] leading-4 font-medium text-[#7B7A79]"
+                    className="[*:has([data-prompt-box]_[data-prompt-menu])>&]:invisible -mt-[18px] flex items-start justify-between gap-3 rounded-b-[17px] border border-[#262626] bg-[#171717] px-5 pt-[23px] pb-[5px] text-[12px] max-md:text-[11px] leading-4 font-medium text-[#7B7A79]"
                 >
                     {/* a long reason takes more lines: its end says what to do */}
                     <span className="min-w-0 break-words">{status.text}</span>

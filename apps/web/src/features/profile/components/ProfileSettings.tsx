@@ -1,18 +1,5 @@
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import {
-    ArrowUpRight,
-    BarChart3,
-    ChevronLeft,
-    CreditCard,
-    FileText,
-    KeyRound,
-    LayoutDashboard,
-    Lock,
-    MessageSquare,
-    Monitor,
-    UserCircle,
-    Users,
-} from 'lucide-react'
+import { ArrowUpRight, ChevronLeft } from 'lucide-react'
 import React from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
@@ -33,6 +20,7 @@ import { ProfileSettingsContent } from './ProfileSettingsContent'
 import { ProfileSettingsSkeleton } from './ProfileSettingsSkeleton'
 import { ProfileSignOutAllSessionsModal } from './ProfileSignOutAllSessionsModal'
 import { ProfileUsageSettings } from './ProfileUsageSettings'
+import { SETTINGS_ICONS, settingsIconClass } from './settingsIcons'
 
 import type { ProfileSettingsProps } from '@/features/profile/types'
 
@@ -52,14 +40,10 @@ import { useBackToSettings } from '@/features/profile/hooks/useBackToSettings'
 import { isTeamsEnabled } from '@/features/profile/lib/teams'
 import { ApiError } from '@/shared/api/client'
 import { ErrorAlert } from '@/shared/components/ui/ErrorAlert'
-import { Icons } from '@/shared/components/ui/Icons'
 import { getWebUrl } from '@/shared/config/env'
 import { isSkeletonPreviewActive } from '@/shared/lib/skeletonPreview'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
-
-// the rows of the app sidebar (Sidebar.tsx): 17px icons, 30px rows (L1)
-const navIconClass = 'w-[17px] h-[17px]'
 
 // the words of the error, but a failure inside the server (5xx) gives the fallback:
 // "Internal server error" is not for a person
@@ -68,6 +52,7 @@ const actionErrorMessage = (error: unknown, fallback: string) =>
         ? error.message
         : fallback
 
+// 30px rows, as in the app sidebar (L1)
 const navItemClass = (active: boolean) =>
     cn(
         'flex items-center gap-2.5 px-2.5 h-[30px] rounded-[9px] text-[13.5px] tracking-tight font-medium text-[#D6D5C9] transition-colors whitespace-nowrap shrink-0 cursor-pointer',
@@ -125,57 +110,55 @@ const NAV_ITEMS: SettingsNavItem[] = [
         label: 'Account',
         to: `/settings/${getSlugForProfileTab('Account')}`,
         tabs: ['Account'],
-        icon: <UserCircle className={navIconClass} strokeWidth={1.5} />,
+        icon: SETTINGS_ICONS.account,
     },
     {
         label: 'Connections',
         to: CONNECTIONS_BASE_PATH,
         tabs: ['Connections'],
-        icon: <Icons.Connections className={navIconClass} strokeWidth={1.5} />,
+        icon: SETTINGS_ICONS.connections,
     },
     {
         label: 'Repositories',
         to: `/settings/${getSlugForProfileTab('Repositories')}`,
         tabs: ['Repositories'],
-        icon: <Icons.Github className={navIconClass} />,
+        icon: SETTINGS_ICONS.repositories,
     },
     {
         label: 'Pull requests',
         to: `/settings/${getSlugForProfileTab('PullRequests')}`,
         tabs: ['PullRequests'],
-        // the same icon as Pull requests in the main sidebar
-        icon: <Icons.GitPullRequest className={navIconClass} strokeWidth={1.5} />,
+        icon: SETTINGS_ICONS.pullRequests,
     },
     {
         label: 'Computer',
         to: `/settings/${getSlugForProfileTab('Sandbox')}`,
         tabs: ['Sandbox'],
-        icon: <Monitor className={navIconClass} strokeWidth={1.5} />,
+        icon: SETTINGS_ICONS.computer,
     },
     {
         label: 'Secrets',
         to: `/settings/${getSlugForProfileTab('Secrets')}`,
         tabs: ['Secrets'],
-        icon: <Lock className={navIconClass} strokeWidth={1.5} />,
+        icon: SETTINGS_ICONS.secrets,
     },
     {
         label: 'API keys',
         to: `/settings/${getSlugForProfileTab('Models')}`,
         tabs: ['Models'],
-        // the key, the same icon as "Your keys" in the model switch of the prompt box
-        icon: <KeyRound className={navIconClass} strokeWidth={1.5} />,
+        icon: SETTINGS_ICONS.apiKeys,
     },
     {
         label: 'Billing',
         to: `/settings/${getSlugForProfileTab('Billing')}`,
         tabs: ['Billing'],
-        icon: <CreditCard className={navIconClass} strokeWidth={1.5} />,
+        icon: SETTINGS_ICONS.billing,
     },
     {
         label: 'Usage',
         to: `/settings/${getSlugForProfileTab('Usage')}`,
         tabs: ['Usage', 'Analytics'],
-        icon: <BarChart3 className={navIconClass} strokeWidth={1.5} />,
+        icon: SETTINGS_ICONS.usage,
     },
     // off today (see lib/teams.ts): the row shows only when team accounts are on
     ...(isTeamsEnabled()
@@ -184,7 +167,7 @@ const NAV_ITEMS: SettingsNavItem[] = [
                   label: 'Members',
                   to: `/settings/${getSlugForProfileTab('Members')}`,
                   tabs: ['Members'] as ProfileTab[],
-                  icon: <Users className={navIconClass} strokeWidth={1.5} />,
+                  icon: SETTINGS_ICONS.members,
               },
           ]
         : []),
@@ -194,12 +177,12 @@ const NAV_LINKS = [
     {
         label: 'Privacy policy',
         path: '/privacy',
-        icon: <FileText className={navIconClass} strokeWidth={1.5} />,
+        icon: SETTINGS_ICONS.legal,
     },
     {
         label: 'Terms of service',
         path: '/terms',
-        icon: <FileText className={navIconClass} strokeWidth={1.5} />,
+        icon: SETTINGS_ICONS.legal,
     },
 ]
 
@@ -418,7 +401,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ onSignOut, onB
                                 onClick={onBack}
                                 className="flex items-center gap-2.5 text-[#7B7A79] hover:text-[#D6D5D4] hover:bg-[#1C1C1C] active:bg-[#1C1C1C] px-2.5 h-[30px] rounded-[9px] text-[13.5px] tracking-tight font-medium transition-colors cursor-pointer"
                             >
-                                <ChevronLeft className={navIconClass} />
+                                <ChevronLeft className={settingsIconClass} />
                                 Back
                             </button>
                         </div>
@@ -472,7 +455,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ onSignOut, onB
                                 onClick={() => setFeedbackModalOpen(true)}
                                 className={navItemClass(false)}
                             >
-                                <MessageSquare className={navIconClass} strokeWidth={1.5} />
+                                {SETTINGS_ICONS.feedback}
                                 Send feedback
                             </button>
                             {adminPath && (
@@ -483,7 +466,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ onSignOut, onB
                                     }
                                     className={navItemClass(false)}
                                 >
-                                    <LayoutDashboard className={navIconClass} strokeWidth={1.5} />
+                                    {SETTINGS_ICONS.admin}
                                     Admin panel
                                 </button>
                             )}

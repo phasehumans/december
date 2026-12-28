@@ -108,7 +108,10 @@ describe('mobile menu sheet', () => {
             'Usage',
             'Send feedback',
         ]) {
-            expect(screen.getByText(label)).toBeDefined()
+            const settingsRow = screen.getByText(label).closest('button')!
+            // one icon at the start of the row, and no arrow at its end (M1-B)
+            expect(settingsRow.querySelectorAll('svg')).toHaveLength(1)
+            expect(settingsRow.firstElementChild?.querySelector('svg')).not.toBeNull()
         }
         // the Defaults page is removed
         expect(screen.queryByText('Defaults')).toBeNull()

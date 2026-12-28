@@ -64,12 +64,6 @@ const OFFLINE_PAGE = `<!doctype html>
                 font-weight: 500;
                 line-height: 1.5;
             }
-            p {
-                margin: 6px 0 0;
-                font-size: 13.5px;
-                line-height: 1.5;
-                color: #7b7a79;
-            }
             button {
                 margin-top: 16px;
                 display: inline-flex;
@@ -128,7 +122,6 @@ const OFFLINE_PAGE = `<!doctype html>
             </g>
         </svg>
         <h1>You're offline</h1>
-        <p>Your sessions keep running.</p>
         <button type="button" id="retry">Try again</button>
         <script>
             const button = document.getElementById('retry')

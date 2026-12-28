@@ -221,11 +221,11 @@ describe('status strip under the Home prompt box', () => {
         expect(screen.queryByTestId('home-status-strip')).toBeNull()
     })
 
-    test('GitHub is not connected: the line says what a connect gives', () => {
+    test('GitHub is not connected: one short line with Connect (L1-B)', () => {
         renderHome({ githubConnected: false })
         const strip = screen.getByTestId('home-status-strip')
-        expect(within(strip).getByText('Work on your own repositories')).not.toBeNull()
-        expect(within(strip).getByText('Connect GitHub').getAttribute('href')).toContain('github')
+        expect(within(strip).getByText('GitHub is not connected')).not.toBeNull()
+        expect(within(strip).getByText('Connect').getAttribute('href')).toContain('github')
     })
 
     test('GitLab connected: no GitHub line', () => {
@@ -242,7 +242,7 @@ describe('status strip under the Home prompt box', () => {
         renderHome({ githubConnected: false, gitlabRequest: () => status })
         expect(screen.queryByTestId('home-status-strip') !== null).toBe(false)
         answer({ available: true, connected: false, username: null })
-        expect(await screen.findByText('Work on your own repositories')).not.toBeNull()
+        expect(await screen.findByText('GitHub is not connected')).not.toBeNull()
     })
 
     test('the GitLab read failed: a user with no GitHub still sees the line', async () => {
@@ -250,7 +250,7 @@ describe('status strip under the Home prompt box', () => {
             githubConnected: false,
             gitlabRequest: () => Promise.reject(new Error('network')),
         })
-        expect(await screen.findByText('Work on your own repositories')).not.toBeNull()
+        expect(await screen.findByText('GitHub is not connected')).not.toBeNull()
     })
 
     test('a GitHub install that did not link says why', () => {
@@ -303,7 +303,7 @@ describe('status strip under the Home prompt box', () => {
 
     test('back from GitHub: says once that it is connected, and opens the repository list (S4)', async () => {
         renderHome({ githubConnected: false })
-        fireEvent.click(screen.getByText('Connect GitHub'))
+        fireEvent.click(screen.getByText('Connect'))
         cleanup()
 
         // the page loads again after GitHub
@@ -328,10 +328,10 @@ describe('status strip under the Home prompt box', () => {
 
     test('back from GitHub without a connect: the normal line', () => {
         renderHome({ githubConnected: false })
-        fireEvent.click(screen.getByText('Connect GitHub'))
+        fireEvent.click(screen.getByText('Connect'))
         cleanup()
         renderHome({ githubConnected: false })
-        expect(screen.getByText('Work on your own repositories')).not.toBeNull()
+        expect(screen.getByText('GitHub is not connected')).not.toBeNull()
     })
 
     test('a payment takes the line away, and the dialog stays to say what was added', async () => {
@@ -351,7 +351,7 @@ describe('status strip under the Home prompt box', () => {
     test('GitHub comes before credits, and only one line shows', () => {
         renderHome({ githubConnected: false, creditBalance: 0 })
         expect(screen.getAllByTestId('home-status-strip')).toHaveLength(1)
-        expect(screen.getByText('Work on your own repositories')).not.toBeNull()
+        expect(screen.getByText('GitHub is not connected')).not.toBeNull()
         expect(screen.queryByText('Add credits')).toBeNull()
     })
 
