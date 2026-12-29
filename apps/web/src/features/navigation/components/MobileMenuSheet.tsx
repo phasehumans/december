@@ -469,6 +469,12 @@ const AccountRow: React.FC<{ onOpenInbox: () => void; unread: boolean }> = ({
     )
 }
 
+const inboxActionClass =
+    'w-7 h-7 -mr-1 flex items-center justify-center rounded-lg text-[#919191] active:text-[#D6D5D4] active:bg-[#262626] outline-none cursor-pointer'
+
+/** as tall as the empty inbox: the ⋯ menu always fits, and the first message moves nothing */
+const INBOX_SHEET_CLASS = 'min-h-[calc(280px+max(10px,env(safe-area-inset-bottom)))]'
+
 /** M4-B: the inbox header's ⋯ menu, the same items and colours as the Recent ⋯ menu */
 const InboxMenu: React.FC<{
     onMarkAllRead: () => void
@@ -499,7 +505,7 @@ const InboxMenu: React.FC<{
                 aria-label="Inbox options"
                 aria-expanded={isOpen}
                 onClick={() => setIsOpen((v) => !v)}
-                className="w-7 h-7 -mr-1 flex items-center justify-center rounded-lg text-[#919191] active:text-[#D6D5D4] active:bg-[#262626] outline-none cursor-pointer"
+                className={inboxActionClass}
             >
                 <MoreHorizontal className="w-4 h-4" strokeWidth={2} />
             </button>
@@ -990,11 +996,23 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
                     rows
                     onBack={onUp}
                     action={
-                        <InboxMenu
-                            onMarkAllRead={() => inbox.markAllAsRead.mutate()}
-                            onClearRead={() => inbox.clearRead.mutate()}
-                            onSettings={() => setLevel('settings')}
-                        />
+                        inbox.isInboxEmpty ? (
+                            // nothing to mark or delete: one tap to the only thing left
+                            <button
+                                type="button"
+                                aria-label="Settings"
+                                onClick={() => setLevel('settings')}
+                                className={inboxActionClass}
+                            >
+                                <Settings className="w-4 h-4" strokeWidth={2} />
+                            </button>
+                        ) : (
+                            <InboxMenu
+                                onMarkAllRead={() => inbox.markAllAsRead.mutate()}
+                                onClearRead={() => inbox.clearRead.mutate()}
+                                onSettings={() => setLevel('settings')}
+                            />
+                        )
                     }
                 />
                 {/* A19: the tabs start on the edge of the rows, 20px */}
@@ -1073,7 +1091,13 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = (props) => {
                 levels={levels}
                 header={header}
                 footer={footer}
-                className={level === 'supercrew' ? SUPER_CREW_SHEET_CLASS : undefined}
+                className={
+                    level === 'supercrew'
+                        ? SUPER_CREW_SHEET_CLASS
+                        : level === 'inbox'
+                          ? INBOX_SHEET_CLASS
+                          : undefined
+                }
                 ariaLabel={
                     level === 'menu'
                         ? 'Menu'

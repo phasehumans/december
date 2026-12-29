@@ -224,7 +224,19 @@ describe('home prompt box placeholder', () => {
     test('a phone shows the short line', () =>
         onPhone(() => {
             wrap(<HomeBox />)
-            expect(box().placeholder).toBe('Ask December to build…')
+            expect(box().placeholder).toBe('Ask December to build or fix bugs…')
+        }))
+
+    test('a phone under 360px shows a shorter line', () =>
+        onPhone(() => {
+            const width = window.innerWidth
+            Object.defineProperty(window, 'innerWidth', { value: 320, configurable: true })
+            try {
+                wrap(<HomeBox />)
+                expect(box().placeholder).toBe('Ask December to build…')
+            } finally {
+                Object.defineProperty(window, 'innerWidth', { value: width, configurable: true })
+            }
         }))
 
     test('with a repo picked the text asks for the change', () => {

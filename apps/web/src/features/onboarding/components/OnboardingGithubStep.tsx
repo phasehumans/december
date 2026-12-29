@@ -132,10 +132,17 @@ export const OnboardingGithubStep: React.FC<OnboardingGithubStepProps> = ({
                 <div className="absolute left-3.5 w-4 h-4 flex items-center justify-center">
                     <AuthModalGithubIcon />
                 </div>
-                {/* U8: the one Skip is in the top bar */}
                 <span>{isConnecting ? 'Opening GitHub…' : 'Connect GitHub'}</span>
             </button>
             {problemLine}
+            {/* the one Skip of this step: the top bar has none here */}
+            <button
+                type="button"
+                onClick={onContinue}
+                className="h-10 w-full font-sans text-[13px] font-medium text-[#8F8E8D] hover:text-[#EDEDED] focus-visible:text-[#EDEDED] focus-visible:underline underline-offset-4 transition-colors cursor-pointer outline-none"
+            >
+                Skip
+            </button>
         </div>
     )
 }

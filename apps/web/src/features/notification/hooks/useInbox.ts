@@ -154,8 +154,14 @@ export const useInbox = (enabled: boolean, filter: InboxFilter = 'all') => {
         onSettled: refresh,
     })
 
+    // nothing under All. Mentions can be empty while All is not, so that list does not count
+    const all = queryClient.getQueryData<NotificationCache>(['notifications', 'all'])
+    const isInboxEmpty =
+        all !== undefined && all.pages.every((page) => (page.notifications ?? []).length === 0)
+
     return {
         notifications,
+        isInboxEmpty,
         isLoading: query.isLoading,
         // N1: the first load failed and there is nothing to show
         isError: query.isError && notifications.length === 0,

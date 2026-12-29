@@ -23,8 +23,14 @@
             "purpose": "any"
         },
         {
-            "src": "/assets/app-icon-maskable-512.png",
-            "sizes": "512x512",
+            "src": "/assets/app-icon-maskable-360.png",
+            "sizes": "360x360",
+            "type": "image/png",
+            "purpose": "maskable"
+        },
+        {
+            "src": "/assets/app-icon-start-1024.png",
+            "sizes": "1024x1024",
             "type": "image/png",
             "purpose": "maskable"
         },

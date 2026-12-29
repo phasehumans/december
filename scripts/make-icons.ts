@@ -45,6 +45,14 @@ const BADGE_LINE = 1.5
 const LOADER_GROUND = '#141414'
 const LOADER_MARK = '#3a3a3a'
 const LOADER_SIZE = 48
+/**
+ * Android draws the start screen of the installed app itself: the maskable icon at 288 dp, of
+ * which a circle of 192 dp shows. Chrome takes the maskable icon that fits the size it needs: at
+ * most 332 px for the home screen, 384 px or more for the start screen. So the home screen gets
+ * the 360 px file, and the start screen this one: the mark of the loader at the size of the loader.
+ */
+const START_SIZE = 1024
+const START_SHOWN_AT = 288
 /** [css width, css height, pixel ratio, height of the status bar in pt] for each iPhone screen */
 const PHONES = [
     [320, 568, 2, 20],
@@ -291,6 +299,12 @@ const draw = async (browser: Browser, size: number, svg: string) => {
     return bytes
 }
 
+/** the mark of the loader, as apps/web/src/index.html draws it */
+const loaderMark = (style: string) => {
+    const arms = mark.replace(/<g[^>]*>/, '').replace('</g>', '')
+    return `<svg style="position:absolute;${style};color:${LOADER_MARK}" viewBox="5 4 14 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">${arms}</svg>`
+}
+
 const drawLaunch = async (
     browser: Browser,
     [width, height, ratio, top]: (typeof PHONES)[number]
@@ -299,9 +313,8 @@ const drawLaunch = async (
     // the centre of the screen below the status bar, where the loader is
     const left = width / 2 - LOADER_SIZE / 2
     const down = top + (height - top) / 2 - LOADER_SIZE / 2
-    const arms = mark.replace(/<g[^>]*>/, '').replace('</g>', '')
     await page.setContent(
-        `<body style="margin:0;background:${LOADER_GROUND}"><svg style="position:absolute;left:${left}px;top:${down}px;width:${LOADER_SIZE}px;height:${LOADER_SIZE}px;color:${LOADER_MARK}" viewBox="5 4 14 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">${arms}</svg>`
+        `<body style="margin:0;background:${LOADER_GROUND}">${loaderMark(`left:${left}px;top:${down}px;width:${LOADER_SIZE}px;height:${LOADER_SIZE}px`)}`
     )
     const bytes = await page.screenshot()
     await page.close()
@@ -329,7 +342,18 @@ try {
     // the installed app
     put(appAssets, 'app-icon-192.png', await draw(browser, 192, computer))
     put(appAssets, 'app-icon-512.png', await draw(browser, 512, computer))
-    put(appAssets, 'app-icon-maskable-512.png', await draw(browser, 512, phone))
+    put(appAssets, 'app-icon-maskable-360.png', await draw(browser, 360, phone))
+    const startMark = (START_SIZE * LOADER_SIZE) / START_SHOWN_AT
+    const startEdge = (START_SIZE - startMark) / 2
+    put(
+        appAssets,
+        `app-icon-start-${START_SIZE}.png`,
+        await draw(
+            browser,
+            START_SIZE,
+            `<div style="position:absolute;inset:0;background:${LOADER_GROUND}"></div>${loaderMark(`left:${startEdge}px;top:${startEdge}px;width:${startMark}px;height:${startMark}px`)}`
+        )
+    )
     const apple = await draw(browser, 180, phone)
     put(appAssets, 'app-icon-apple-180.png', apple)
     put(sitePublic, 'apple-touch-icon.png', apple)

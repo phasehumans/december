@@ -1,31 +1,32 @@
 ---
 // How It Works Mock
 // One picture for each step of the "From a task to a merged pull request" section on the landing page:
-//   plan    December Cloud: a task sent with plan first on, the plan, and the plan-first question
-//   code    December Cloud: the edits and commands in the chat, and the test output in the Terminal tab
+//   plan    December Cloud: the task, what December read, and its plan in the Artifacts tab
+//   code    December Cloud: the edits and commands in the chat, and the test output in the Terminal
+//           tab (not the Computer tab, decided 29 Dec 2026)
 //   review  GitHub: the review that `@trydecember review` posts, with a comment on a line
 //   fix     GitHub: a failed check on a December pull request, the fix commit, the reply and the merge box
 //
 // The pictures are made like the "Use December everywhere you work" cards (WebWindowMock and
 // GithubWindowMock): the same browser frame (a tab, then back, forward, reload and the address), the
 // same window size and place (1100 wide, 74 from the left and 61 from the top of the stage), and the
-// page at real size, with GitHub at 80% as in the GitHub card. December's page is at 90%.
+// page at 80%, as in the GitHub card. December's page has its real height too, so the prompt box at its
+// bottom is under the part that you see, as the rest of the window is (decided 29 Dec 2026).
 //
 // Each page copies a screen December has today:
-//   - the rail, the session header with its branch, the chat's reply, the workspace tabs and the Agent
-//     view of the Terminal tab (apps/web/src/features/preview/components/AgentCommands.tsx)
+//   - the rail, the session header with its branch and repository, and the workspace tabs
+//     (apps/web/src/features/preview/components/WorkspaceHeaderViewTabs.tsx)
 //   - the step rows: a 6px dot (grey done, blue live), a grey verb, the file name and +/- counts, mono
-//     only for commands (apps/web/src/features/chat/components/StepRows.tsx), and "Planned · 4 steps"
-//     with its checklist (PlanChecklist.tsx)
-//   - the question and answers of plan first (apps/worker/src/plan-first.ts), in a plain card: the
-//     app's card (InteractiveQuestionCard.tsx) has an uppercase title and a "Waiting for user input"
-//     pill, left out here on purpose (decided 12 Dec 2026)
+//     only for commands (apps/web/src/features/chat/components/StepRows.tsx)
+//   - the plan in the Artifacts tab: its line of one part for each step, and the steps, with a ring on
+//     the current one (ArtifactsWorkspace.tsx and PlanChecklist.tsx)
+//   - the Agent view of the Terminal tab (apps/web/src/features/preview/components/AgentCommands.tsx)
 //   - on GitHub: a review that only comments, the line comment, the "Tests:" line, the commit subject of
 //     a check fix and the footer of each reply (apps/worker/src/github-run.ts)
 // The pictures play one time when they come on the screen (src/lib/steps-window.ts, decided 28 Dec 2026):
 // the HTML is the complete picture, and data-at / data-until say when each part comes and goes. What
 // moves is what December does:
-//   - the live line under the steps: the breathing star and a sentence with a light over it (LiveLine.tsx)
+//   - the live line under the steps: the breathing star and "Working" with a light over it (LiveLine.tsx)
 //   - reads that open under "Exploring" and fold, "Creating" that turns into "Created +71" (StepRows.tsx)
 //   - the Agent view: a grey $ while a command runs, green when it passed, output in parts (AgentCommands.tsx)
 //   - on GitHub: the eyes on the comment and the "Reviewing." reply (apps/server githubapp.service.ts), then
@@ -50,7 +51,7 @@ const avatar = '/illustrations/github-avatar.webp';
 const isApp = step === 'plan' || step === 'code';
 
 const labels: Record<Props['step'], string> = {
-  plan: 'December writes a plan for adding filters to a task board and asks you to approve it',
+  plan: 'December reads the code and splits a task, filters for a task board, into a plan of four steps',
   code: 'December edits four files, runs the tests and the linter, and the Terminal tab shows that 14 tests pass',
   review: 'December reviews a pull request on GitHub and comments on a line with a time zone bug',
   fix: 'A check fails on a December pull request, December pushes a fix, and all checks pass',
@@ -78,15 +79,12 @@ const lucide = {
   reloadPage: `<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5" ${stroke}/>`,
   lock: `<rect x="5" y="11" width="14" height="10" rx="2" ${stroke}/><path d="M8 11V7a4 4 0 0 1 8 0v4" ${stroke}/>`,
   panel: `<rect x="3" y="3" width="18" height="18" rx="2" ${stroke}/><path d="M9 3v18" ${stroke}/>`,
-  panelRight: `<rect x="3" y="3" width="18" height="18" rx="2" ${stroke}/><path d="M15 3v18" ${stroke}/>`,
   plus: `<path d="M5 12h14M12 5v14" ${stroke}/>`,
   search: `<circle cx="11" cy="11" r="8" ${stroke}/><path d="m21 21-4.3-4.3" ${stroke}/>`,
   grid: [6, 12, 18].flatMap((x) => [6, 12, 18].map((y) => `<circle cx="${x}" cy="${y}" r="1.3" fill="currentColor"/>`)).join(''),
   folder: `<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" ${stroke}/>`,
   pr: `<circle cx="18" cy="18" r="3" ${stroke}/><circle cx="6" cy="6" r="3" ${stroke}/><path d="M13 6h3a2 2 0 0 1 2 2v7M6 9v12" ${stroke}/>`,
   settings: `<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" ${stroke}/><circle cx="12" cy="12" r="3" ${stroke}/>`,
-  reload: `<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" ${stroke}/><path d="M21 3v5h-5" ${stroke}/>`,
-    chevron: `<path d="m6 9 6 6 6-6" ${stroke}/>`,
 };
 
 // GitHub's own icons (Octicons, 16 px grid), drawn with fill
@@ -131,6 +129,8 @@ const readCounts: [from: number, until: number, text: string][] = [
 ];
 const READS_DONE = 3.8;
 const PLAN_AT = 5.1;
+// the plan is there, and the work on its first step starts
+const FIRST_STEP_AT = 6.4;
 
 // the edits of the code step, the files of the plan: when it starts and ends, file name, + and -
 // (a created file shows only +)
@@ -140,31 +140,6 @@ const edits: { from: number; at: number; live: string; verb: string; name: strin
   { from: 2.6, at: 3.1, live: 'Editing', verb: 'Edited', name: 'board.ts', added: 6, removed: 2 },
   { from: 3.1, at: 3.9, live: 'Creating', verb: 'Created', name: 'filters.test.ts', added: 88, removed: null },
 ];
-
-// the sentences of the live line (activitySentence in the web app's activity.ts)
-const liveLines: Record<'plan' | 'code', [from: number, until: number, text: string][]> = {
-  plan: [
-    [0.7, 1.4, 'Thinking'],
-    [1.4, 2.2, 'Looking through Board.tsx'],
-    [2.2, 2.9, 'Looking through TaskCard.tsx'],
-    [2.9, READS_DONE, 'Looking through package.json'],
-    [READS_DONE, 6.4, 'Planning the filters'],
-  ],
-  code: [
-    [0.2, 0.9, 'Thinking'],
-    ...edits.map(({ from, at, name }): [number, number, string] => [from, at, `Editing ${name}`]),
-    [3.9, 4.9, 'Thinking'],
-    [4.9, 6.7, 'Running npm test'],
-    [6.7, 8.1, 'Running npm run lint'],
-    [8.1, 9.8, 'Writing the reply'],
-  ],
-};
-
-// the reply comes in words, from this second, one each WORD_S
-const REPLY_AT = 8.3;
-const WORD_S = 0.06;
-const words = (text: string, start: number) =>
-  text.split(' ').map((word, i) => ({ word, at: Number((REPLY_AT + (start + i) * WORD_S).toFixed(2)) }));
 
 // the commands in the Terminal tab, in the order December ran them: when each one starts and ends, and
 // its output with the second each part comes, in the format of npm and vitest
@@ -184,6 +159,11 @@ const commands: { command: string; from: number; at: number; output: [at: number
   { command: 'npm run lint', from: 6.9, at: 7.9, output: [] },
 ];
 
+// when the live line comes, and the time it shows at the end
+const liveLine = { plan: { at: 0.7, seconds: 7 }, code: { at: 0.2, seconds: 9 } };
+
+const appTabs = ['Changes', 'Artifacts', 'Computer', 'Editor', 'Terminal', 'Pull requests'];
+
 // GitHub's dark theme
 const gh = {
   fg: 'text-[#f0f6fc]',
@@ -197,7 +177,11 @@ const gh = {
 };
 
 // the dot of a step row: grey when done, blue while it runs (data-busy)
-const dot = 'w-[6px] h-[6px] rounded-full shrink-0 bg-[#5E5D5C] data-busy:bg-[#87B2F4] transition-colors duration-300';
+const dotShape = 'w-[6px] h-[6px] rounded-full shrink-0';
+const dot = `${dotShape} bg-[#5E5D5C] data-busy:bg-[#87B2F4] transition-colors duration-300`;
+// the step that still runs at the end of the picture
+const liveDot = `${dotShape} bg-[#87B2F4]`;
+const row = 'flex items-center gap-[9px] h-[27px] whitespace-nowrap';
 
 // the fix step: the first check run fails, the fix commit starts a second one that passes
 const FAILED_AT = 1;
@@ -209,9 +193,12 @@ const mergeStates: { from: number; until: number; icon: string; color: string; t
   { from: 0, until: FAILED_AT, icon: pendingDot, color: 'bg-[#9e6a03]', title: 'Some checks haven’t completed yet', text: '1 pending, 1 successful check' },
   { from: FAILED_AT, until: FIX_AT, icon: octicon.x, color: 'bg-[#da3633]', title: 'Some checks were not successful', text: '1 failing, 1 successful check' },
   { from: FIX_AT, until: PASSED_AT, icon: pendingDot, color: 'bg-[#9e6a03]', title: 'Some checks haven’t completed yet', text: '1 pending, 1 successful check' },
-];---
+];
+---
 
 <!-- data-nosnippet: search results must not quote the text of this picture -->
+<!-- email_off: without it Cloudflare changes the text with an @ to "[email protected]" -->
+<!--email_off-->
 <div class="absolute inset-0 overflow-hidden" role="img" aria-label={labels[step]} data-nosnippet data-steps-window>
   <div
     class="absolute left-0 top-0 w-[760px] h-[475px] origin-top-left select-none font-sans leading-normal"
@@ -248,9 +235,9 @@ const mergeStates: { from: number; until: number; icon: string; color: string; t
         </div>
       </div>
 
-      <!-- December's page at 90%, as with the zoom of a browser -->
+      <!-- December's page at 80%, with the full height of a window -->
       {isApp && (
-        <div class="flex h-[600px] shrink-0 text-[#EDEDEF]" style="zoom: 0.9">
+        <div class="flex h-[675px] shrink-0 text-[13.5px] text-[#8E8D8C]" style="zoom: 0.8">
           <!-- The rail -->
           <div class="relative flex flex-col items-center w-[58px] shrink-0 pt-[14px] border-r border-[#222] text-[#a1a1a1]">
             <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" set:html={lucide.panel} />
@@ -267,20 +254,21 @@ const mergeStates: { from: number; until: number; icon: string; color: string; t
           </div>
 
           <!-- Chat -->
-          <div class={`relative ${step === 'plan' ? 'w-[490px]' : 'w-[330px]'} shrink-0 flex flex-col px-[12px] pt-[8px]`}>
-            <!-- Session header: title, branch, menu -->
-            <div class="flex items-center gap-[12px] h-[30px] pl-[10px] pr-[6px] text-[14px]">
-              <span class="truncate tracking-[-0.01em]">Add filters to the board</span>
-              <span class="shrink-0 px-[8px] py-[1px] rounded-[6px] bg-[#232323] font-mono text-[12.5px] text-[#a3a3a3]">main</span>
+          <div class={`${step === 'plan' ? 'w-[456px]' : 'w-[372px]'} shrink-0 flex flex-col px-[20px] pt-[8px]`}>
+            <!-- Session header: title, branch, repository, menu -->
+            <div class="flex items-center gap-[8px] h-[30px] -mx-[4px] whitespace-nowrap">
+              <span class="truncate mr-[6px] text-[13px] text-[#D6D5D4]">Add filters to the board</span>
+              <span class="shrink-0 px-[7px] py-[1px] rounded-[6px] bg-[#232323] font-mono text-[11px] text-[#949494]">main</span>
+              {step === 'plan' && <span class="shrink-0 px-[7px] py-[1px] rounded-[6px] bg-[#232323] text-[11.5px] text-[#A3A2A1]">{repo}</span>}
               <span class="ml-auto shrink-0 text-[#a3a3a3] text-[16px] leading-none tracking-[1px]">···</span>
             </div>
 
             {step === 'plan' && (
-              <div class="flex flex-col pl-[10px] pr-[6px]">
-                <p data-at="0.2" data-rise class="mt-[10px] rounded-[14px] bg-[#1f1f1f] px-[16px] py-[10px] text-[15px] leading-[1.55]">
+              <>
+                <p data-at="0.2" data-rise class="self-end mt-[22px] mb-[14px] rounded-[14px] bg-[#1f1f1f] px-[16px] py-[10px] text-[14px] leading-[1.6] text-[#EDEDED]">
                   Add assignee, label and priority filters to the board.
                 </p>
-                <p data-at="1.4" class="mt-[10px] flex items-center gap-[8px] text-[14px] leading-[1.6] text-[#8E8D8C]">
+                <p data-at="1.4" class={row}>
                   <span class={dot} data-busy-until={READS_DONE}></span>
                   <span data-live data-until={READS_DONE}>Exploring</span><span data-at={READS_DONE}>Explored</span>
                   {readCounts.map(([from, until, text]) => <span data-live data-at={from} data-until={until} data-still class="text-[#D6D5D4]">{text}</span>)}
@@ -290,107 +278,99 @@ const mergeStates: { from: number; until: number; icon: string; color: string; t
                 <div data-live data-at="1.4" data-until={READS_DONE + 0.4} data-fold-at={READS_DONE}>
                   <div class="min-h-0 overflow-hidden">
                     {reads.map(([at, verb, target]) => (
-                      <p data-at={at} class="flex items-center gap-[8px] ml-[2px] pl-[13px] text-[14px] leading-[1.6] text-[#8E8D8C]">
+                      <p data-at={at} class="flex items-center gap-[9px] h-[24px] pl-[14px] whitespace-nowrap">
                         <span class={dot} data-busy-from={at} data-busy-until={at + 0.35}></span>{verb}
                         <span class:list={['text-[#D6D5D4]', verb === 'Searched' && 'font-mono text-[13px]']}>{target}</span>
                       </p>
                     ))}
                   </div>
                 </div>
-                <p data-at={PLAN_AT} class="flex items-center gap-[8px] text-[14px] leading-[1.6] text-[#8E8D8C]">
-                  <span class={dot} data-busy-until={PLAN_AT + 0.6}></span>Planned <span class="text-[#D6D5D4]">· 4 steps</span>
-                  <svg class="w-[13px] h-[13px] text-[#5E5D5C]" viewBox="0 0 24 24" set:html={lucide.chevron} />
+                <p data-at={PLAN_AT} class={row}>
+                  <span class={dot} data-busy-until={PLAN_AT + 0.6}></span>Planned <span class="text-[#D6D5D4]">· {plan.length} steps</span>
                 </p>
-                <ol class="my-[3px] ml-[2px] pl-[13px] flex flex-col gap-[2px]">
-                  {plan.map((text, i) => (
-                    <li data-at={(PLAN_AT + 0.12 * (i + 1)).toFixed(2)} class="flex items-center gap-[9px] text-[14px] leading-[1.55] text-[#B7B6B5] whitespace-nowrap">
-                      <span class="w-[12px] h-[12px] rounded-full border-[1.5px] border-[#4A4A4D] shrink-0"></span>{text}
-                    </li>
-                  ))}
-                </ol>
-                <!-- The plan-first question: no file changes until it is answered -->
-                <div data-at="6.4" data-rise class="mt-[12px] px-[16px] pt-[14px] pb-[16px] rounded-[12px] border border-[#2A2A2D] bg-[#161618]">
-                  <p class="text-[14.5px] font-medium">Approve this plan?</p>
-                  <p class="mt-[2px] text-[13px] text-[#8E8D8C]">No files change until you answer.</p>
-                  <div class="mt-[12px] flex gap-[8px] text-[13.5px] font-medium">
-                    <span class="flex items-center h-[32px] px-[14px] rounded-[8px] bg-[#EDEDEF] text-[#141414]">Approve</span>
-                    <span class="flex items-center h-[32px] px-[14px] rounded-[8px] border border-[#333] text-[#d4d4d4]">Change the plan</span>
-                  </div>
-                </div>
-              </div>
+                <p data-at={FIRST_STEP_AT} class={row}>
+                  <span class={liveDot}></span>Creating <span class="text-[#D6D5D4]">{edits[0].name}</span>
+                </p>
+              </>
             )}
 
             {step === 'code' && (
-              <div class="flex flex-col pl-[10px] pr-[6px] text-[14px]">
-                <p data-at="0.9" class="mt-[10px] flex items-center gap-[8px] leading-[1.6] text-[#8E8D8C]">
-                  <svg class="w-[11px] h-[11px] -rotate-90 text-[#5E5D5C]" viewBox="0 0 24 24" set:html={lucide.chevron} />Thought for 3s
-                </p>
-                <div class="flex flex-col leading-[1.6] text-[#8E8D8C] whitespace-nowrap">
-                  {edits.map(({ from, at, live, verb, name, added, removed }) => (
-                    <p data-at={from} class="flex items-center gap-[8px] min-w-0">
-                      <span class={dot} data-busy-from={from} data-busy-until={at}></span>
-                      <span data-live data-until={at}>{live}</span><span data-at={at}>{verb}</span>
-                      <span class="text-[#D6D5D4]">{name}</span>
-                      <span data-at={at} class="flex gap-[6px] font-mono text-[13px] font-medium">
-                        <span class="text-[#4ADE80]">+{added}</span>
-                        {removed !== null && <span class="text-[#F87171]">-{removed}</span>}
-                      </span>
-                    </p>
-                  ))}
-                  {commands.slice(1).map(({ command, from, at }) => (
-                    <p data-at={from} class="flex items-center gap-[8px]">
-                      <span class={dot} data-busy-from={from} data-busy-until={at}></span>
-                      <span data-live data-until={at}>Running</span><span data-at={at}>Ran</span>
-                      <span class="font-mono text-[13.5px] text-[#D6D5D4]">{command}</span>
-                    </p>
-                  ))}
-                </div>
-                <!-- The reply, in the chat's markdown: bold labels and inline code -->
-                <div data-at={REPLY_AT} class="mt-[12px] text-[15px] leading-[1.65] text-[#d4d4d4]">
-                  <p>{words('The board has filters for assignee, label and priority.', 0).map(({ word, at }) => <span data-at={at} data-still>{word} </span>)}</p>
-                  <ul class="mt-[6px] flex flex-col gap-[4px]">
-                    <li data-at="8.84" class="flex gap-[10px]"><span class="text-[#8E8D8C]">•</span><span><span class="font-semibold text-[#EDEDEF]">Filters: </span>{words('kept in the URL by', 10).map(({ word, at }) => <span data-at={at} data-still>{word} </span>)}<span data-at="9.2" data-still><span class="font-mono text-[12.5px] px-[5px] py-[1px] rounded-[5px] bg-[#262626] text-[#ededef] whitespace-nowrap">filters.ts</span>.</span></span></li>
-                    <li data-at="9.26" class="flex gap-[10px]"><span class="text-[#8E8D8C]">•</span><span><span class="font-semibold text-[#EDEDEF]">Tests: </span>{words('14 pass, 9 of them new.', 17).map(({ word, at }) => <span data-at={at} data-still>{word} </span>)}</span></li>
-                  </ul>
-                </div>
+              <div class="mt-[8px]">
+                {edits.map(({ from, at, live, verb, name, added, removed }) => (
+                  <p data-at={from} class={row}>
+                    <span class={dot} data-busy-from={from} data-busy-until={at}></span>
+                    <span data-live data-until={at}>{live}</span><span data-at={at}>{verb}</span>
+                    <span class="text-[#D6D5D4]">{name}</span>
+                    <span data-at={at} class="flex gap-[6px] font-mono text-[13px] font-medium">
+                      <span class="text-[#4ADE80]">+{added}</span>
+                      {removed !== null && <span class="text-[#F87171]">-{removed}</span>}
+                    </span>
+                  </p>
+                ))}
+                {commands.slice(1).map(({ command, from, at }) => (
+                  <p data-at={from} class={row}>
+                    <span class={dot} data-busy-from={from} data-busy-until={at}></span>
+                    <span data-live data-until={at}>Running</span><span data-at={at}>Ran</span>
+                    <span class="font-mono text-[13px] text-[#D6D5D4]">{command}</span>
+                  </p>
+                ))}
               </div>
             )}
 
-            <!-- The live line: only while the work plays -->
-            {isApp && (
-              <p data-live data-at={liveLines[step][0][0]} data-until={liveLines[step].at(-1)![1]} class="mt-[10px] ml-[10px] flex items-center gap-[8px] text-[14px] leading-[1.6] whitespace-nowrap">
-                <span data-star class="inline-block w-[12px] shrink-0 text-center font-mono text-[15px] leading-none text-[#89B4F8]">✱</span>
-                {liveLines[step].map(([from, until, text]) => <span data-live data-at={from} data-until={until} class="steps-shimmer">{text}…</span>)}
-                <span data-elapsed class="font-mono text-[12.5px] text-[#7B7A79]"></span>
+            <!-- The live line -->
+            {(step === 'plan' || step === 'code') && (
+              <p data-at={liveLine[step].at} class="mt-[8px] flex items-center gap-[9px] h-[27px] whitespace-nowrap">
+                <span data-star class="inline-block w-[10px] -ml-[2px] shrink-0 text-center font-mono text-[15px] leading-none text-[#89B4F8]">✱</span>
+                <span class="steps-shimmer">Working…</span>
+                <span data-elapsed class="text-[12.5px] text-[#7B7A79]">{liveLine[step].seconds}s</span>
               </p>
             )}
           </div>
 
-          <!-- The workspace panel: Changes, Computer, Terminal -->
+          <!-- The workspace panel -->
           <div class="flex-1 min-w-0 flex flex-col mt-[6px] mr-[6px] mb-[6px] rounded-[14px] border border-[#262626] bg-[#191919] overflow-hidden">
-            <div class="flex items-center gap-[2px] h-[44px] shrink-0 px-[8px] text-[14px] text-[#8E8D8C] whitespace-nowrap">
-              <span class={`px-[11px] py-[6px] rounded-[8px] ${step === 'plan' ? 'bg-[#262626] text-[#ededef]' : ''}`}>Changes{step === 'code' && edits.map(({ at }, i) => (
-                <span data-live={i < 3 ? '' : undefined} data-at={at} data-until={edits[i + 1]?.at} data-rise class="inline-block ml-[6px] text-[#8E8D8C]">{i + 1}</span>
-              ))}</span>
-              <span class="px-[11px] py-[6px]">Computer</span>
-              <span class={`px-[11px] py-[6px] rounded-[8px] ${step === 'code' ? 'bg-[#262626] text-[#ededef]' : ''}`}>Terminal</span>
-              <svg class="ml-auto mr-[8px] w-[17px] h-[17px] shrink-0" viewBox="0 0 24 24" set:html={lucide.panelRight} />
+            <div class="flex items-center gap-[4px] h-[34px] shrink-0 mt-[1px] px-[6px] text-[13px] font-medium whitespace-nowrap">
+              {appTabs.map((tab) => {
+                const isOpen = tab === (step === 'plan' ? 'Artifacts' : 'Terminal');
+                return (
+                  <span class:list={['flex items-center gap-[6px] h-[28px] px-[10px] rounded-[6px]', isOpen && 'bg-[#262626] text-white']}>
+                    {tab}
+                    {tab === 'Computer' && <span class="w-[6px] h-[6px] rounded-full bg-[#4ADE80]"></span>}
+                    {tab === 'Changes' && step === 'code' && edits.map(({ at }, i) => (
+                      <span data-live={i < edits.length - 1 ? '' : undefined} data-at={at} data-until={edits[i + 1]?.at} data-rise class="font-mono text-[11px]">{i + 1}</span>
+                    ))}
+                  </span>
+                );
+              })}
             </div>
 
+            <!-- The Artifacts tab: the plan, with the first step as the current one -->
             {step === 'plan' && (
-              <p class="pt-[150px] text-center text-[13.5px] text-[#6b6b6b]">No changes yet</p>
+              <div data-at={PLAN_AT} class="px-[18px] pt-[11px]">
+                <p class="flex items-baseline text-[13.5px] font-medium text-[#EDEDEF]">Plan <span class="ml-auto text-[12px] font-normal text-[#8E8D8C]">0 of {plan.length}</span></p>
+                <div class="mt-[10px] flex gap-[3px]">
+                  {plan.map((_, i) => <span class={`flex-1 h-[2px] rounded-full ${i === 0 ? 'bg-[#EDEDEF]' : 'bg-[#333332]'}`}></span>)}
+                </div>
+                <ol class="mt-[11px] flex flex-col gap-[3px]">
+                  {plan.map((text, i) => (
+                    <li data-at={(PLAN_AT + 0.12 * (i + 1)).toFixed(2)} class={`flex items-center gap-[8px] text-[13px] leading-[1.6] whitespace-nowrap ${i === 0 ? 'text-[#EDEDEF]' : 'text-[#B7B6B5]'}`}>
+                      <span class={`w-[12px] h-[12px] shrink-0 rounded-full border-[1.5px] border-[#4A4948] ${i === 0 ? 'steps-ring border-t-[#EDEDEF]' : ''}`}></span>{text}
+                    </li>
+                  ))}
+                </ol>
+              </div>
             )}
 
+            <!-- The Terminal tab, Agent view: the commands December ran, with their output -->
             {step === 'code' && (
               <>
-                <!-- The Terminal tab, Agent view: the commands December ran, with their output (AgentCommands.tsx) -->
                 <div class="flex items-center h-[36px] shrink-0 px-[14px] whitespace-nowrap">
-                  <span class="flex items-center p-[2px] rounded-[4px] bg-[#1E1E1E] text-[11px] font-medium">
+                  <span class="flex items-center p-[2px] rounded-[6px] border border-[#2A2A2A] bg-[#1E1E1E] text-[12px] font-medium">
                     <span class="px-[8px] py-[2px] rounded-[4px] bg-[#2A2928] text-white">Agent</span>
-                    <span class="px-[8px] py-[2px] text-[#8E8D8C]">Shell</span>
+                    <span class="px-[8px] py-[2px] text-[#8E8D8C]">Shell 1</span>
                   </span>
                 </div>
-                <div class="px-[14px] pt-[8px] font-mono text-[12px] leading-[1.55] text-[#A1A1AA]">
+                <div class="px-[14px] pt-[8px] font-mono text-[12.5px] leading-[1.5] text-[#A1A1AA]">
                   {commands.map(({ command, from, at, output }) => (
                     <div data-at={from} class="pb-[10px]">
                       <p class="flex gap-[8px] text-[#E4E4E7]">
@@ -407,7 +387,6 @@ const mergeStates: { from: number; until: number; icon: string; color: string; t
         </div>
       )}
 
-      <!-- The GitHub page at 80%, as in the GitHub card, in the font stack of github.com -->
       {!isApp && (
         <div class="relative flex-1 min-h-0 overflow-hidden bg-[#0d1117]">
           <div class={`absolute left-0 top-0 w-[1375px] origin-top-left scale-[0.8] flex flex-col text-[14px] leading-[1.5] ${gh.fg}`} style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
@@ -644,6 +623,7 @@ const mergeStates: { from: number; until: number; icon: string; color: string; t
     </div>
   </div>
 </div>
+<!--/email_off-->
 
 <style is:global>
   /* The work in the windows, while it plays (src/lib/steps-window.ts). Without the script, and at the
@@ -680,6 +660,13 @@ const mergeStates: { from: number; until: number; icon: string; color: string; t
   }
   [data-playing] .steps-shimmer {
     animation: steps-shimmer 1.8s linear infinite;
+  }
+  /* the ring of the current step of the plan */
+  [data-playing] .steps-ring {
+    animation: steps-spin 1s linear infinite;
+  }
+  @keyframes steps-spin {
+    to { transform: rotate(360deg); }
   }
   @keyframes steps-row-in {
     from { opacity: 0; }

@@ -237,7 +237,8 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
                         onClick={handleSelect}
                         placeholder={placeholderText}
                         autoFocus={props.autoFocus !== false}
-                        className="w-full bg-transparent text-[#D6D5D4] placeholder-[#949494] caret-white resize-none focus:outline-none z-10 font-sans leading-relaxed p-0 m-0 border-none text-[14px] max-md:text-[16px] [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+                        // 16px only for text typed on an iPhone, which zooms into smaller text
+                        className="w-full bg-transparent text-[#D6D5D4] placeholder-[#949494] caret-white resize-none focus:outline-none z-10 font-sans leading-relaxed p-0 m-0 border-none text-[14px] supports-[(-webkit-touch-callout:none)]:max-md:text-[16px] placeholder:text-[14px] [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
                         rows={1}
                     />
 

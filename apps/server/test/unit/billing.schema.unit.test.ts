@@ -269,7 +269,12 @@ describe('Billing Schema - Unit Tests', () => {
     })
 
     describe('creditRequestSchema', () => {
-        const valid = { buildPlan: 'a cli', heardFrom: 'x' }
+        const valid = { buildPlan: 'a cli' }
+
+        it('takes a request with no "heard from", and keeps the answer of an old tab', () => {
+            expect(creditRequestSchema.parse(valid).heardFrom).toBe('')
+            expect(creditRequestSchema.parse({ ...valid, heardFrom: ' x ' }).heardFrom).toBe('x')
+        })
 
         it('takes a full request and trims the text', () => {
             const result = creditRequestSchema.parse({ ...valid, buildPlan: '  a cli  ' })

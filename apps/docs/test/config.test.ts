@@ -18,12 +18,12 @@ describe('apps/docs astro configuration', () => {
         expect(rawConfig.preview?.port).toBe(2000)
     })
 
-    it('configures mdx integration and github-light shiki theme', () => {
+    it('configures mdx integration and the black code theme', () => {
         expect(Array.isArray(rawConfig.integrations)).toBe(true)
         const integrationNames = (rawConfig.integrations ?? []).map((i: any) => i?.name)
         expect(integrationNames).toContain('@astrojs/mdx')
 
-        expect(rawConfig.markdown?.shikiConfig?.theme).toBe('github-light')
+        expect(rawConfig.markdown?.shikiConfig?.theme.name).toBe('december-light')
     })
 
     it('defines meta environment variables in vite define', () => {

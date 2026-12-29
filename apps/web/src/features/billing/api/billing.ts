@@ -70,7 +70,6 @@ export interface FreeCreditRequest {
 
 export interface FreeCreditRequestInput {
     buildPlan: string
-    heardFrom: string
 }
 
 export interface CreateRazorpayOrderInput {

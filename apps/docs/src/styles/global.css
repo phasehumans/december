@@ -271,13 +271,6 @@
     margin-top: 1.75rem;
 }
 
-.docs-prose.blog-prose a {
-    color: #090a0f;
-    text-decoration: none;
-    background-color: #bfdbfe;
-    padding: 0 2px;
-}
-
 .docs-prose p {
     margin-bottom: 1.25rem;
     color: #52525b;
@@ -349,18 +342,24 @@
     font-weight: 600;
 }
 
-/* #0066f5 on white is 5.0 to 1. The light brand blue (#87b2f4) is 2.2 to 1: too light for text */
+/* Links in the docs, the blog and the legal pages: black text on a light blue mark, no underline
+   (the blog's style, for all of them since 29 Dec 2026) */
 .docs-prose a {
-    color: #0066f5;
-    text-decoration: underline;
-    text-underline-offset: 2px;
+    color: #090a0f;
+    text-decoration: none;
+    background-color: #bfdbfe;
+    padding: 0 2px;
+    /* a link that breaks across lines is closed at each break */
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
     overflow-wrap: anywhere;
     word-break: break-word;
-    transition: color 0.15s;
 }
 
-.docs-prose a:hover {
-    color: #090a0f;
+/* a pill already looks like something you can press */
+.docs-prose a:has(> code) {
+    background-color: transparent;
+    padding: 0;
 }
 
 .docs-prose hr {

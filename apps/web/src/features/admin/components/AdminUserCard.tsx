@@ -357,7 +357,9 @@ const Card: React.FC<{ user: AdminUserDetails }> = ({ user }) => {
                             </Field>
                             <Field label="Sent">{shortDate(request.createdAt)}</Field>
                             <Field label="Building">{request.buildPlan}</Field>
-                            <Field label="Heard from">{request.heardFrom}</Field>
+                            {request.heardFrom && (
+                                <Field label="Heard from">{request.heardFrom}</Field>
+                            )}
                             {request.rejectReason && (
                                 <Field label="Rejected for">{request.rejectReason}</Field>
                             )}

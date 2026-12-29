@@ -5,7 +5,8 @@ interface OnboardingTopBarProps {
     stepIndex: number
     stepCount: number
     onBack: () => void
-    onSkip: () => void
+    /** null when the step has its own Skip */
+    onSkip: (() => void) | null
 }
 
 const navClass =
@@ -49,10 +50,12 @@ export const OnboardingTopBar: React.FC<OnboardingTopBarProps> = ({
             ))}
         </div>
 
-        <button type="button" onClick={onSkip} className={`${navClass} justify-self-end`}>
-            {/* the last step has nothing left to skip */}
-            {stepIndex === stepCount - 1 ? 'Finish' : 'Skip'}
-            <ChevronRight size={14} strokeWidth={2} />
-        </button>
+        {onSkip && (
+            <button type="button" onClick={onSkip} className={`${navClass} justify-self-end`}>
+                {/* the last step has nothing left to skip */}
+                {stepIndex === stepCount - 1 ? 'Finish' : 'Skip'}
+                <ChevronRight size={14} strokeWidth={2} />
+            </button>
+        )}
     </div>
 )

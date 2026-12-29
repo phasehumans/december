@@ -23,18 +23,14 @@ const appUrl = import.meta.env.APP_URL || (import.meta.env.DEV ? 'http://localho
 
 // Benchmarks card: SAMPLE numbers, marked "Sample results" on the card, until the first full run
 // (issue #499; brought back on 27 Dec 2026). After that run, put the real scores here and remove
-// "Sample results." from the last line of the card. One row for each benchmark: { name, scores },
-// one score for each agent of benchmarkAgents. With no rows the card shows no table.
-// The first agent is December. null shows a dash (no run for that agent on this model).
-// Phones (below sm) compare December and Claude Code only: agents after the first two are hidden there.
-// Where "View evaluation report" on the card goes: the README for now, the full report later
-const benchmarkReportUrl = 'https://github.com/phasehumans/december#readme';
-const benchmarkAgents = ['December', 'Claude Code', 'Terminus 2'];
-const benchmarkRows: { name: string; scores: (number | null)[] }[] = [
-  { name: 'Terminal-Bench 2.1', scores: [81.4, 79.2, 76.5] },
-  { name: 'SWE-bench Pro', scores: [58.6, 59.4, 55.0] },
-  { name: 'SWE-bench Multilingual', scores: [66.3, 64.0, 60.2] },
-  { name: 'SWE-bench Verified', scores: [80.8, 80.2, 76.9] },
+// "Sample results." from the last line of the card. With no rows the card shows no table.
+// December only, in black: no other agents on the card, and no report link until there is a
+// report (decided 29 Dec 2026).
+const benchmarkRows: { name: string; score: number }[] = [
+  { name: 'Terminal-Bench 2.1', score: 81.4 },
+  { name: 'SWE-bench Pro', score: 58.6 },
+  { name: 'SWE-bench Multilingual', score: 66.3 },
+  { name: 'SWE-bench Verified', score: 80.8 },
 ];
 const hasBenchmarkScores = benchmarkRows.length > 0;
 
@@ -58,7 +54,6 @@ const adoptionStats = [
 const pricingPlans = [
   {
     label: 'Terminal',
-    tag: 'Any model',
     price: '$0',
     caption: 'For the CLI',
     lines: [
@@ -69,7 +64,6 @@ const pricingPlans = [
   },
   {
     label: 'Cloud, your keys',
-    tag: '70+ providers',
     price: '$0',
     caption: 'With your own API keys',
     lines: [
@@ -80,7 +74,6 @@ const pricingPlans = [
   },
   {
     label: 'Cloud, credits',
-    tag: 'No subscription',
     price: 'From $1',
     caption: 'Buy credits when you need them',
     lines: [
@@ -392,7 +385,8 @@ const pricingPlans = [
         </p>
       </div>
 
-      <!-- Three cards: Adoption, Benchmarks, Community. Below lg they stack full width: at 5 of 12
+      <!-- Three cards: Adoption, Benchmarks, Community. The cards have no text on the right of
+           their names (29 Dec 2026). Below lg they stack full width: at 5 of 12
            columns the stat numbers and the table were cramped.
            From lg up, with no benchmark table: Adoption (5 cols) and Benchmarks (7 cols) on one
            row, Community on the full width below. The Benchmarks card is only as high as its text, so it
@@ -409,7 +403,6 @@ const pricingPlans = [
               <span class="text-[#cbd5e1]">/</span>
               <span>Adoption</span>
             </div>
-            <span class="font-mono text-xs text-[#87b2f4] font-medium">npm registry</span>
           </div>
           <div class="grid grid-cols-3 gap-3 sm:gap-4">
             {adoptionStats.map((stat) => (
@@ -438,32 +431,19 @@ const pricingPlans = [
               <span class="text-[#cbd5e1]">/</span>
               <span>Benchmarks</span>
             </div>
-            <a href={benchmarkReportUrl} target="_blank" rel="noopener noreferrer" class="text-[#87b2f4] hover:text-[#090a0f] transition-colors whitespace-nowrap">View evaluation report</a>
           </div>
           <p class="text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
-            Real tasks: terminal work, GitHub issues in large repos, and fixes in 9 languages. Every agent uses the same model, so the difference comes from the agent.
+            Terminal work, GitHub issues in large repositories, and fixes in 9 languages.
           </p>
 
           {hasBenchmarkScores && (
           <div class="mt-3 overflow-x-auto">
             <table class="w-full border-collapse text-[14px] sm:text-[15px]">
-              <thead>
-                <tr class="border-b border-[#f1f5f9]">
-                  <th scope="col" class="py-2 pr-2 text-left font-mono text-[12.5px] font-medium text-[#64748b]">Benchmark</th>
-                  {benchmarkAgents.map((agent, i) => (
-                    <th scope="col" class:list={['py-2 pl-2 text-right font-mono text-[12.5px] font-medium whitespace-nowrap', i === 0 ? 'text-[#87b2f4]' : 'text-[#64748b]', i >= 2 && 'max-sm:hidden']}>{agent}</th>
-                  ))}
-                </tr>
-              </thead>
               <tbody>
                 {benchmarkRows.map((row) => (
                   <tr class="border-b border-[#f1f5f9] last:border-b-0">
                     <th scope="row" class="py-3 sm:py-4 pr-2 text-left font-normal text-[#090a0f]">{row.name}</th>
-                    {row.scores.map((score, i) => (
-                      <td class:list={['py-3 sm:py-4 pl-2 text-right font-mono whitespace-nowrap', i === 0 ? 'text-[#87b2f4] font-semibold' : 'text-[#64748b]', i >= 2 && 'max-sm:hidden']}>
-                        {score === null ? '-' : `${score.toFixed(1)}%`}
-                      </td>
-                    ))}
+                    <td class="py-3 sm:py-4 pl-2 text-right font-mono font-semibold whitespace-nowrap text-[#090a0f]">{row.score.toFixed(1)}%</td>
                   </tr>
                 ))}
               </tbody>
@@ -489,7 +469,6 @@ const pricingPlans = [
               <span class="text-[#cbd5e1]">/</span>
               <span>Community</span>
             </div>
-            <span class="font-mono text-xs text-[#87b2f4] font-medium">GitHub</span>
           </div>
           <p class="text-[15px] sm:text-[15.5px] text-[#52525b] leading-relaxed">
             Read how December works before you trust it with your repo.
@@ -507,7 +486,7 @@ const pricingPlans = [
               </svg>
               phasehumans/december
             </span>
-            <span class="inline-flex items-center gap-1.5 whitespace-nowrap font-medium text-[#090a0f] group-hover/github:text-[#0066f5] transition-colors">
+            <span class="inline-flex items-center gap-1.5 whitespace-nowrap font-medium text-[#090a0f] group-hover/github:text-[#87b2f4] transition-colors">
               <svg class="w-3 h-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.5l-5.87 3.08 1.12-6.54L2.5 9.41l6.56-.95z" /></svg>
               Star
             </span>
@@ -628,11 +607,11 @@ const pricingPlans = [
         </p>
       </div>
 
-      <!-- Phones (PM-B, picked on 12 Dec 2026): one thin box with a row for each plan: the name, the
-           caption in grey and the tag in blue on the left, the price on the right, a thin line between
-           two plans. The number and the three points show from sm up, where each plan is a card with
-           the price under the name and the tag on the right of the name. Tablets: three cards, one
-           under the other. From lg up (DK-B, picked on 12 Dec 2026): one box split into three columns
+      <!-- Phones (PM-B, picked on 12 Dec 2026): one thin box with a row for each plan: the name and
+           the caption in grey on the left, the price on the right, a thin line between two plans. The
+           number and the three points show from sm up, where each plan is a card with the price under
+           the name. No tag beside the name (removed 29 Dec 2026). Tablets: three cards, one under the
+           other. From lg up (DK-B, picked on 12 Dec 2026): one box split into three columns
            by thin lines, like the provider tiles under it. -->
       <div class="grid grid-cols-1 lg:grid-cols-3 sm:gap-4 lg:gap-0 max-sm:border lg:border border-[#e2e8f0]">
         {pricingPlans.map((plan, i) => (
@@ -643,7 +622,6 @@ const pricingPlans = [
                 <span class="hidden sm:inline text-[#cbd5e1]">/</span>
                 <span class="max-sm:font-sans max-sm:text-[15px]">{plan.label}</span>
               </div>
-              <span class="hidden sm:inline font-mono text-xs text-[#87b2f4] font-medium">{plan.tag}</span>
             </div>
             <div class="max-sm:col-start-2 max-sm:row-start-1 max-sm:row-span-3 font-pixel text-[24px] sm:text-[38px] font-normal leading-none text-[#87b2f4]">
               {plan.price}
@@ -651,7 +629,6 @@ const pricingPlans = [
             <p class="max-sm:font-sans text-[13px] sm:font-mono sm:text-[12.5px] text-[#64748b] mt-[3px] sm:mt-1.5">
               {plan.caption}
             </p>
-            <span class="sm:hidden mt-1.5 font-mono text-xs text-[#87b2f4] font-medium">{plan.tag}</span>
             <ul class="hidden sm:block col-span-2 sm:mt-4 sm:space-y-1.5 text-[15.5px] text-[#52525b] leading-relaxed">
               {plan.lines.map((line) => (
                 <li class="flex items-start gap-2"><svg class="w-3 h-3 mt-[7px] shrink-0 text-[#94a3b8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg><span>{line}</span></li>
@@ -870,8 +847,8 @@ const pricingPlans = [
 
         if (bottomInstallCliIcon) {
           bottomInstallCliIcon.innerHTML = '<polyline points="20 6 9 17 4 12"></polyline>';
-          // A green check, as all the copy buttons of the site
-          bottomInstallCliIcon.style.color = '#16a34a';
+          // A check in the brand blue, as all the copy buttons of the site
+          bottomInstallCliIcon.style.color = '#87b2f4';
         }
         if (bottomInstallCliLabel) {
           bottomInstallCliLabel.textContent = 'Copied';

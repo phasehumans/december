@@ -1,5 +1,5 @@
 ---
-// Install command bar with copy button, on the landing page hero.
+// Install command bar with copy button, on the landing page hero and the docs home.
 import { INSTALL_COMMAND } from '../lib/install-command';
 
 interface Props {
@@ -46,8 +46,8 @@ const { class: className = '' } = Astro.props;
   const COPY_ICON =
     '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>';
   const CHECK_ICON = '<polyline points="20 6 9 17 4 12"></polyline>';
-  // The same on all the copy buttons of the site: a green check for 1.8 s
-  const COPIED_COLOR = '#16a34a';
+  // The same on all the copy buttons of the site: a check in the brand blue for 1.8 s
+  const COPIED_COLOR = '#87b2f4';
   const COPIED_MS = 1800;
 
   const initInstallCommands = () => {

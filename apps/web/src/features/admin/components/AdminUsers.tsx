@@ -274,7 +274,7 @@ const RowDetail: React.FC<{ user: AdminUserRow; filter: AdminUserFilter }> = ({ 
             <div className="flex flex-col gap-1 min-w-0">
                 <span className="text-[13px] text-[#B5B4AE] break-words">{request.buildPlan}</span>
                 <div className="flex flex-wrap items-center gap-1.5">
-                    <Muted>Heard from: {request.heardFrom}</Muted>
+                    {request.heardFrom && <Muted>Heard from: {request.heardFrom}</Muted>}
                     <Tag>{signals.signupMethod}</Tag>
                     <Tag tone={signals.accountAgeDays < 1 ? 'warn' : 'plain'}>
                         {signals.accountAgeDays} days old

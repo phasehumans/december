@@ -1,5 +1,6 @@
 ---
 import BaseLayout from './BaseLayout.astro';
+import DocsStart from '../components/DocsStart.astro';
 import { docCategories } from '../lib/docs-nav';
 
 interface Props {
@@ -121,9 +122,13 @@ const currentItem = currentIdx >= 0 ? allSubpages[currentIdx] : null;
         )}
       </header>
 
+      {isIndex && <DocsStart />}
+
       <!-- Markdown / MDX Slot Content -->
-      <div class="docs-prose min-w-0 max-w-full text-[#52525b] text-sm sm:text-[15px] leading-relaxed">
-        <slot />
+      <div class:list={[isIndex && 'docs-home mt-10', 'docs-prose min-w-0 max-w-full text-[#52525b] text-sm sm:text-[15px] leading-relaxed']}>
+        {/* email_off: Cloudflare hides email addresses, and its script that puts them back does not run
+            again when the reader moves between pages: the address then stays "[email protected]" */}
+        <!--email_off--><slot /><!--/email_off-->
       </div>
 
       <!-- Docs home: "All pages" grid with all subpage links -->
@@ -162,6 +167,10 @@ const currentItem = currentIdx >= 0 ? allSubpages[currentIdx] : null;
               </div>
             ))}
           </div>
+
+          <p class="text-sm sm:text-[15px] text-[#52525b] leading-relaxed [&_a]:text-[#090a0f] [&_a]:bg-[#bfdbfe] [&_a]:px-0.5">
+            If you find a bug or want a feature, <a href="https://github.com/phasehumans/december/issues">open an issue</a> or email <!--email_off--><a href="mailto:team@trydecember.com">team@trydecember.com</a><!--/email_off-->.
+          </p>
         </section>
       )}
 
@@ -261,7 +270,7 @@ const currentItem = currentIdx >= 0 ? allSubpages[currentIdx] : null;
           await navigator.clipboard.writeText(text);
           btn.classList.add('copied');
           btn.innerHTML = `
-            <svg class="code-copy-icon" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <svg class="code-copy-icon" viewBox="0 0 24 24" fill="none" stroke="#87b2f4" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="20 6 9 17 4 12"></polyline>
             </svg>
           `;
@@ -503,9 +512,9 @@ const currentItem = currentIdx >= 0 ? allSubpages[currentIdx] : null;
 
   .code-copy-btn.copied {
     opacity: 1;
-    background-color: #f0fdf4;
-    border-color: #bbf7d0;
-    color: #10b981;
+    background-color: #f3f7fe;
+    border-color: #d6e6fd;
+    color: #87b2f4;
   }
 
   .code-copy-icon {
@@ -631,20 +640,53 @@ const currentItem = currentIdx >= 0 ? allSubpages[currentIdx] : null;
     font-weight: 600;
   }
 
-  .docs-prose a {
-    color: #0066f5;
-    text-decoration: underline;
-    text-underline-offset: 2px;
-    overflow-wrap: anywhere;
-    word-break: break-word;
-    transition: color 0.15s;
-  }
-
-  .docs-prose a:hover {
-    color: #090a0f;
-  }
-
   .docs-prose hr {
     display: none;
+  }
+
+  /* Docs home: "Start here" is a list of rows. You can click the full row */
+  .docs-home.docs-prose h2 {
+    margin-top: 0;
+  }
+
+  .docs-home.docs-prose ul {
+    max-width: none;
+    list-style: none;
+    padding-left: 0;
+    margin-bottom: 0;
+  }
+
+  .docs-home.docs-prose li {
+    position: relative;
+    margin: 0;
+    padding: 0.8rem 1.75rem 0.8rem 0;
+    border-bottom: 1px solid #f1f5f9;
+  }
+
+  .docs-home.docs-prose li::after {
+    content: '→';
+    position: absolute;
+    top: 0.8rem;
+    right: 0.25rem;
+    color: #87b2f4;
+    transition: transform 0.15s;
+  }
+
+  .docs-home.docs-prose li:hover::after {
+    transform: translateX(3px);
+  }
+
+  .docs-home.docs-prose li a {
+    margin-right: 0.5rem;
+    padding: 0;
+    font-weight: 500;
+    background-color: transparent;
+  }
+
+  .docs-home.docs-prose li a::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
   }
 </style>

@@ -8,7 +8,8 @@
 // window, HowItWorksCrew.astro runs the clock of both. The times here and the data-at times in
 // HowItWorksMock.astro belong together.
 // The people come from /illustrations/steps-crew.webp, made by apps/web/scripts/crew-art/steps.mjs:
-// keep the order of PEOPLE, FACES and BUBBLES the same there.
+// keep the order of PEOPLE, FACES, BUBBLES and HOLDING_FACES the same there. The last row is the
+// reviewer without the right hand: that hand holds the magnifier and moves with it (29 Dec 2026).
 
 export type CrewStep = 'plan' | 'code' | 'review' | 'fix'
 export type Person = (typeof PEOPLE)[number]
@@ -26,9 +27,19 @@ const FACES = [
     'wave-2',
 ] as const
 const BUBBLES = ['idea', 'check', 'bug'] as const
+const HOLDING_FACES = [
+    'blink',
+    'look-down-left',
+    'look-down',
+    'look-down-right',
+    'look-right',
+    'look-left',
+    'smile',
+] as const
 
 type Face = (typeof FACES)[number]
 type Bubble = (typeof BUBBLES)[number]
+type HoldingFace = (typeof HOLDING_FACES)[number]
 
 /** the size of the drawing, in art pixels. its bottom is the top edge of the window */
 export const STAGE_W = 262
@@ -38,6 +49,8 @@ const FACE = 68
 const FACE_Y = STAGE_H - 66
 /** the middle of a head, from the left of its face */
 export const HEAD_X = 33
+/** where the row of the reviewer who holds the magnifier starts: after the people and the bubbles */
+const HOLDING_Y = PEOPLE.length * FACE + 27
 
 /** when the people of a step work, in seconds. `end`: the work is over and the picture is complete */
 export const STEP_TIME: Record<
@@ -183,18 +196,43 @@ const TOOL: Partial<Record<Person, (g: G, x: number, seconds: number, work: Work
     frontend: (g, x) => drawLaptop(g, x + 17, '#3a4661', '#5b6a8a', WHITE),
     backend: (g, x) => drawLaptop(g, x + 17, '#3a4661', '#5b6a8a', WHITE),
     tester: (g, x) => drawLaptop(g, x + 17, PALE, WHITE, BLUE),
-    // a magnifier that goes from side to side over the lines
-    reviewer: (g, x, seconds, { done }) => {
-        const left = x + 26 + (done ? 10 : Math.round(Math.sin(seconds * 2.1) * 9))
-        const y = STAGE_H - 21
-        rect(g, left + 2, y, 10, 14, INK)
-        rect(g, left, y + 2, 14, 10, INK)
-        rect(g, left + 2, y + 2, 10, 10, '#bcd5fb')
-        rect(g, left + 3, y + 3, 4, 1, WHITE)
-        rect(g, left + 3, y + 3, 1, 3, WHITE)
-        rect(g, left + 12, y + 12, 4, 4, INK)
-        rect(g, left + 15, y + 15, 4, 4, INK)
-    },
+}
+
+const drawMagnifier = (g: G, x: number, y: number) => {
+    rect(g, x + 2, y, 10, 14, INK)
+    rect(g, x, y + 2, 14, 10, INK)
+    rect(g, x + 2, y + 2, 10, 10, '#bcd5fb')
+    rect(g, x + 3, y + 3, 4, 1, WHITE)
+    rect(g, x + 3, y + 3, 1, 3, WHITE)
+    rect(g, x + 12, y + 12, 4, 4, INK)
+    rect(g, x + 15, y + 15, 4, 4, INK)
+}
+
+/** how far the magnifier is from the middle, in art pixels: it goes from side to side over the lines */
+const magnifierAt = (seconds: number, done: boolean) =>
+    done ? 10 : Math.round(Math.sin(seconds * 2.1) * 9)
+
+/** the reviewer: the right hand holds the magnifier, the sleeve follows it and the eyes look at it */
+const drawReviewer = (g: G, art: CanvasImageSource, x: number, seconds: number, work: Work) => {
+    const at = magnifierAt(seconds, work.done)
+    let face: HoldingFace = at < -3 ? 'look-down-left' : at < 4 ? 'look-down' : 'look-down-right'
+    const other = faceOf('reviewer', work, seconds, false)
+    if (other === 'blink' || work.done) face = other as HoldingFace
+    const column = HOLDING_FACES.indexOf(face)
+    g.drawImage(art, column * FACE, HOLDING_Y, FACE, FACE, x, FACE_Y, FACE, FACE)
+
+    const lens = x + 25 + at
+    drawMagnifier(g, lens, STAGE_H - 24)
+    const hand = lens + 13
+    const top = STAGE_H - 10
+    // the sleeve, from the hand to the arm
+    const arm = x + 59
+    if (arm > hand + 9) {
+        rect(g, hand + 8, top, arm - hand - 8, 9, '#2a1a4a')
+        rect(g, hand + 8, top + 1, arm - hand - 9, 7, '#6a4ba6')
+    }
+    const from = HOLDING_FACES.length * FACE
+    g.drawImage(art, from + 47, HOLDING_Y + 56, 14, 11, hand - 1, top - 1, 14, 11)
 }
 
 const HAS_LAPTOP = new Set<Person>(['frontend', 'tester', 'backend'])
@@ -246,19 +284,16 @@ export function drawStep(g: G, art: CanvasImageSource, scene: Scene) {
     crew.forEach(({ name, x }, i) => {
         const work = works[i]
         const waves = mouseX !== null && mouseX > x && mouseX < x + FACE
-        const face = FACES.indexOf(faceOf(name, work, alive, waves))
-        g.drawImage(
-            art,
-            face * FACE,
-            PEOPLE.indexOf(name) * FACE,
-            FACE,
-            FACE,
-            x,
-            FACE_Y,
-            FACE,
-            FACE
-        )
-        TOOL[name]?.(g, x, alive, work)
+        if (name === 'reviewer' && !waves) {
+            drawReviewer(g, art, x, alive, work)
+        } else {
+            const face = FACES.indexOf(faceOf(name, work, alive, waves))
+            const row = PEOPLE.indexOf(name) * FACE
+            g.drawImage(art, face * FACE, row, FACE, FACE, x, FACE_Y, FACE, FACE)
+            // the hand that waves puts the magnifier down
+            if (name === 'reviewer') drawMagnifier(g, x + 26, STAGE_H - 21)
+            TOOL[name]?.(g, x, alive, work)
+        }
 
         const bubble = bubbleOf(name, work)
         if (!bubble) return

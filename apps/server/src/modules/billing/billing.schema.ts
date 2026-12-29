@@ -81,11 +81,12 @@ export const creditRequestSchema = z
             .trim()
             .min(3, { message: 'tell us what you will build' })
             .max(1000, { message: 'keep it under 1000 characters' }),
+        // this question left the form too. an old tab still sends it, and its answer is kept
         heardFrom: z
             .string()
             .trim()
-            .min(1, { message: 'tell us how you heard about december' })
-            .max(200, { message: 'keep it under 200 characters' }),
+            .max(200, { message: 'keep it under 200 characters' })
+            .default(''),
         // the feedback box left the form; a tab opened before that still sends it, so it is
         // taken and ignored
         agreeToFeedback: z.boolean().optional(),

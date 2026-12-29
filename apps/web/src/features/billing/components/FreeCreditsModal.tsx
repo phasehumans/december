@@ -18,18 +18,14 @@ export const FreeCreditsModal: React.FC<{ onClose: () => void }> = ({ onClose })
     const requestCredits = useRequestFreeCredits()
     const amount = useFreeCreditsAmount()
     const [buildPlan, setBuildPlan] = useState('')
-    const [heardFrom, setHeardFrom] = useState('')
     const [error, setError] = useState<string | null>(null)
 
-    const canSend = buildPlan.trim().length >= 3 && heardFrom.trim().length > 0
+    const canSend = buildPlan.trim().length >= 3
 
     const handleSend = async () => {
         setError(null)
         try {
-            await requestCredits.mutateAsync({
-                buildPlan: buildPlan.trim(),
-                heardFrom: heardFrom.trim(),
-            })
+            await requestCredits.mutateAsync({ buildPlan: buildPlan.trim() })
             onClose()
         } catch (err: any) {
             setError(err?.message || 'The request did not go through. Try again.')
@@ -67,17 +63,6 @@ export const FreeCreditsModal: React.FC<{ onClose: () => void }> = ({ onClose })
                         className={cn(inputClass, 'resize-none')}
                     />
                 </label>
-                <label className="flex flex-col gap-1.5">
-                    <span className={fieldLabelClass}>Where did you hear about us?</span>
-                    <input
-                        type="text"
-                        aria-label="Where did you hear about us?"
-                        value={heardFrom}
-                        maxLength={200}
-                        onChange={(e) => setHeardFrom(e.target.value)}
-                        className={inputClass}
-                    />
-                </label>
                 <FormError>{error}</FormError>
 
                 <ModalActions
@@ -86,6 +71,20 @@ export const FreeCreditsModal: React.FC<{ onClose: () => void }> = ({ onClose })
                     submitDisabled={!canSend}
                     isPending={requestCredits.isPending}
                 />
+
+                {/* after Send, so it never reads as a step to get the credits: GitHub does not
+                    allow stars in exchange for credits */}
+                <p className="text-center text-[13px] leading-[18px] text-[#919191]">
+                    Like December?{' '}
+                    <a
+                        href="https://github.com/phasehumans/december"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[#D6D5D4] underline underline-offset-2 hover:text-white transition-colors"
+                    >
+                        Star it on GitHub
+                    </a>
+                </p>
             </form>
         </Modal>
     )

@@ -68,6 +68,14 @@ export const DOCS_INDEX: DocsIndexEntry[] = [
         ],
     },
     {
+        slug: '',
+        title: 'December docs',
+        keywords: [
+            'december is a coding agent. give it a task, and it reads your code, makes the change, and runs your tests.',
+            'start here',
+        ],
+    },
+    {
         slug: 'checkpoints',
         title: 'Git checkpoints',
         keywords: [
@@ -110,14 +118,6 @@ export const DOCS_INDEX: DocsIndexEntry[] = [
             'example: block git push',
             'see your hooks',
             'security',
-        ],
-    },
-    {
-        slug: '',
-        title: 'Introducing December',
-        keywords: [
-            'december is a coding agent. it reads your code, writes changes, and runs commands in your terminal or in december cloud.',
-            'install',
         ],
     },
     {

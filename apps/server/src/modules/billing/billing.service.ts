@@ -619,7 +619,7 @@ const requestFreeCredits = async (data: RequestFreeCredits) => {
     try {
         await notificationService.sendNotificationToAdmins({
             title: 'New free credit request',
-            message: `${user.email} asked for free credits. What they will build: ${buildPlan.slice(0, 200)}. How they heard about December: ${heardFrom.slice(0, 100)}`,
+            message: `${user.email} asked for free credits. What they will build: ${buildPlan.slice(0, 200)}${heardFrom ? `. How they heard about December: ${heardFrom.slice(0, 100)}` : ''}`,
             link: `${getAdminPath()}#users/asked`,
         })
     } catch (err) {

@@ -15,7 +15,6 @@ describe('free credit requests', () => {
 
     const form = {
         buildPlan: 'a small saas for my bakery',
-        heardFrom: 'a friend',
     }
 
     const post = (token: string, body: object) =>
@@ -51,8 +50,8 @@ describe('free credit requests', () => {
         expect(res.body.data).toBeNull()
     })
 
-    it('needs what you will build and where you heard of december', async () => {
-        const res = await post(users.a!.token, { ...form, heardFrom: '' })
+    it('needs what you will build', async () => {
+        const res = await post(users.a!.token, { buildPlan: '' })
         expect(res.status).toBe(400)
     })
 

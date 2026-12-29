@@ -29,7 +29,6 @@ import {
     type LogoArt,
 } from '../src/lib/landing-tools'
 import { MARQUEE_PX_PER_SECOND, marqueeSeconds } from '../src/lib/logo-marquee'
-import { BUTTONDOWN_USERNAME, buttondownSubscribeUrl } from '../src/lib/newsletter'
 import { STEP_TIME, workAt } from '../src/lib/steps-crew'
 
 // A text as the built page has it: Astro writes these five characters as entities
@@ -247,6 +246,29 @@ describe('apps/docs page content & layout tests', () => {
             expect(windows[3]).toContain('Merge pull request')
         })
 
+        it('shows the plan and the test output as in the web app, with no plan command (decided 29 Dec 2026)', () => {
+            const html = getLandingHtml()
+            const start = html.indexOf('id="how-it-works"')
+            const sectionHtml = html.slice(start, html.indexOf('</section>', start))
+            const [, plan, code] = sectionHtml.split('data-steps-window')
+
+            expect(sectionHtml).not.toContain('/plan ')
+            expect(plan).toContain('Artifacts')
+            expect(plan).toContain('Keep the filters in the URL in filters.ts')
+            expect(code).toContain('14 passed (14)')
+            expect(code).not.toContain('Using the computer')
+        })
+
+        it('has the hand that holds the magnifier in the picture of the crew', async () => {
+            // six people, the bubbles, then the reviewer without the right hand and that hand
+            const picture = join(__dirname, '../public/illustrations/steps-crew.webp')
+            const file = Buffer.from(await Bun.file(picture).arrayBuffer())
+            // VP8L: 14 bits for the width and 14 for the height, after a one byte mark
+            const at = file.indexOf('VP8L') + 9
+            const bits = file.readUInt32LE(at)
+            expect([(bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1]).toEqual([612, 503])
+        })
+
         it('hands the task card from the first person to the second one, then the work is done', () => {
             const { handOver, done } = STEP_TIME.code
             const [ready, begin] = handOver!
@@ -267,7 +289,7 @@ describe('apps/docs page content & layout tests', () => {
             expect(headerHtml).toContain('<nav class="flex items-center')
             expect(headerHtml).toMatch(/<a[^>]*href="\/docs\/"[^>]*>\s*docs\s*<\/a>/)
             expect(headerHtml).toMatch(
-                /<a[^>]*href="https:\/\/github.com\/phasehumans\/december"[^>]*>\s*github\s*<\/a>/
+                /<a[^>]*href="https:\/\/github.com\/phasehumans"[^>]*>\s*github\s*<\/a>/
             )
             expect(headerHtml).not.toContain('href="/docs/changelog/"')
             const navHtml = headerHtml.slice(
@@ -306,7 +328,7 @@ describe('apps/docs page content & layout tests', () => {
             expect(headerHtml).toContain('relative')
             expect(headerHtml).not.toContain('border-b')
             expect(headerHtml).toContain('href="/docs/"')
-            expect(headerHtml).toContain('href="https://github.com/phasehumans/december"')
+            expect(headerHtml).toContain('href="https://github.com/phasehumans"')
             expect(headerHtml).not.toContain('/login')
             expect(headerHtml.toLowerCase()).not.toContain('sign in')
             expect(html).not.toContain('sticky top-14')
@@ -357,6 +379,11 @@ describe('apps/docs page content & layout tests', () => {
             // the numbers are samples until the first full run (issue #499), and the card says so
             expect(html).not.toContain('Global rank')
             expect(cardHtml).toContain('Sample results. Our first full run is in progress.')
+            // December only, in black, with no other agent and no report link (decided 29 Dec 2026)
+            expect(cardHtml).not.toMatch(/Claude Code|Terminus|every agent|evaluation report/i)
+            expect(
+                cardHtml.match(/font-semibold whitespace-nowrap text-\[#090a0f\]">[\d.]+%</g)
+            ).toHaveLength(4)
             // the cards are in the order of their numbers: Adoption, Benchmarks, Community
             expect(html.indexOf('>Adoption<')).toBeLessThan(start)
             expect(html).toMatch(/>02<\/span>\s*<span[^>]*>\/<\/span>\s*<span>Benchmarks</)
@@ -451,17 +478,16 @@ describe('apps/docs page content & layout tests', () => {
             )
             expect(html).toMatch(/class="faq-toggle [^"]*items-center/)
             expect(html).toMatch(/class="faq-icon-box shrink-0 w-6 h-6 border/)
-            // L11: a small link is in the darker blue and turns black on hover (the report link: brand blue)
-            expect(html).toMatch(
-                /class="text-\[#87b2f4\] hover:text-\[#090a0f\][^"]*">View evaluation report</
+            // no text on the right of the three card names (29 Dec 2026)
+            const names = html.slice(
+                html.indexOf('>Adoption<'),
+                html.indexOf('Read how December works')
             )
+            expect(names).not.toMatch(/>(npm registry|View evaluation report|GitHub)</)
+            // L11: a small link is in the darker blue and turns black on hover
             expect(html).toMatch(/text-\[#0066f5\] group-hover:text-\[#090a0f\][^"]*">\s*v\d/)
-            // the one link in the light brand blue, like the labels of the cards (27 Dec 2026)
-            const lightLinks = html.match(
-                /<a [^>]*class="[^"]*(?<![:\w-])text-\[#87b2f4\][^>]*>[^<]*/g
-            )
-            expect(lightLinks).toHaveLength(1)
-            expect(lightLinks?.[0]).toContain('View evaluation report')
+            // no link of the page is in the light brand blue: it is too light for text
+            expect(html).not.toMatch(/<a [^>]*class="[^"]*(?<![:\w-])text-\[#87b2f4\]/)
             // L24: the status dot keeps its space before it has a colour, and "@chetan" turns
             // darker on hover like the other footer links
             const footerHtml = html.slice(html.indexOf('<footer'))
@@ -589,7 +615,7 @@ describe('apps/docs page content & layout tests', () => {
 
         it('renders the adoption numbers: all downloads, the last 30 days, and the releases', () => {
             const html = getLandingHtml()
-            const start = html.indexOf('>npm registry<')
+            const start = html.indexOf('>Adoption<')
             const cardHtml = html.slice(start, html.indexOf('>Community<', start))
             const stats = [
                 ...cardHtml.matchAll(
@@ -661,7 +687,7 @@ describe('apps/docs page content & layout tests', () => {
 
         it('gives each adoption number the full count for the count-up', () => {
             const html = getLandingHtml()
-            const start = html.indexOf('>npm registry<')
+            const start = html.indexOf('>Adoption<')
             const cardHtml = html.slice(start, html.indexOf('>Community<', start))
             const numbers = [
                 ...cardHtml.matchAll(/<div data-count-to="(\d+)"[^>]*>\s*([^<]+?)\s*<\/div>/g),
@@ -789,12 +815,7 @@ describe('apps/docs page content & layout tests', () => {
                 expect(card).toContain(' sm:border ')
                 expect(card).not.toMatch(/ hover:/)
             }
-            expect(
-                sectionHtml.match(
-                    /class="hidden sm:inline [^"]*">(Any model|70\+ providers|No subscription)</g
-                )?.length
-            ).toBe(3)
-            // phones: one row a plan, the name, the caption and the tag on the left and the price on the
+            // phones: one row a plan, the name and the caption on the left and the price on the
             // right; the number and the three points show from sm up
             expect(
                 sectionHtml.match(
@@ -802,7 +823,7 @@ describe('apps/docs page content & layout tests', () => {
                 )?.length
             ).toBe(3)
             expect(sectionHtml.match(/<ul class="hidden sm:block col-span-2/g)?.length).toBe(3)
-            // PM-B (picked 12 Dec 2026): the plans sit in one thin box on phones, each tag under its caption
+            // PM-B (picked 12 Dec 2026): the plans sit in one thin box on phones
             // and from lg up (DK-B, picked 12 Dec 2026) one box split into three columns by thin lines
             expect(sectionHtml).toContain(
                 '<div class="grid grid-cols-1 lg:grid-cols-3 sm:gap-4 lg:gap-0 max-sm:border lg:border border-[#e2e8f0]">'
@@ -810,11 +831,8 @@ describe('apps/docs page content & layout tests', () => {
             for (const card of cards) {
                 expect(card).toContain(' lg:border-y-0 lg:border-r-0 lg:first:border-l-0 ')
             }
-            expect(
-                sectionHtml.match(
-                    /<span class="sm:hidden mt-1.5 font-mono text-xs text-\[#87b2f4\] font-medium">(Any model|70\+ providers|No subscription)</g
-                )?.length
-            ).toBe(3)
+            // no tag beside the name of a plan (removed 29 Dec 2026)
+            expect(sectionHtml).not.toMatch(/>(Any model|70\+ providers|No subscription)</)
             expect(
                 sectionHtml.match(/<li class="flex items-start gap-2"><svg class="w-3 h-3/g)?.length
             ).toBe(9)
@@ -1064,12 +1082,10 @@ describe('apps/docs page content & layout tests', () => {
             expect(sectionHtml).not.toContain('Add an MCP server by its address')
             // no lines between the columns (decided 11 Dec 2026)
             expect(sectionHtml).not.toContain('border-l')
-            // two links under the list: plugins and MCP servers (decided 12 Dec 2026, T7-A)
+            // one link under the list: the plugins page (no MCP servers link since 29 Dec 2026)
             const linksHtml = sectionHtml.slice(sectionHtml.lastIndexOf('</ul>'))
-            expect(linksHtml.match(/<a href="/g)?.length).toBe(2)
-            expect(linksHtml.indexOf('href="/docs/plugins/"')).toBeLessThan(
-                linksHtml.indexOf('href="/docs/mcp/"')
-            )
+            expect(linksHtml.match(/<a href="/g)?.length).toBe(1)
+            expect(linksHtml).toContain('href="/docs/plugins/"')
 
             // tiles like the provider logos of the pricing section (decided 12 Dec 2026):
             // no visible names, each name in the text for a screen reader and in a dark tooltip
@@ -1530,11 +1546,18 @@ describe('apps/docs page content & layout tests', () => {
             for (const slug of ['', ...subpageSlugs]) {
                 const html = readFileSync(join(docsDir, slug, 'index.html'), 'utf-8')
                 expect(html).not.toMatch(/<p>This page (helps|tells|lists)/)
-                expect(html).not.toContain('data-install-cmd')
+                // the docs home has the install command in its terminal card (29 Dec 2026)
+                expect(html.includes('data-install-cmd')).toBe(slug === '')
+                // links are black on the light blue mark, not underlined (29 Dec 2026)
+                expect(html).not.toContain('underline decoration-')
+                // only the docs home has pictures of the product (decided 29 Dec 2026)
+                expect(html.includes('December running in a terminal')).toBe(slug === '')
+                expect(html.includes('/illustrations/web-app.webp')).toBe(slug === '')
+                expect(html).not.toContain('data-steps-window')
             }
             const quickstart = readFileSync(join(docsDir, 'quickstart', 'index.html'), 'utf-8')
             expect(quickstart).toMatch(
-                /<pre class="astro-code[^>]*data-language="bash"><code><span class="line cmd-line"><span[^>]*>npm<\/span><span[^>]*> install<\/span><span[^>]*> -g<\/span><span[^>]*> @trydecember\/cli<\/span>/
+                /<pre class="astro-code[^>]*data-language="bash"><code><span class="line cmd-line"><span[^>]*>npm <\/span><span[^>]*>install<\/span><span style="color:#87B2F4"> -g<\/span><span[^>]*> @trydecember\/cli<\/span>/
             )
         })
 
@@ -1627,10 +1650,10 @@ describe('apps/docs page content & layout tests', () => {
                 'Cloudflare',
                 'Langfuse',
                 'DuckDuckGo',
-                'Buttondown',
             ]) {
                 expect(privacy).toContain(`<strong>${service}</strong>`)
             }
+            expect(privacy).not.toContain('Buttondown')
             expect(privacy).toContain(
                 'If you asked for free credits, December keeps your email address'
             )
@@ -1657,7 +1680,8 @@ describe('apps/docs page content & layout tests', () => {
 
         it('privacy page renders policy sections and security contact', () => {
             const html = readFileSync(join(distDir, 'privacy/index.html'), 'utf-8')
-            expect(html).toContain('Blog email updates')
+            // the blog has no email sign-up (removed 29 Dec 2026)
+            expect(html).not.toContain('Blog email updates')
 
             expect(html).toContain('Privacy policy')
             expect(html).toContain('team@trydecember.com')
@@ -1675,7 +1699,7 @@ describe('apps/docs page content & layout tests', () => {
         // L1-A, L2-A, L4-A (12 Dec 2026): a date line, sentence case headings, no "legal" crumb
         // the date of the last change to the text: privacy and terms were checked against the code (L3)
         const lastUpdated: Record<string, string> = {
-            privacy: '26 December 2026',
+            privacy: '29 December 2026',
             terms: '26 December 2026',
             refund: '25 December 2026',
         }
@@ -1741,18 +1765,11 @@ describe('apps/docs page content & layout tests', () => {
             expect(html).toMatch(/<a href="https:\/\/www\.anthropic\.com[^"]*" target="_blank"/)
         })
 
-        it('end with the Buttondown email form and rss link only when a Buttondown account is set', () => {
+        it('have no email sign-up (removed 29 Dec 2026), and the feed is still there', () => {
             const html = readFileSync(join(distDir, 'blog/sent-folder/index.html'), 'utf-8')
-            if (BUTTONDOWN_USERNAME) {
-                expect(html).toContain(`action="${buttondownSubscribeUrl(BUTTONDOWN_USERNAME)}"`)
-                expect(html).toContain('id="blog-subscribe-email"')
-                expect(html).toContain('href="/rss.xml"')
-                // The form comes after the post text
-                expect(html.indexOf('blog-prose')).toBeLessThan(html.indexOf('id="blog-subscribe"'))
-            } else {
-                expect(html).not.toContain('id="blog-subscribe"')
-                expect(html).not.toContain('buttondown.com')
-            }
+            expect(html).not.toMatch(/buttondown|subscribe/i)
+            expect(html).toContain('href="/rss.xml"')
+            expect(existsSync(join(distDir, 'rss.xml'))).toBe(true)
         })
     })
 

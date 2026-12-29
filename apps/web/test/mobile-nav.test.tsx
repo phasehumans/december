@@ -372,6 +372,40 @@ describe('mobile inbox message', () => {
         expect(clear).toHaveBeenCalledTimes(1)
     })
 
+    test('an empty inbox has a gear that opens Settings in place of the menu', async () => {
+        spies.push(
+            spyOn(notificationAPI, 'getNotifications').mockResolvedValue({
+                notifications: [],
+                pagination: { total: 0, page: 1, limit: 20, totalPages: 0 },
+            } as never),
+            spyOn(notificationAPI, 'getUnreadCount').mockResolvedValue({ count: 0 } as never)
+        )
+        useAppStore.setState({ isMobileSidebarOpen: true, mobileSheetStart: 'inbox' })
+        wrap(<MobileMenuSheet {...props} />)
+        await screen.findByText('No notifications')
+        expect(screen.queryByRole('button', { name: 'Inbox options' })).toBeNull()
+        fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+        expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeDefined()
+    })
+
+    test('no mentions keeps the menu while All has messages', async () => {
+        spies.push(
+            spyOn(notificationAPI, 'getNotifications').mockImplementation((async (query: {
+                category?: string
+            }) => ({
+                notifications: query.category ? [] : [note({})],
+                pagination: { total: 1, page: 1, limit: 20, totalPages: 1 },
+            })) as never),
+            spyOn(notificationAPI, 'getUnreadCount').mockResolvedValue({ count: 0 } as never)
+        )
+        useAppStore.setState({ isMobileSidebarOpen: true, mobileSheetStart: 'inbox' })
+        wrap(<MobileMenuSheet {...props} />)
+        await screen.findByText('Session finished')
+        fireEvent.click(screen.getByRole('button', { name: 'Mentions' }))
+        await screen.findByText('No mentions')
+        expect(screen.getByRole('button', { name: 'Inbox options' })).toBeDefined()
+    })
+
     test('N1 on phones: a failed load says so and has Try again', async () => {
         const list = spyOn(notificationAPI, 'getNotifications').mockRejectedValue(
             new Error('server error')

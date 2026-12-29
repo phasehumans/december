@@ -16,10 +16,12 @@ import { PromptFooter } from '@/shared/components/ui/PromptFooter'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
-// the home box says what the CLI input says. a small phone (320 px)
-// has 202 px for the text, so phones get the same thought cut to one line of 178 px
+// the home box says what the CLI input says. phones get the same thought cut to one line:
+// 226 px, and a phone of 360 px has 242 px for it. a smaller phone gets the shorter line
 const HOME_PLACEHOLDER = 'Ask December to build features, fix bugs, or work on your code…'
-const HOME_PLACEHOLDER_PHONE = 'Ask December to build…'
+const HOME_PLACEHOLDER_PHONE = 'Ask December to build or fix bugs…'
+const HOME_PLACEHOLDER_SMALL_PHONE = 'Ask December to build…'
+const SMALL_PHONE_WIDTH = 360
 // with a repo picked the box already says where, so the text asks only for the change
 const REPO_PLACEHOLDER = 'Describe the change…'
 
@@ -281,12 +283,16 @@ export const PromptInput: React.FC<
                                     : selectedRepos.length > 0
                                       ? REPO_PLACEHOLDER
                                       : isPhone
-                                        ? HOME_PLACEHOLDER_PHONE
+                                        ? window.innerWidth < SMALL_PHONE_WIDTH
+                                            ? HOME_PLACEHOLDER_SMALL_PHONE
+                                            : HOME_PLACEHOLDER_PHONE
                                         : HOME_PLACEHOLDER)
                             }
+                            // an iPhone zooms into a field with text under 16px: only there the typed
+                            // text is 16px (the supports rule). the hint is 14px on every phone
                             className={`
                     w-full bg-transparent text-[#D6D5D4] placeholder-[#949494] caret-white
-                    resize-none focus:outline-none z-10 font-sans text-[14px] max-md:text-[16px] leading-relaxed p-0 m-0 border-none
+                    resize-none focus:outline-none z-10 font-sans text-[14px] supports-[(-webkit-touch-callout:none)]:max-md:text-[16px] placeholder:text-[14px] leading-relaxed p-0 m-0 border-none
                     [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden
                   `}
                             rows={minimized ? 1 : 3}

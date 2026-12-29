@@ -2,6 +2,7 @@ import { execSync } from 'child_process'
 import { existsSync, readdirSync, readFileSync } from 'fs'
 import { join } from 'path'
 
+import { Glob } from 'bun'
 import { beforeAll, describe, expect, it } from 'bun:test'
 
 describe('apps/docs static build verification', () => {
@@ -59,9 +60,27 @@ describe('apps/docs static build verification', () => {
     it('docs overview page contains documentation layout and links to subsections', () => {
         const docsHtml = readFileSync(join(distDir, 'docs/index.html'), 'utf-8')
 
-        expect(docsHtml).toContain('Introducing December')
+        expect(docsHtml).toContain('December docs')
+        // the two ways to start: the terminal, with the command, and December Cloud
+        expect(docsHtml).toContain('npm install -g @trydecember/cli')
+        expect(docsHtml).toMatch(/href="[^"]*\/signup"[^>]*>Open December Cloud</)
         expect(docsHtml).toContain('/docs/quickstart')
         expect(docsHtml).toContain('/docs/cli')
+    })
+
+    it('guards each email address on a page against the email hiding of Cloudflare', () => {
+        // Cloudflare changes an address to "[email protected]". Its script puts the address back on
+        // the first page only, not after a move between pages
+        const pages = [...new Glob('**/*.html').scanSync(distDir)]
+        expect(pages.length).toBeGreaterThan(20)
+        const open = pages.flatMap((path) => {
+            const text = readFileSync(join(distDir, path), 'utf-8')
+                .replace(/<!--email_off-->[\s\S]*?<!--\/email_off-->/g, '')
+                .replace(/<(script|style|head)[\s\S]*?<\/\1>/g, '')
+            const found = text.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g) ?? []
+            return found.map((address) => `${path}: ${address}`)
+        })
+        expect(open).toEqual([])
     })
 
     it('generates robots.txt, sitemap.xml, and favicon static assets', () => {

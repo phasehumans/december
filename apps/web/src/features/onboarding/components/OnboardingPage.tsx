@@ -193,11 +193,18 @@ export const OnboardingPage: React.FC = () => {
                     stepIndex={stepIndex}
                     stepCount={ONBOARDING_STEPS.length}
                     onBack={goBack}
-                    onSkip={goNext}
+                    // step 1 has Skip under its button (O-A, 29 Dec 2026)
+                    onSkip={step === 'github' ? null : goNext}
                 />
             </div>
 
-            <div className="flex-1 flex items-center justify-center p-6 md:p-10">
+            {/* step 1 is in the middle of the screen, not of the space under the top bar: the space
+                at the bottom is 48px higher, as high as that bar */}
+            <div
+                className={`flex-1 flex items-center justify-center p-6 md:p-10 ${
+                    step === 'github' ? 'pb-[72px] md:pb-[88px]' : ''
+                }`}
+            >
                 <div
                     key={step}
                     className={`w-full animate-fade-in ${step === 'start' ? 'max-w-[760px]' : 'max-w-[340px]'}`}

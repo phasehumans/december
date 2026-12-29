@@ -1,6 +1,7 @@
 // The docs pages as plain Markdown, for AI tools: /docs/<page>.md and /llms-full.txt.
 // It reads the source of each page at build time, so the text is always the text of the page.
 import { byokProviders } from './byok-providers'
+import { docsStartMarkdown } from './docs-start'
 import { coreSkillMarkdown, pluginSkillMarkdown, skillCount } from './skill-list'
 
 const SITE = 'https://trydecember.com'
@@ -64,5 +65,7 @@ export function docMarkdown(slug: string): string {
         .join('')
         .replace(/\n{3,}/g, '\n\n')
         .trim()
-    return `# ${field('title')}\n\n> ${field('description')}\n\n${content}\n`
+    // the cards of the docs home are in the layout, not in the text of the page
+    const start = slug === 'index' ? `${docsStartMarkdown()}\n\n` : ''
+    return `# ${field('title')}\n\n> ${field('description')}\n\n${start}${content}\n`
 }

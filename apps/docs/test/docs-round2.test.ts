@@ -396,18 +396,6 @@ describe('docs, changelog, blog, status and legal pages: round 2 of the UI polis
             expect(init.slice(0, init.indexOf('}'))).toContain('showOpenDocsPage();')
         })
 
-        it('D8: the subscribe box is 16px and 40px on phones, and clears after Subscribe', () => {
-            const html = page('blog/context-rot')
-            const input = html.match(/<input id="blog-subscribe-email"[^>]*>/)![0]
-            expect(input).toContain(' h-10 sm:h-auto ')
-            expect(input).toContain(' text-base sm:text-[13px] ')
-            expect(html).toContain('data-blog-subscribe')
-            const script = source('components/BlogSubscribe.astro')
-            const handler = script.slice(script.indexOf("form.addEventListener('submit'"))
-            // after the browser reads the form, not before
-            expect(handler).toMatch(/setTimeout\(\(\) => \{\s*email\.value = '';\s*\}, 0\);/)
-        })
-
         it('D16: the foot links of the legal pages stay in the tab and use sentence case', () => {
             const names: Record<string, string[]> = {
                 privacy: ['Terms of service'],
@@ -447,7 +435,7 @@ describe('docs, changelog, blog, status and legal pages: round 2 of the UI polis
             expect(status).not.toContain('· December')
         })
 
-        it('D19: no 11px text on phones for dates, the subscribe line, the pricing chips and list labels', () => {
+        it('D19: no 11px text on phones for dates, the pricing chips and list labels', () => {
             for (const path of ['me', 'blog/context-rot']) {
                 expect(page(path)).not.toContain('text-[11px] sm:text-xs')
             }

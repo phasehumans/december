@@ -1,6 +1,5 @@
 ---
 import BaseLayout from './BaseLayout.astro';
-import BlogSubscribe from '../components/BlogSubscribe.astro';
 import { formatShortDate, parsePublishDate } from '../lib/blog-posts';
 
 interface Props {
@@ -75,8 +74,6 @@ const articleJsonLd = {
       <div class="mt-6 docs-prose blog-prose min-w-0 max-w-full">
         <slot />
       </div>
-
-      <BlogSubscribe />
     </article>
   </div>
 </BaseLayout>

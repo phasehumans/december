@@ -1,0 +1,42 @@
+---
+// The first section of the docs home: the two ways to start, each with a picture of the
+// landing page and its action. The other docs pages have no pictures (decided 29 Dec 2026).
+// It is outside of .docs-prose: the text styles there change the text in the pictures.
+import DitherPanel from './DitherPanel.astro';
+import InstallCommand from './InstallCommand.astro';
+import TerminalWindowMock from './TerminalWindowMock.astro';
+import WebWindowMock from './WebWindowMock.astro';
+import { docsStart } from '../lib/docs-start';
+
+const cards = [
+  { number: '01', isTerminal: true, seed: 4241, ...docsStart.terminal },
+  { number: '02', isTerminal: false, seed: 9377, ...docsStart.cloud },
+] as const;
+---
+
+<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+  {cards.map((card) => (
+    <div class="flex flex-col min-w-0 p-4 sm:p-5 border border-[#e2e8f0] bg-white">
+      <div class="@container relative overflow-hidden aspect-[16/10] border border-[#d6e6fd] bg-white">
+        <DitherPanel seed={card.seed} clear={false} />
+        {card.isTerminal ? <TerminalWindowMock /> : <WebWindowMock />}
+      </div>
+      <h2 class="mt-4 flex items-center gap-1.5 font-mono text-xs text-[#090a0f] font-medium">
+        <span class="text-[#87b2f4] font-semibold">{card.number}</span>
+        <span class="text-[#cbd5e1]">/</span>
+        <span>{card.title}</span>
+      </h2>
+      <p class="mt-2 mb-4 text-[15px] text-[#52525b] leading-relaxed">{card.text}</p>
+      <div class="mt-auto">
+        {card.isTerminal ? (
+          <InstallCommand class="sm:w-full" />
+        ) : (
+          <a
+            href={docsStart.cloud.url}
+            class="flex items-center justify-center h-10 bg-[#090a0f] font-mono text-xs sm:text-[13px] font-medium text-white hover:bg-[#1e293b] transition-colors"
+          >{docsStart.cloud.label}</a>
+        )}
+      </div>
+    </div>
+  ))}
+</div>

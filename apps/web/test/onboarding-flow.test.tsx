@@ -117,11 +117,14 @@ describe('OnboardingPage', () => {
         )
 
         expect(getByText('Connect your Git provider')).not.toBeNull()
-        // U8: the name of step 2, and one Skip only (the top bar)
+        // U8: the name of step 2, and one Skip only: under the button (O-A, 29 Dec 2026)
         expect(getByText('Connect GitHub')).not.toBeNull()
         expect(queryByText('Continue with GitHub')).toBeNull()
         expect(queryByText('Skip for now')).toBeNull()
-        expect(getByText('Skip')).not.toBeNull()
+        expect(
+            getByText('Connect GitHub').compareDocumentPosition(getByText('Skip')) &
+                Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy()
         expect(getByRole('progressbar').getAttribute('aria-valuenow')).toBe('1')
         expect(queryByText('Continue with GitLab')).toBeNull()
     })

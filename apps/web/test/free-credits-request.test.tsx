@@ -65,7 +65,6 @@ describe('free credits on the billing page', () => {
         expect((submit as HTMLButtonElement).disabled).toBe(true)
 
         typeInto(view.getByLabelText('What will you build?'), 'a game')
-        typeInto(view.getByLabelText('Where did you hear about us?'), 'a friend')
         expect((submit as HTMLButtonElement).disabled).toBe(false)
         fireEvent.click(submit)
 
@@ -73,8 +72,8 @@ describe('free credits on the billing page', () => {
             name: 'Requested',
         })) as HTMLButtonElement
         expect(requested.disabled).toBe(true)
-        // the feedback box is gone: the body has the two answers only
-        expect(sent).toEqual({ buildPlan: 'a game', heardFrom: 'a friend' })
+        // one question only: the body has its answer
+        expect(sent).toEqual({ buildPlan: 'a game' })
         expect(view.queryByRole('button', { name: 'Request $5' })).toBeNull()
         expect(view.getByText('$5 in credits, once')).toBeTruthy()
     })
@@ -136,7 +135,6 @@ describe('free credits on the billing page', () => {
         expect(view.getByText('One time for each person.')).toBeTruthy()
 
         typeInto(view.getByLabelText('What will you build?'), 'a game')
-        typeInto(view.getByLabelText('Where did you hear about us?'), 'a friend')
         fireEvent.click(view.getByRole('button', { name: 'Send request' }))
 
         await view.findByText('free credits were already requested for this email')
@@ -144,20 +142,22 @@ describe('free credits on the billing page', () => {
         expect(view.getByRole('button', { name: 'Send request' })).toBeTruthy()
     })
 
-    test('Send stays off until the plan has 3 letters and the source is filled', async () => {
+    test('Send stays off until the plan has 3 letters', async () => {
         billingAPI.getFreeCreditRequest = (async () => null) as any
         const view = renderSection()
         fireEvent.click(await view.findByRole('button', { name: 'Request $5' }))
         const submit = view.getByRole('button', { name: 'Send request' }) as HTMLButtonElement
 
-        // no feedback box to tick
+        // no feedback box to tick, and no second question
         expect(view.queryByRole('checkbox')).toBeNull()
+        expect(view.getAllByRole('textbox')).toHaveLength(1)
 
-        typeInto(view.getByLabelText('What will you build?'), 'abc')
-        expect(submit.disabled).toBe(true)
+        // the star line comes after Send, so it is not a step of the form
+        const star = view.getByRole('link', { name: 'Star it on GitHub' })
+        expect(star.getAttribute('href')).toBe('https://github.com/phasehumans/december')
+        expect(submit.compareDocumentPosition(star) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
         typeInto(view.getByLabelText('What will you build?'), 'ab')
-        typeInto(view.getByLabelText('Where did you hear about us?'), 'x')
         expect(submit.disabled).toBe(true)
 
         typeInto(view.getByLabelText('What will you build?'), 'abc')

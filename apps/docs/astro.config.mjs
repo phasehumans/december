@@ -15,6 +15,21 @@ const SHELL_LANGS = new Set(['bash', 'sh', 'shell', 'zsh', 'powershell'])
 const hastText = (node) =>
     node.type === 'text' ? node.value : (node.children ?? []).map(hastText).join('')
 
+// Code in the docs is black, with the options of a command in the brand blue (decided 29 Dec 2026)
+const codeTheme = {
+    name: 'december-light',
+    type: 'light',
+    colors: { 'editor.background': '#ffffff', 'editor.foreground': '#090a0f' },
+    settings: [
+        { settings: { foreground: '#090a0f', background: '#ffffff' } },
+        {
+            scope: ['comment', 'punctuation.definition.comment'],
+            settings: { foreground: '#64748b' },
+        },
+        { scope: ['constant.other.option'], settings: { foreground: '#87b2f4' } },
+    ],
+}
+
 // Marks command lines in shell code blocks so the docs CSS can draw a `$` prompt before them.
 // Blank lines and `#` comment lines get no prompt.
 const shellPromptTransformer = {
@@ -84,7 +99,7 @@ export default defineConfig({
     markdown: {
         rehypePlugins: [blogExternalLinksNewTab],
         shikiConfig: {
-            theme: 'github-light',
+            theme: codeTheme,
             transformers: [shellPromptTransformer],
         },
     },

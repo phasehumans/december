@@ -44,7 +44,21 @@ describe('the web app manifest', () => {
 
     test('has a one-colour icon for themed icons (W7-6)', () => {
         const purposes = manifest.icons.map((icon: { purpose: string }) => icon.purpose)
-        expect(purposes).toEqual(['any', 'any', 'maskable', 'monochrome'])
+        expect(purposes).toEqual(['any', 'any', 'maskable', 'maskable', 'monochrome'])
+    })
+
+    test('Android takes one icon for the home screen and the grey mark for the start', () => {
+        const maskable = manifest.icons.filter(
+            (icon: { purpose: string }) => icon.purpose === 'maskable'
+        )
+        const widths = maskable.map((icon: { sizes: string }) => parseInt(icon.sizes, 10))
+        // Chrome takes the smallest icon that is at least as large as it needs: 83 dp for the
+        // home screen and 192 dp for the start screen, on phones of 2 to 4 pixels a dp
+        const pick = (need: number) => widths.findIndex((width: number) => width >= need)
+        for (const ratio of [2, 2.625, 3, 3.5, 4]) {
+            expect(maskable[pick(83 * ratio)].src).toBe('/assets/app-icon-maskable-360.png')
+            expect(maskable[pick(192 * ratio)].src).toBe('/assets/app-icon-start-1024.png')
+        }
     })
 
     test('press and hold on the icon opens three pages of the app (W5)', () => {
