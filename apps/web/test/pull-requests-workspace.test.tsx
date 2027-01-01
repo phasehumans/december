@@ -238,45 +238,7 @@ describe('Functional Pull Requests Workspace (Ticket #587)', () => {
         expect(sessionAPI.getSessionPullRequests).toHaveBeenCalledWith('sess-mount-99')
     })
 
-    test('names no branch before a pull request when the session has no saved branch', async () => {
-        render(<PullRequestsWorkspace sessionId="sess-no-pr" />)
-
-        expect(await screen.findByText(/no pull request yet/i)).not.toBeNull()
-        // no promise of a pull request: opening one can be off for the session
-        expect(screen.queryByText(/will be generated/i)).toBeNull()
-        // the branch prefix is a setting: the name is not `december/<id>` for every user
-        expect(screen.queryByText(/december\/sess-no-pr/)).toBeNull()
-    })
-
-    test('before a pull request: the drawing and one title, no branch sentence', async () => {
-        render(<PullRequestsWorkspace sessionId="sess-no-pr" branch="feat/ai-sess-no-pr" />)
-
-        expect(await screen.findByText('No pull request yet')).not.toBeNull()
-        expect(screen.getByTestId('workspace-empty-state')).not.toBeNull()
-        expect(screen.queryByText('feat/ai-sess-no-pr')).toBeNull()
-    })
-
-    test('a run that pushed only a branch shows no pull request and no checks', async () => {
-        // what the worker sends when "open pull request" is off: no number, no checks
-        useAppStore.setState({
-            pullRequest: {
-                title: 'Refactor the cart',
-                state: 'branch',
-                headRef: 'feat/cart',
-                baseRef: 'main',
-                diffSummary: { additions: 0, deletions: 0, changedFiles: 3 },
-                ciStatus: 'pending',
-            },
-        })
-        render(<PullRequestsWorkspace sessionId="sess-branch" />)
-
-        expect(await screen.findByText(/no pull request yet/i)).not.toBeNull()
-        expect(screen.queryByText('Open')).toBeNull()
-        expect(screen.queryByText(/checks running/i)).toBeNull()
-        expect(screen.queryByText('+0')).toBeNull()
-    })
-
-    test('"No pull request yet" does not show while the pull request is on the way', async () => {
+    test('"No pull request" does not show while the pull request is on the way', async () => {
         let answer: (value: { pullRequest: any }) => void = () => {}
         sessionAPI.getSessionPullRequests = mock(
             () =>
@@ -285,7 +247,7 @@ describe('Functional Pull Requests Workspace (Ticket #587)', () => {
                 })
         )
         render(<PullRequestsWorkspace sessionId="sess-slow" />)
-        expect(screen.queryByText(/no pull request yet/i)).toBeNull()
+        expect(screen.queryByText('No pull request')).toBeNull()
 
         await act(async () => {
             answer({
@@ -307,7 +269,7 @@ describe('Functional Pull Requests Workspace (Ticket #587)', () => {
         render(<PullRequestsWorkspace sessionId="sess-fail" />)
 
         expect(await screen.findByText(/could not load the pull request/i)).not.toBeNull()
-        expect(screen.queryByText(/no pull request yet/i)).toBeNull()
+        expect(screen.queryByText('No pull request')).toBeNull()
         await act(async () => {
             screen.getByRole('button', { name: 'Try again' }).click()
         })
@@ -467,104 +429,7 @@ describe('Functional Pull Requests Workspace (Ticket #587)', () => {
     })
 })
 
-describe('Create pull request on a pushed branch', () => {
-    const pushed = {
-        title: 'Refactor the cart',
-        state: 'branch',
-        headRef: 'feat/cart',
-        baseRef: 'main',
-        diffSummary: { additions: 0, deletions: 0, changedFiles: 3 },
-    }
-
-    beforeEach(() => {
-        useAppStore.setState({ pullRequest: null })
-        sessionAPI.getSessionPullRequests = mock(async () => ({
-            pullRequest: null,
-            pushedBranch: null,
-        }))
-    })
-
-    afterEach(() => {
-        cleanup()
-    })
-
-    test('no button when no run pushed the branch', async () => {
-        render(<PullRequestsWorkspace sessionId="sess-none" branch="feat/none" />)
-        expect(await screen.findByText(/no pull request yet/i)).not.toBeNull()
-        expect(screen.queryByRole('button', { name: 'Create pull request' })).toBeNull()
-    })
-
-    test('the pushed branch from the server read shows the button', async () => {
-        sessionAPI.getSessionPullRequests = mock(async () => ({
-            pullRequest: null,
-            pushedBranch: 'feat/after-reload',
-        }))
-        render(<PullRequestsWorkspace sessionId="sess-reload" />)
-        expect(await screen.findByRole('button', { name: 'Create pull request' })).not.toBeNull()
-    })
-
-    test('a click opens the pull request through the server and shows it', async () => {
-        useAppStore.setState({ pullRequest: pushed })
-        let answer: (value: { pullRequest: any; created: boolean }) => void = () => {}
-        const create = mock(
-            () =>
-                new Promise<{ pullRequest: any; created: boolean }>((resolve) => {
-                    answer = resolve
-                })
-        )
-        sessionAPI.createSessionPullRequest = create
-        render(<PullRequestsWorkspace sessionId="sess-cart" />)
-
-        fireEvent.click(await screen.findByRole('button', { name: 'Create pull request' }))
-        expect(create).toHaveBeenCalledWith('sess-cart')
-        // the button waits while the host opens it
-        const pending = await screen.findByRole('button', { name: 'Creating pull request…' })
-        expect((pending as HTMLButtonElement).disabled).toBe(true)
-
-        await act(async () => {
-            answer({
-                pullRequest: {
-                    prNumber: 31,
-                    title: 'feat: Refactor the cart',
-                    state: 'open',
-                    headRef: 'feat/cart',
-                    url: 'https://github.com/acme/shop/pull/31',
-                },
-                created: true,
-            })
-        })
-        expect(await screen.findByText('#31')).not.toBeNull()
-        expect(screen.queryByRole('button', { name: 'Create pull request' })).toBeNull()
-        expect(useAppStore.getState().pullRequest?.prNumber).toBe(31)
-    })
-
-    test('a refused request shows the error and keeps the button', async () => {
-        useAppStore.setState({ pullRequest: pushed })
-        sessionAPI.createSessionPullRequest = mock(async () => {
-            throw new Error('GitHub did not open the pull request. Try again.')
-        })
-        render(<PullRequestsWorkspace sessionId="sess-refused" />)
-
-        fireEvent.click(await screen.findByRole('button', { name: 'Create pull request' }))
-        expect(
-            (await screen.findByRole('alert')).textContent?.includes('GitHub did not open')
-        ).toBe(true)
-        expect(screen.getByRole('button', { name: 'Create pull request' })).not.toBeNull()
-        expect(useAppStore.getState().pullRequest?.prNumber).toBeUndefined()
-    })
-})
-
-describe('PR tab review round 2: empty states and the list', () => {
-    const DIFF = [
-        'diff --git a/src/a.ts b/src/a.ts',
-        '--- a/src/a.ts',
-        '+++ b/src/a.ts',
-        '@@ -1 +1 @@',
-        '-old',
-        '+new',
-        '',
-    ].join('\n')
-
+describe('PR tab review round 2: the list', () => {
     beforeEach(() => {
         useAppStore.setState({ pullRequest: null, gitDiff: null })
         pullRequestReviewAPI.getDetail = mock(async () => {
@@ -575,61 +440,6 @@ describe('PR tab review round 2: empty states and the list', () => {
     afterEach(() => {
         cleanup()
         useAppStore.setState({ gitDiff: null })
-    })
-
-    test('E2-B: a session with no repository shows "No repository" and no button', async () => {
-        sessionAPI.getSessionPullRequests = mock(async () => ({
-            pullRequest: null,
-            pullRequests: [],
-            hasRepository: false,
-        }))
-        render(<PullRequestsWorkspace sessionId="sess-norepo" onSendToChat={async () => true} />)
-        expect(await screen.findByText('No repository')).not.toBeNull()
-        expect(screen.queryByRole('button')).toBeNull()
-    })
-
-    test('E3-B: an asked pull request shows "Opens when this run ends"', async () => {
-        sessionAPI.getSessionPullRequests = mock(async () => ({
-            pullRequest: null,
-            pullRequests: [],
-            hasRepository: true,
-            pullRequestAsked: true,
-        }))
-        render(<PullRequestsWorkspace sessionId="sess-asked" />)
-        expect(await screen.findByText('Opens when this run ends')).not.toBeNull()
-        expect(screen.queryByText(/no pull request yet/i)).toBeNull()
-    })
-
-    test('E1-B: changes and no pushed branch: Create pull request asks in the chat', async () => {
-        useAppStore.setState({ gitDiff: DIFF })
-        sessionAPI.getSessionPullRequests = mock(async () => ({
-            pullRequest: null,
-            pullRequests: [],
-            hasRepository: true,
-        }))
-        const sent: string[] = []
-        render(
-            <PullRequestsWorkspace
-                sessionId="sess-ask"
-                onSendToChat={async (text) => {
-                    sent.push(text)
-                    return true
-                }}
-            />
-        )
-        fireEvent.click(await screen.findByRole('button', { name: 'Create pull request' }))
-        await waitFor(() => expect(sent).toEqual(['Create a pull request']))
-    })
-
-    test('E1-B: no changes and nothing pushed: no button', async () => {
-        sessionAPI.getSessionPullRequests = mock(async () => ({
-            pullRequest: null,
-            pullRequests: [],
-            hasRepository: true,
-        }))
-        render(<PullRequestsWorkspace sessionId="sess-nothing" onSendToChat={async () => true} />)
-        expect(await screen.findByText(/no pull request yet/i)).not.toBeNull()
-        expect(screen.queryByRole('button', { name: 'Create pull request' })).toBeNull()
     })
 
     const newest = {

@@ -24,7 +24,6 @@ import { mergeHeldRun, toPromptWithMentions, toReviewBlock } from './modules/ses
 import { usageService } from './modules/usage/usage.service'
 import { AppError } from './shared/appError'
 import {
-    TERMINAL_SHELL_ACTIONS,
     WORKER_STREAM_PATTERNS,
     readTerminalShellId,
     readTerminalSize,
@@ -401,43 +400,6 @@ export function initSocket(httpServer: any) {
                             // Intentionally swallowed: Redis publish fallback
                         })
                 }
-            }
-        )
-
-        // TM2-B: + makes a shell (up to 4); a shell's menu renames, clears or closes it
-        socket.on(
-            'TERMINAL_SHELL',
-            async (data: {
-                sessionId: string
-                action: string
-                shellId?: string
-                name?: string
-            }) => {
-                if (overLimit('TERMINAL_SHELL')) return
-                const action = TERMINAL_SHELL_ACTIONS.find((item) => item === data?.action)
-                const shellId =
-                    data?.shellId === undefined ? undefined : readTerminalShellId(data.shellId)
-                if (!data?.sessionId || !action || shellId === null) return
-                if (action !== 'create' && !shellId) return
-                if (!(await canUseSession(socket, data.sessionId))) return
-                // only a terminal this socket opened
-                if (!socket.data.terminalSessions?.has(data.sessionId)) return
-                const name =
-                    action === 'rename' && typeof data.name === 'string'
-                        ? data.name.slice(0, 64)
-                        : undefined
-                await pubClient
-                    .publish(
-                        `session_terminal_shell:${data.sessionId}`,
-                        JSON.stringify({
-                            action,
-                            ...(shellId && { shellId }),
-                            ...(name && { name }),
-                        })
-                    )
-                    .catch(() => {
-                        // Intentionally swallowed: Redis publish fallback
-                    })
             }
         )
 

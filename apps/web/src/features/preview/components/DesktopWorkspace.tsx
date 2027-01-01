@@ -51,6 +51,7 @@ import { browserProfileAPI, screenAPI } from '@/features/preview/api/screen'
 import { workspaceAPI } from '@/features/preview/api/workspace'
 import { useAgentOnScreen } from '@/features/preview/hooks/useComputerActivity'
 import { useComputerMachine } from '@/features/preview/hooks/useComputerMachine'
+import { useListeningPorts } from '@/features/preview/hooks/useListeningPorts'
 import { useAutoHide, usePhoneZoom } from '@/features/preview/hooks/usePhoneZoom'
 import { useIsLandscapePhone } from '@/features/preview/hooks/usePinchZoom'
 import { usePreviewPorts, previewUrlForPort } from '@/features/preview/hooks/usePreviewPorts'
@@ -63,7 +64,7 @@ import {
     SCREEN_SIZE_LIMITS,
     SCREEN_TAB_MAX_WIDTH,
     appPortUrl,
-    appPortsOf,
+    runningAppPortsOf,
     fitScreen,
     onComputerStepRequest,
     pointerPlace,
@@ -280,12 +281,21 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
     const [pendingPort, setPendingPort] = useState<number | null>(null)
     useEffect(() => onComputerPortRequest((port) => setPendingPort(port)), [])
     // every step the server keeps (CT4-B)
-    const [allSteps, setAllSteps] = useState<BrowserStep[]>([])
+    const [savedSteps, setSavedSteps] = useState<BrowserStep[]>([])
+    // the steps to look back on: a wait or a check for errors has no picture, so it is left
+    // out here as it is in the chat (WT1-B)
+    const allSteps = useMemo(
+        () => savedSteps.filter((step) => step.hasPicture !== false),
+        [savedSteps]
+    )
     // a step picked in the strip: its picture shows until it is picked again
     // `seen`: how many steps there were when the look back began (ST3-B: "2 new")
     const [openStep, setOpenStep] = useState<{
         id: string
+        /** the last picture that came: it stays until the one of this step is there */
         src: string | null
+        /** the picture of this step could not be read */
+        isMissing?: boolean
         seen: number
     } | null>(null)
     // ST2-G: Steps turns the line under the screen into the slider and opens the pictures
@@ -326,7 +336,7 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
         setIsSelecting(false)
         setIsDiagnosticsOpen(false)
         setNote(null)
-        setAllSteps([])
+        setSavedSteps([])
         setPictureRange(null)
         setIsTurned(false)
         setIsSideListOpen(false)
@@ -368,11 +378,10 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
             .getBrowserSteps(effectiveSessionId, ALL_STEPS)
             .then((next) => {
                 if (!isCurrent) return
-                setAllSteps((prev) => mergeSteps(next, prev))
+                setSavedSteps((prev) => mergeSteps(next, prev))
                 // a step opened before the list was read (from a chat row) has seen them all
-                setOpenStep((prev) =>
-                    prev && prev.seen < next.length ? { ...prev, seen: next.length } : prev
-                )
+                const count = next.filter((step) => step.hasPicture !== false).length
+                setOpenStep((prev) => (prev && prev.seen < count ? { ...prev, seen: count } : prev))
             })
             .catch((error: unknown) => {
                 console.warn('[DesktopWorkspace] could not read the browser steps', error)
@@ -384,7 +393,7 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
     const newStep = screen.pointer
     useEffect(() => {
         if (!newStep?.stepId || !isVisible) return
-        setAllSteps((prev) =>
+        setSavedSteps((prev) =>
             prev.some((step) => step.id === newStep.stepId)
                 ? prev
                 : [
@@ -398,6 +407,7 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
                           at: newStep.at,
                           x: newStep.x ?? null,
                           y: newStep.y ?? null,
+                          hasPicture: newStep.hasPicture,
                       },
                   ].slice(-ALL_STEPS)
         )
@@ -456,14 +466,15 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
         (stepId: string) => {
             setOpenStep((prev) => ({
                 id: stepId,
-                src: null,
+                src: prev?.src ?? null,
                 seen: prev?.seen ?? stepCountRef.current,
             }))
             if (!effectiveSessionId) return
             void readStepPicture(effectiveSessionId, stepId).then((src) => {
                 setOpenStep((prev) => {
                     if (prev?.id !== stepId) return prev
-                    return src ? { ...prev, src } : null
+                    // never back to live by itself: the user stays on the step they picked
+                    return src ? { ...prev, src } : { ...prev, src: null, isMissing: true }
                 })
             })
         },
@@ -490,10 +501,22 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
         return onComputerStepRequest(take)
     }, [effectiveSessionId, showStep, isOnPage])
 
-    // BAR2-A + G4: the app's ports, running ones first
+    const isReady = machineStatus === 'ready'
+    // BAR2-A + A2-A: the app's ports that listen now. the computer is asked only while this
+    // copy of the tab is on the page and the session had an app
+    const savedPorts = useMemo(
+        () => [previewPorts?.port ?? null, ...(previewPorts?.ports ?? [])],
+        [previewPorts]
+    )
+    const hasApp = portStates.length > 0 || savedPorts.some((port) => port !== null)
+    const listeningPorts = useListeningPorts(
+        effectiveSessionId,
+        isOnPage && isReady && hasApp,
+        savedPorts.join()
+    )
     const appPorts = useMemo(
-        () => appPortsOf(portStates, [previewPorts?.port ?? null, ...(previewPorts?.ports ?? [])]),
-        [portStates, previewPorts]
+        () => runningAppPortsOf(portStates, savedPorts, listeningPorts),
+        [portStates, savedPorts, listeningPorts]
     )
     const appUrl = useCallback(
         (port: number) => {
@@ -506,7 +529,6 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
         [previewPorts, previewUrl, effectiveSessionId]
     )
 
-    const isReady = machineStatus === 'ready'
     const lastPicture = screen.lastPicture || desktopViewport?.screenshot || null
     // the old picture feed of the agent's browser, while the real screen is off
     const feed = useScreenFeed(
@@ -523,7 +545,7 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
     const hadMachine =
         (Boolean(effectiveSessionId) && sawMachineOf === effectiveSessionId) ||
         Boolean(lastPicture) ||
-        allSteps.length > 0
+        savedSteps.length > 0
 
     // the stream opens with the session page (IN2-D) and while the tab shows and has room; it
     // closes a while after no view of it is on screen (RN1-B, RN2-B)
@@ -826,51 +848,42 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
         const sid = effectiveSessionId
         // BAR2-A + SW2-A + G4: the app first. A phone opens it in its own browser (ONE4-B)
         if (isReady && appPorts.length > 0) {
-            const appRows: ComputerMenuRow[] = appPorts
-                .filter((app) => app.running)
-                .map((app) => {
-                    const inBrowser = () =>
-                        void window.open(appUrl(app.port), '_blank', 'noopener,noreferrer')
-                    if (isPhoneLayout) {
-                        return {
-                            id: `open-${app.port}`,
-                            label: `Open app :${app.port}`,
-                            onClick: inBrowser,
-                        }
-                    }
+            const appRows: ComputerMenuRow[] = appPorts.map((port) => {
+                const inBrowser = () =>
+                    void window.open(appUrl(port), '_blank', 'noopener,noreferrer')
+                if (isPhoneLayout) {
                     return {
-                        id: `open-${app.port}`,
-                        label: `Open app :${app.port}`,
-                        children: [
-                            {
-                                id: `computer-${app.port}`,
-                                label: 'On the computer',
-                                onClick: () =>
-                                    void runAction(
-                                        () => screenAPI.openPort(sid, app.port),
-                                        `Could not open :${app.port}`
-                                    ),
-                            },
-                            {
-                                id: `browser-${app.port}`,
-                                label: `Open :${app.port} in your browser`,
-                                onClick: inBrowser,
-                            },
-                            {
-                                id: `copy-${app.port}`,
-                                label: 'Copy link',
-                                onClick: () => copyText(appUrl(app.port)),
-                            },
-                        ],
+                        id: `open-${port}`,
+                        label: `Open app :${port}`,
+                        onClick: inBrowser,
                     }
-                })
-            for (const app of appPorts.filter((item) => !item.running)) {
-                appRows.push({
-                    id: `stopped-${app.port}`,
-                    label: `App :${app.port} · not running`,
-                    disabled: true,
-                })
-            }
+                }
+                return {
+                    id: `open-${port}`,
+                    label: `Open app :${port}`,
+                    children: [
+                        {
+                            id: `computer-${port}`,
+                            label: 'On the computer',
+                            onClick: () =>
+                                void runAction(
+                                    () => screenAPI.openPort(sid, port),
+                                    `Could not open :${port}`
+                                ),
+                        },
+                        {
+                            id: `browser-${port}`,
+                            label: `Open :${port} in your browser`,
+                            onClick: inBrowser,
+                        },
+                        {
+                            id: `copy-${port}`,
+                            label: 'Copy link',
+                            onClick: () => copyText(appUrl(port)),
+                        },
+                    ],
+                }
+            })
             menuGroups.push(appRows)
         }
         if (
@@ -1530,8 +1543,14 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
                             className="computer-fade-in h-full w-full object-contain select-none"
                         />
                     ) : (
-                        <div className="h-full w-full bg-[#1A1A1A] motion-safe:animate-pulse" />
+                        <div
+                            className={cn(
+                                'h-full w-full bg-[#1A1A1A]',
+                                !openStep.isMissing && 'motion-safe:animate-pulse'
+                            )}
+                        />
                     )}
+                    {openStep.isMissing && <ComputerNote text="No picture for this step" />}
                 </div>
             )}
             {isSelecting && (
@@ -1545,7 +1564,6 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
     )
 
     // LH1-B: the apps that run now, opened in the user's own browser
-    const runningPorts = isReady ? appPorts.filter((app) => app.running).map((app) => app.port) : []
     const openInBrowser = (port: number) =>
         void window.open(appUrl(port), '_blank', 'noopener,noreferrer')
 
@@ -1561,7 +1579,7 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
             )}
         >
             <ComputerMachineWords machine={isReady ? screen.machine : null} />
-            <ComputerPortChips ports={runningPorts} onOpen={openInBrowser} />
+            <ComputerPortChips ports={isReady ? appPorts : []} onOpen={openInBrowser} />
             {!isPhoneLayout &&
                 quickRows.map((row) => <ComputerQuickButton key={row.id} row={row} />)}
             {hasMenu && effectiveSessionId && (

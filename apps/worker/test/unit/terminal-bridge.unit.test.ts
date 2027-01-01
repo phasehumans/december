@@ -600,57 +600,6 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
             expect(mockSandbox.pty.sendInput).toHaveBeenCalledTimes(2)
         })
 
-        it('a new shell does not wait behind keys still on their way', async () => {
-            await attach('keys-create')
-            slowSends()
-            void TerminalBridgeService.handleTerminalInput({
-                sessionId: 'keys-create',
-                data: 'sleep 1\r',
-            })
-            await new Promise((resolve) => setTimeout(resolve, 0))
-
-            // the send above never ends: the + still makes Shell 2
-            await TerminalBridgeService.handleShellAction({
-                sessionId: 'keys-create',
-                action: 'create',
-            })
-            expect(TerminalBridgeService.listShells('keys-create').map((s) => s.id)).toEqual([
-                's1',
-                's2',
-            ])
-        })
-
-        it('drops the waiting keys of a closed shell', async () => {
-            await attach('keys-closed')
-            mockSandbox.pty.create = mock(async (opts: any) => ({
-                ...mockPtyHandle,
-                pid: opts.cwd ? 4321 + TerminalBridgeService.listShells('keys-closed').length : 1,
-            }))
-            await TerminalBridgeService.handleShellAction({
-                sessionId: 'keys-closed',
-                action: 'create',
-            })
-            const { sent, releaseOne } = slowSends()
-            void TerminalBridgeService.handleTerminalInput({
-                sessionId: 'keys-closed',
-                shellId: 's2',
-                data: 'a',
-            })
-            await new Promise((resolve) => setTimeout(resolve, 0))
-            void TerminalBridgeService.handleTerminalInput({
-                sessionId: 'keys-closed',
-                shellId: 's2',
-                data: 'b',
-            })
-            await TerminalBridgeService.handleShellAction({
-                sessionId: 'keys-closed',
-                action: 'close',
-                shellId: 's2',
-            })
-            await releaseOne()
-            expect(sent).toEqual(['a'])
-        })
-
         it('caps the waiting keys of a running shell at 64 KB', async () => {
             await attach('keys-cap')
             const { sent, releaseOne } = slowSends()
@@ -688,29 +637,6 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
                 .filter((e) => e.channel.startsWith('session_terminal_shells:'))
                 .map((e) => JSON.parse(e.message).shells)
 
-        it('a new shell beside a running one does not say the terminal starts (F2)', async () => {
-            E2BSandboxService.setMockClient({ create: async () => mockSandbox })
-            await E2BSandboxService.provisionSandbox({ sessionId: 'shells-f2' })
-            await TerminalBridgeService.handleTerminalAttach({
-                sessionId: 'shells-f2',
-                socketId: 'a',
-            })
-            publishedEvents = []
-            await TerminalBridgeService.handleShellAction({
-                sessionId: 'shells-f2',
-                action: 'create',
-            })
-            const statuses = publishedEvents.filter(
-                (e) => e.channel === 'session_terminal_status:shells-f2'
-            )
-            expect(statuses).toEqual([])
-            // V5: every running shell comes with its pid
-            expect(shellsPublished().at(-1)).toEqual([
-                { id: 's1', name: 'Shell 1', pid: 100 },
-                { id: 's2', name: 'Shell 2', pid: 101 },
-            ])
-        })
-
         describe('a shell that cannot start beside a running one (W4, #664)', () => {
             const store = new Map<string, string>()
             const statusesOf = (id: string) =>
@@ -740,42 +666,6 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
                 })
             })
 
-            const openShell1 = async (sessionId: string) => {
-                E2BSandboxService.setMockClient({ create: async () => mockSandbox })
-                await E2BSandboxService.provisionSandbox({ sessionId })
-                await TerminalBridgeService.handleTerminalAttach({ sessionId, socketId: 'a' })
-                expect(store.has(`terminal_owner:${sessionId}`)).toBe(true)
-                publishedEvents = []
-                mockSandbox.pty.create = mock(async () => {
-                    throw new Error('no more shells')
-                })
-            }
-
-            it('a failed + keeps the claim, and does not mark Shell 1 as dead', async () => {
-                await openShell1('w4-create')
-                await TerminalBridgeService.handleShellAction({
-                    sessionId: 'w4-create',
-                    action: 'create',
-                })
-                expect(store.has('terminal_owner:w4-create')).toBe(true)
-                // the session is not in the database here, which reads as "none"
-                expect(statusesOf('w4-create')).toEqual([])
-                expect(TerminalBridgeService.listShells('w4-create')).toEqual([
-                    { id: 's1', name: 'Shell 1', pid: 100 },
-                ])
-            })
-
-            it('keys for a shell that cannot start keep the claim too', async () => {
-                await openShell1('w4-keys')
-                await TerminalBridgeService.handleTerminalInput({
-                    sessionId: 'w4-keys',
-                    shellId: 's2',
-                    data: 'ls\r',
-                })
-                expect(store.has('terminal_owner:w4-keys')).toBe(true)
-                expect(statusesOf('w4-keys')).toEqual([])
-            })
-
             it('with no running shell the session is given up, waiting shells or not', async () => {
                 await TerminalBridgeService.handleTerminalAttach({
                     sessionId: 'w4-none',
@@ -788,143 +678,30 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
             })
         })
 
-        it('makes Shell 2 with its own PTY, and keys and output stay per shell', async () => {
+        it('has one shell: keys and sizes for another make nothing (T1-A)', async () => {
             E2BSandboxService.setMockClient({ create: async () => mockSandbox })
-            await E2BSandboxService.provisionSandbox({ sessionId: 'shells-1' })
-            await TerminalBridgeService.handleTerminalAttach({
-                sessionId: 'shells-1',
-                socketId: 'a',
-            })
-            await TerminalBridgeService.handleShellAction({
-                sessionId: 'shells-1',
-                action: 'create',
-            })
-
-            expect(TerminalBridgeService.listShells('shells-1')).toEqual([
-                { id: 's1', name: 'Shell 1', pid: 100 },
-                { id: 's2', name: 'Shell 2', pid: 101 },
-            ])
-            expect(TerminalBridgeService.getPtySession('shells-1', 's2')?.pid).toBe(101)
-            expect(shellsPublished().at(-1)).toHaveLength(2)
-
+            await E2BSandboxService.provisionSandbox({ sessionId: 'shells-one' })
+            await TerminalBridgeService.handleTerminalAttach({ sessionId: 'shells-one' })
             await TerminalBridgeService.handleTerminalInput({
-                sessionId: 'shells-1',
+                sessionId: 'shells-one',
                 shellId: 's2',
-                data: 'ls\r',
-            })
-            const call = (mockSandbox.pty.sendInput as any).mock.calls.at(-1)
-            expect(call[0]).toBe(101)
-
-            mockSandbox.pty._handlers.get(101)(Buffer.from('in two'))
-            mockSandbox.pty._handlers.get(100)(Buffer.from('in one'))
-            await new Promise((resolve) => setTimeout(resolve, 0))
-            expect(
-                publishedEvents.filter((e) => e.channel === 'session_terminal_data:shells-1:s2')
-            ).toEqual([{ channel: 'session_terminal_data:shells-1:s2', message: 'in two' }])
-            // Shell 1 keeps the channel of before
-            expect(
-                publishedEvents.filter((e) => e.channel === 'session_terminal_data:shells-1')
-            ).toEqual([{ channel: 'session_terminal_data:shells-1', message: 'in one' }])
-
-            // a reload gets the old output of each shell, named
-            publishedEvents = []
-            await TerminalBridgeService.handleTerminalAttach({
-                sessionId: 'shells-1',
-                socketId: 'b',
-            })
-            const replays = publishedEvents
-                .filter((e) => e.channel === 'session_terminal_replay:shells-1')
-                .map((e) => JSON.parse(e.message))
-            expect(replays).toEqual([
-                { socketId: 'b', data: 'in one' },
-                { socketId: 'b', data: 'in two', shellId: 's2' },
-            ])
-        })
-
-        it('stops at 4 shells, and a closed number is used again', async () => {
-            E2BSandboxService.setMockClient({ create: async () => mockSandbox })
-            await E2BSandboxService.provisionSandbox({ sessionId: 'shells-cap' })
-            await TerminalBridgeService.handleTerminalAttach({ sessionId: 'shells-cap' })
-            for (let i = 0; i < 5; i += 1) {
-                await TerminalBridgeService.handleShellAction({
-                    sessionId: 'shells-cap',
-                    action: 'create',
-                })
-            }
-            expect(TerminalBridgeService.listShells('shells-cap').map((s) => s.id)).toEqual([
-                's1',
-                's2',
-                's3',
-                's4',
-            ])
-            expect(mockSandbox.pty.create).toHaveBeenCalledTimes(4)
-
-            // keys for a fifth shell make nothing
-            await TerminalBridgeService.handleTerminalInput({
-                sessionId: 'shells-cap',
-                shellId: 's9',
                 data: 'x',
             })
-            expect(mockSandbox.pty.create).toHaveBeenCalledTimes(4)
-
-            await TerminalBridgeService.handleShellAction({
-                sessionId: 'shells-cap',
-                action: 'close',
+            await TerminalBridgeService.handleTerminalResize({
+                sessionId: 'shells-one',
                 shellId: 's2',
+                cols: 90,
+                rows: 20,
             })
-            expect(mockSandbox.pty.kill).toHaveBeenCalledWith(101)
-            expect(TerminalBridgeService.listShells('shells-cap').map((s) => s.id)).toEqual([
-                's1',
-                's3',
-                's4',
-            ])
-            await TerminalBridgeService.handleShellAction({
-                sessionId: 'shells-cap',
-                action: 'create',
-            })
-            expect(TerminalBridgeService.listShells('shells-cap').map((s) => s.id)).toEqual([
-                's1',
-                's2',
-                's3',
-                's4',
+            expect(mockSandbox.pty.create).toHaveBeenCalledTimes(1)
+            expect(mockSandbox.pty.sendInput).not.toHaveBeenCalled()
+            expect(mockSandbox.pty.resize).not.toHaveBeenCalled()
+            expect(TerminalBridgeService.listShells('shells-one')).toEqual([
+                { id: 's1', name: 'Shell 1', pid: 100 },
             ])
         })
 
-        it('renames with clean text and clears the replay', async () => {
-            E2BSandboxService.setMockClient({ create: async () => mockSandbox })
-            await E2BSandboxService.provisionSandbox({ sessionId: 'shells-name' })
-            await TerminalBridgeService.handleTerminalAttach({ sessionId: 'shells-name' })
-
-            await TerminalBridgeService.handleShellAction({
-                sessionId: 'shells-name',
-                action: 'rename',
-                shellId: 's1',
-                name: '  server\u001b[31m logs that are much too long to fit  ',
-            })
-            expect(TerminalBridgeService.listShells('shells-name')[0]?.name).toBe(
-                'server[31m logs that are much to'
-            )
-            await TerminalBridgeService.handleShellAction({
-                sessionId: 'shells-name',
-                action: 'rename',
-                shellId: 's1',
-                name: '   ',
-            })
-            expect(TerminalBridgeService.listShells('shells-name')[0]?.name).toBe(
-                'server[31m logs that are much to'
-            )
-
-            mockSandbox.pty._handlers.get(100)(Buffer.from('secret'))
-            await new Promise((resolve) => setTimeout(resolve, 0))
-            await TerminalBridgeService.handleShellAction({
-                sessionId: 'shells-name',
-                action: 'clear',
-                shellId: 's1',
-            })
-            expect(TerminalBridgeService.getPtySession('shells-name')?.buffer).toBe('')
-        })
-
-        it('exit ends only that shell while the sandbox runs', async () => {
+        it('exit ends the shell, and says nothing about the computer', async () => {
             const { prisma } = await import('@december/database')
             const user = await prisma.user.create({
                 data: { email: `term-exit-${Date.now()}@example.com`, name: 'Term' },
@@ -935,23 +712,17 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
             try {
                 E2BSandboxService.setMockClient({ connectById: async () => mockSandbox })
                 await TerminalBridgeService.handleTerminalAttach({ sessionId: session.id })
-                await TerminalBridgeService.handleShellAction({
-                    sessionId: session.id,
-                    action: 'create',
-                })
                 publishedEvents = []
-                ends.get(101)?.()
+                ends.get(100)?.()
                 const end = Date.now() + 2000
-                while (TerminalBridgeService.listShells(session.id).length > 1) {
+                while (TerminalBridgeService.listShells(session.id).length > 0) {
                     if (Date.now() > end) break
                     await new Promise((resolve) => setTimeout(resolve, 10))
                 }
                 await new Promise((resolve) => setTimeout(resolve, 20))
-                expect(TerminalBridgeService.listShells(session.id)).toEqual([
-                    { id: 's1', name: 'Shell 1', pid: 100 },
-                ])
-                expect(shellsPublished().at(-1)).toEqual([{ id: 's1', name: 'Shell 1', pid: 100 }])
-                // the end of one shell says nothing about the computer
+                expect(TerminalBridgeService.listShells(session.id)).toEqual([])
+                expect(shellsPublished().at(-1)).toEqual([])
+                // the end of a shell says nothing about the computer
                 const status = publishedEvents.filter(
                     (e) => e.channel === `session_terminal_status:${session.id}`
                 )
@@ -977,23 +748,18 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
             })
             await TerminalBridgeService.start()
             await handler('session_terminal_attach:*', 'session_terminal_attach:shells-redis', '{}')
-            await handler(
-                'session_terminal_shell:*',
-                'session_terminal_shell:shells-redis',
-                JSON.stringify({ action: 'create' })
-            )
-            expect(TerminalBridgeService.getPtySession('shells-redis', 's2')?.pid).toBe(101)
+            expect(TerminalBridgeService.getPtySession('shells-redis')?.pid).toBe(100)
 
             await handler(
                 'session_terminal_input:*',
-                'session_terminal_input:shells-redis:s2',
+                'session_terminal_input:shells-redis',
                 'pwd\r'
             )
-            expect((mockSandbox.pty.sendInput as any).mock.calls.at(-1)[0]).toBe(101)
+            expect((mockSandbox.pty.sendInput as any).mock.calls.at(-1)[0]).toBe(100)
             const before = (mockSandbox.pty.sendInput as any).mock.calls.length
             await handler(
                 'session_terminal_input:*',
-                'session_terminal_input:shells-redis:../x',
+                'session_terminal_input:shells-redis:s2',
                 'pwd\r'
             )
             expect((mockSandbox.pty.sendInput as any).mock.calls.length).toBe(before)
@@ -1001,16 +767,11 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
             await handler(
                 'session_terminal_resize:*',
                 'session_terminal_resize:shells-redis',
-                JSON.stringify({ cols: 90, rows: 20, shellId: 's2' })
+                JSON.stringify({ cols: 90, rows: 20, shellId: 's1' })
             )
-            expect(mockSandbox.pty.resize).toHaveBeenCalledWith(101, { cols: 90, rows: 20 })
+            expect(mockSandbox.pty.resize).toHaveBeenCalledWith(100, { cols: 90, rows: 20 })
 
-            await handler(
-                'session_terminal_shell:*',
-                'session_terminal_shell:shells-redis',
-                JSON.stringify({ action: 'drop-table' })
-            )
-            expect(TerminalBridgeService.listShells('shells-redis')).toHaveLength(2)
+            expect(TerminalBridgeService.listShells('shells-redis')).toHaveLength(1)
             await TerminalBridgeService.stop()
         })
     })
@@ -1085,17 +846,16 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
             E2BSandboxService.setMockClient({ create: async () => mockSandbox })
         })
 
-        const openTwoShells = async (sessionId: string) => {
+        const openShell = async (sessionId: string) => {
             await E2BSandboxService.provisionSandbox({ sessionId })
             await TerminalBridgeService.handleTerminalAttach({ sessionId, socketId: 'a' })
-            await TerminalBridgeService.handleShellAction({ sessionId, action: 'create' })
-            expect(TerminalBridgeService.listShells(sessionId)).toHaveLength(2)
+            expect(TerminalBridgeService.listShells(sessionId)).toHaveLength(1)
             expect(store.get(`terminal_owner:${sessionId}`)).toBe(WORKER_ID)
             publishedEvents = []
         }
 
         it('the worker that pauses tells the other workers, then the open terminals', async () => {
-            await openTwoShells('off-says')
+            await openShell('off-says')
             await TerminalBridgeService.destroyPtySession({
                 sessionId: 'off-says',
                 status: 'paused',
@@ -1114,13 +874,13 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
         })
 
         it('a claim that was lost says nothing to the other workers', async () => {
-            await openTwoShells('off-quiet')
+            await openShell('off-quiet')
             await TerminalBridgeService.destroyPtySession({ sessionId: 'off-quiet' })
             expect(publishedEvents).toEqual([])
         })
 
         it('the worker that serves the terminal drops its shells and its claim', async () => {
-            await openTwoShells('off-owner')
+            await openShell('off-owner')
 
             // the streams of the shells did not end: only the message says the computer is off
             await computerOff('off-owner', 'paused', 'another-worker')
@@ -1133,23 +893,23 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
             expect(mockSandbox.pty.kill).not.toHaveBeenCalled()
             expect(publishedEvents).toEqual([])
             // the connections that did not end are closed
-            expect(closed).toEqual([100, 101])
+            expect(closed).toEqual([100])
         })
 
         it('a stop is heard the same way', async () => {
-            await openTwoShells('off-stop')
+            await openShell('off-stop')
             await computerOff('off-stop', 'none', 'another-worker')
             expect(TerminalBridgeService.listShells('off-stop')).toEqual([])
             expect(store.has('terminal_owner:off-stop')).toBe(false)
         })
 
         it('its own message, and a message with no known status, change nothing', async () => {
-            await openTwoShells('off-own')
+            await openShell('off-own')
             await computerOff('off-own', 'paused', WORKER_ID)
             await computerOff('off-own', 'ready', 'another-worker')
             await handler('session_terminal_off:*', 'session_terminal_off:off-own', 'not json')
 
-            expect(TerminalBridgeService.listShells('off-own')).toHaveLength(2)
+            expect(TerminalBridgeService.listShells('off-own')).toHaveLength(1)
             expect(store.get('terminal_owner:off-own')).toBe(WORKER_ID)
         })
 
@@ -1168,10 +928,6 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
                     sessionId: session.id,
                     socketId: 'a',
                 })
-                await TerminalBridgeService.handleShellAction({
-                    sessionId: session.id,
-                    action: 'create',
-                })
                 // another worker paused the computer and said so
                 publishedEvents = [
                     {
@@ -1181,7 +937,6 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
                 ]
                 // the streams of the shells end with the pause
                 ends.get(100)?.()
-                ends.get(101)?.()
                 await untilNoShell(session.id)
 
                 expect(TerminalBridgeService.listShells(session.id)).toEqual([])
@@ -1435,24 +1190,11 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
                 .map((e) => JSON.parse(e.message))
                 .filter((replay) => replay.socketId === socketId)
 
-        /** Shell 1 and a second shell named "server", each with output, on the first worker */
-        const openTwoShells = async () => {
+        /** the shell of the session, with a size and output, on the first worker */
+        const openShell = async () => {
             await TerminalBridgeService.handleTerminalAttach({ sessionId, socketId: 'a' })
-            await TerminalBridgeService.handleShellAction({ sessionId, action: 'create' })
-            await TerminalBridgeService.handleShellAction({
-                sessionId,
-                action: 'rename',
-                shellId: 's2',
-                name: 'server',
-            })
-            await TerminalBridgeService.handleTerminalResize({
-                sessionId,
-                shellId: 's2',
-                cols: 120,
-                rows: 40,
-            })
+            await TerminalBridgeService.handleTerminalResize({ sessionId, cols: 120, rows: 40 })
             computer.vm.output.get(100)?.('one $ ')
-            computer.vm.output.get(101)?.('ready on :3000\r\n')
             await new Promise((resolve) => setTimeout(resolve, 0))
         }
 
@@ -1482,26 +1224,18 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
         })
 
         it('a stop leaves the shells alive and saves their list', async () => {
-            await openTwoShells()
+            await openShell()
             await TerminalBridgeService.stop()
 
             expect(first.pty.kill).not.toHaveBeenCalled()
-            expect([...computer.vm.alive]).toEqual([100, 101])
+            expect([...computer.vm.alive]).toEqual([100])
             // this worker reads them no more, and gives the terminal up
-            expect(computer.vm.disconnects).toEqual([100, 101])
+            expect(computer.vm.disconnects).toEqual([100])
             expect(store.has(`terminal_owner:${sessionId}`)).toBe(false)
             expect(savedList()).toEqual({
                 sandboxId: 'vm-deploy',
                 shells: [
-                    { id: 's1', name: 'Shell 1', pid: 100, cols: 80, rows: 24, buffer: 'one $ ' },
-                    {
-                        id: 's2',
-                        name: 'server',
-                        pid: 101,
-                        cols: 120,
-                        rows: 40,
-                        buffer: 'ready on :3000\r\n',
-                    },
+                    { id: 's1', name: 'Shell 1', pid: 100, cols: 120, rows: 40, buffer: 'one $ ' },
                 ],
             })
             // the list does not stay for good
@@ -1509,60 +1243,55 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
         })
 
         it('the next worker reads the same shells again by pid', async () => {
-            await openTwoShells()
+            await openShell()
             await TerminalBridgeService.stop()
             const second = nextWorker()
 
             await TerminalBridgeService.handleTerminalAttach({ sessionId, socketId: 'b' })
 
             expect(second.pty.create).not.toHaveBeenCalled()
-            expect(second.pty.connect.mock.calls.map((call: any[]) => call[0])).toEqual([100, 101])
+            expect(second.pty.connect.mock.calls.map((call: any[]) => call[0])).toEqual([100])
             // no time limit, as for a new shell
             expect(second.pty.connect.mock.calls[0][1].timeoutMs).toBe(0)
             expect(TerminalBridgeService.listShells(sessionId)).toEqual([
                 { id: 's1', name: 'Shell 1', pid: 100 },
-                { id: 's2', name: 'server', pid: 101 },
             ])
-            expect(TerminalBridgeService.getPtySession(sessionId, 's2')).toMatchObject({
+            expect(TerminalBridgeService.getPtySession(sessionId)).toMatchObject({
                 cols: 120,
                 rows: 40,
             })
-            // the old output comes back, each shell its own
-            expect(replaysTo('b')).toEqual([
-                { socketId: 'b', data: 'one $ ' },
-                { socketId: 'b', data: 'ready on :3000\r\n', shellId: 's2' },
-            ])
+            // the old output comes back
+            expect(replaysTo('b')).toEqual([{ socketId: 'b', data: 'one $ ' }])
             // the list was for one use
             expect(store.has(`terminal_shells:${sessionId}`)).toBe(false)
 
             // the shell goes on: new output and keys
             publishedEvents = []
-            computer.vm.output.get(101)?.('GET / 200\r\n')
+            computer.vm.output.get(100)?.('GET / 200\r\n')
             await new Promise((resolve) => setTimeout(resolve, 0))
             expect(publishedEvents).toEqual([
-                { channel: `session_terminal_data:${sessionId}:s2`, message: 'GET / 200\r\n' },
+                { channel: `session_terminal_data:${sessionId}`, message: 'GET / 200\r\n' },
             ])
-            expect(TerminalBridgeService.getPtySession(sessionId, 's2')?.buffer).toBe(
-                'ready on :3000\r\nGET / 200\r\n'
+            expect(TerminalBridgeService.getPtySession(sessionId)?.buffer).toBe(
+                'one $ GET / 200\r\n'
             )
-            await TerminalBridgeService.handleTerminalInput({ sessionId, shellId: 's2', data: 'q' })
-            expect(second.pty.sendInput.mock.calls.at(-1)[0]).toBe(101)
+            await TerminalBridgeService.handleTerminalInput({ sessionId, data: 'q' })
+            expect(second.pty.sendInput.mock.calls.at(-1)[0]).toBe(100)
         })
 
         it('the first key after a deploy goes to the old shell, with no attach', async () => {
-            await openTwoShells()
+            await openShell()
             await TerminalBridgeService.stop()
             const second = nextWorker()
 
             await TerminalBridgeService.handleTerminalInput({
                 sessionId,
-                shellId: 's2',
                 data: 'ls\r',
             })
 
             expect(second.pty.create).not.toHaveBeenCalled()
             const call = second.pty.sendInput.mock.calls.at(-1)
-            expect(call[0]).toBe(101)
+            expect(call[0]).toBe(100)
             expect(Buffer.from(call[1]).toString('utf-8')).toBe('ls\r')
             // the open terminals get the list as it is now
             const lists = publishedEvents.filter(
@@ -1570,15 +1299,28 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
             )
             expect(JSON.parse(lists.at(-1)!.message).shells).toEqual([
                 { id: 's1', name: 'Shell 1', pid: 100 },
-                { id: 's2', name: 'server', pid: 101 },
             ])
         })
 
-        it('a shell that ended in between is left out of the list', async () => {
-            await openTwoShells()
+        /** the list a worker of before left: s1 was closed, s2 and s3 still run (T1-A) */
+        const leaveTwoShells = async () => {
+            await openShell()
             await TerminalBridgeService.stop()
-            // the program of the second shell ended while no worker read it
-            computer.vm.alive.delete(101)
+            computer.vm.alive.add(101)
+            store.set(
+                `terminal_shells:${sessionId}`,
+                JSON.stringify({
+                    sandboxId: 'vm-deploy',
+                    shells: [
+                        { id: 's2', name: 'mine', pid: 100, cols: 80, rows: 24, buffer: 'two $ ' },
+                        { id: 's3', name: 'server', pid: 101, cols: 80, rows: 24, buffer: 'x' },
+                    ],
+                })
+            )
+        }
+
+        it('of more shells the first stays, as s1, and the others end (T1-A)', async () => {
+            await leaveTwoShells()
             const second = nextWorker()
 
             await TerminalBridgeService.handleTerminalAttach({ sessionId, socketId: 'b' })
@@ -1586,12 +1328,48 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
             expect(TerminalBridgeService.listShells(sessionId)).toEqual([
                 { id: 's1', name: 'Shell 1', pid: 100 },
             ])
+            expect(replaysTo('b')).toEqual([{ socketId: 'b', data: 'two $ ' }])
             expect(second.pty.create).not.toHaveBeenCalled()
-            expect(replaysTo('b')).toEqual([{ socketId: 'b', data: 'one $ ' }])
+            expect(second.pty.connect).toHaveBeenCalledTimes(1)
+            expect([...computer.vm.alive]).toEqual([100])
+        })
+
+        it('a key for a shell of before moves the open page to the one there is', async () => {
+            await leaveTwoShells()
+            const second = nextWorker()
+
+            // only the worker started again: the page sends no attach
+            await TerminalBridgeService.handleTerminalInput({
+                sessionId,
+                shellId: 's3',
+                data: 'ls\r',
+            })
+
+            expect(second.pty.sendInput).not.toHaveBeenCalled()
+            const lists = publishedEvents.filter(
+                (e) => e.channel === `session_terminal_shells:${sessionId}`
+            )
+            expect(JSON.parse(lists.at(-1)!.message).shells).toEqual([
+                { id: 's1', name: 'Shell 1', pid: 100 },
+            ])
+        })
+
+        it('when the first of them ended, the next one stays', async () => {
+            await leaveTwoShells()
+            computer.vm.alive.delete(100)
+            const second = nextWorker()
+
+            await TerminalBridgeService.handleTerminalAttach({ sessionId, socketId: 'b' })
+
+            expect(TerminalBridgeService.listShells(sessionId)).toEqual([
+                { id: 's1', name: 'Shell 1', pid: 101 },
+            ])
+            expect(second.pty.create).not.toHaveBeenCalled()
+            expect([...computer.vm.alive]).toEqual([101])
         })
 
         it('with every shell ended the terminal gets a new Shell 1', async () => {
-            await openTwoShells()
+            await openShell()
             await TerminalBridgeService.stop()
             computer.vm.alive.clear()
             const second = nextWorker()
@@ -1599,7 +1377,7 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
             await TerminalBridgeService.handleTerminalAttach({ sessionId, socketId: 'b' })
 
             expect(TerminalBridgeService.listShells(sessionId)).toEqual([
-                { id: 's1', name: 'Shell 1', pid: 102 },
+                { id: 's1', name: 'Shell 1', pid: 101 },
             ])
             expect(second.pty.create).toHaveBeenCalledTimes(1)
             expect(replaysTo('b')).toEqual([])
@@ -1636,7 +1414,7 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
         })
 
         it('a list of another computer is not used', async () => {
-            await openTwoShells()
+            await openShell()
             await TerminalBridgeService.stop()
             // the session got a new computer in between
             const { prisma } = await import('@december/database')
@@ -1655,7 +1433,7 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
         })
 
         it('a pause or a stop of the computer removes the list', async () => {
-            await openTwoShells()
+            await openShell()
             await TerminalBridgeService.stop()
             nextWorker()
 
@@ -1665,7 +1443,7 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
         })
 
         it('a message that comes in while the worker stops claims nothing', async () => {
-            await openTwoShells()
+            await openShell()
             await TerminalBridgeService.stop()
             first.pty.connect.mockClear()
 
@@ -1674,11 +1452,11 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
 
             expect(first.pty.connect).not.toHaveBeenCalled()
             expect(store.has(`terminal_owner:${sessionId}`)).toBe(false)
-            expect(savedList().shells).toHaveLength(2)
+            expect(savedList().shells).toHaveLength(1)
         })
 
         it('shells that cannot be saved end with the worker', async () => {
-            await openTwoShells()
+            await openShell()
             // a Redis that cannot hold the list
             TerminalBridgeService.setMockRedisPublisher({
                 publish: async () => 1,
@@ -1692,22 +1470,22 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
             })
             await TerminalBridgeService.stop()
 
-            expect(first.pty.kill.mock.calls.map((call: any[]) => call[0])).toEqual([100, 101])
+            expect(first.pty.kill.mock.calls.map((call: any[]) => call[0])).toEqual([100])
             expect(store.has(`terminal_shells:${sessionId}`)).toBe(false)
         })
 
         it('a worker that lost the terminal before it stops ends its shells', async () => {
-            await openTwoShells()
+            await openShell()
             store.set(`terminal_owner:${sessionId}`, 'another-worker')
             await TerminalBridgeService.stop()
 
-            expect(first.pty.kill.mock.calls.map((call: any[]) => call[0])).toEqual([100, 101])
+            expect(first.pty.kill.mock.calls.map((call: any[]) => call[0])).toEqual([100])
             expect(store.has(`terminal_shells:${sessionId}`)).toBe(false)
             expect(store.get(`terminal_owner:${sessionId}`)).toBe('another-worker')
         })
 
         it('a run that connects to the same computer keeps the shells', async () => {
-            await openTwoShells()
+            await openShell()
             publishedEvents = []
             // the run of a prompt made its own connection to the computer
             const ofRun = computer.connectTo()
@@ -1720,28 +1498,25 @@ describe('TerminalBridgeService (Worker Listener Bridge & PTY Management)', () =
             expect(first.pty.kill).not.toHaveBeenCalled()
             expect(TerminalBridgeService.listShells(sessionId)).toEqual([
                 { id: 's1', name: 'Shell 1', pid: 100 },
-                { id: 's2', name: 'server', pid: 101 },
             ])
-            expect(TerminalBridgeService.getPtySession(sessionId, 's2')?.buffer).toBe(
-                'ready on :3000\r\n'
-            )
+            expect(TerminalBridgeService.getPtySession(sessionId)?.buffer).toBe('one $ ')
             // nothing started, so nothing said "starting": the bar hears that the terminal is ready
             const statuses = publishedEvents
                 .filter((e) => e.channel === `session_terminal_status:${sessionId}`)
                 .map((e) => JSON.parse(e.message).status)
             expect(statuses).toEqual(['ready'])
             // output still comes over the first connection, keys go through the new handle
-            computer.vm.output.get(101)?.('GET / 200\r\n')
+            computer.vm.output.get(100)?.('GET / 200\r\n')
             await new Promise((resolve) => setTimeout(resolve, 0))
-            expect(TerminalBridgeService.getPtySession(sessionId, 's2')?.buffer).toBe(
-                'ready on :3000\r\nGET / 200\r\n'
+            expect(TerminalBridgeService.getPtySession(sessionId)?.buffer).toBe(
+                'one $ GET / 200\r\n'
             )
-            await TerminalBridgeService.handleTerminalInput({ sessionId, shellId: 's2', data: 'q' })
-            expect(ofRun.pty.sendInput.mock.calls.at(-1)[0]).toBe(101)
+            await TerminalBridgeService.handleTerminalInput({ sessionId, data: 'q' })
+            expect(ofRun.pty.sendInput.mock.calls.at(-1)[0]).toBe(100)
         })
 
         it('a new computer starts with new shells', async () => {
-            await openTwoShells()
+            await openShell()
             const other = makeComputer('vm-new')
             const handle = other.connectTo()
             await TerminalBridgeService.onSandboxReady({ sessionId, sandbox: handle })

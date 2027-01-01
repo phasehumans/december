@@ -45,6 +45,7 @@ const { useAppStore } = await import('../src/app/store')
 const { screenAPI, machineAPI, browserProfileAPI } =
     await import('../src/features/preview/api/screen')
 const { ApiError } = await import('../src/shared/api/client')
+const { terminalAPI } = await import('../src/features/preview/api/terminal')
 const { workspaceAPI } = await import('../src/features/preview/api/workspace')
 const { sessionAPI } = await import('../src/features/sessions/api/session')
 const { vncLoader, screenRetry, screenLinger } =
@@ -133,6 +134,7 @@ const fakeApi = () => ({
         ports: [],
         previewUrl: null,
     }),
+    listening: spyOn(terminalAPI, 'getListeningPorts').mockResolvedValue([3000]),
     steps: spyOn(workspaceAPI, 'getBrowserSteps').mockResolvedValue([]),
     stepPicture: spyOn(workspaceAPI, 'getBrowserStepScreenshot').mockImplementation(
         async (_sessionId: string, stepId: string) => `data:image/jpeg;base64,${stepId}`
@@ -1094,6 +1096,58 @@ describe('ST2-G: the slider in the line under the screen', () => {
         await waitFor(() => expect(stepPlace()).toBe('1 / 3 · Opened /'))
         expect(stepBefore().disabled).toBe(true)
         expect(nextStep().disabled).toBe(false)
+    })
+
+    it('S1-A: steps with no picture are left out, and the way back goes to step 1', async () => {
+        const all = savedSteps(['Opened /', 'Waited', 'Clicked Import', 'Checked', 'Typed', 'Done'])
+        api.steps.mockResolvedValue(
+            all.map((step, index) => ({ ...step, hasPicture: index !== 1 && index !== 3 }))
+        )
+        await live()
+        await waitFor(() => expect(stepsButton().textContent).toBe('Steps 4'))
+        fireEvent.click(stepsButton())
+        for (const place of ['3 / 4 · Typed', '2 / 4 · Clicked Import', '1 / 4 · Opened /']) {
+            fireEvent.click(stepBefore())
+            await waitFor(() => expect(stepPlace()).toBe(place))
+            // the answer of the picture does not move it
+            await wait(10)
+            expect(stepPlace()).toBe(place)
+        }
+        expect(stepBefore().disabled).toBe(true)
+        // a wait the agent does now is no step to look at either
+        act(() =>
+            lib.updateComputerScreen('s1', {
+                pointer: {
+                    stepId: 'now-wait',
+                    action: 'wait',
+                    label: 'Waited 2 s',
+                    at: 99,
+                    hasPicture: false,
+                },
+            })
+        )
+        expect(stepPlace()).toBe('1 / 4 · Opened /')
+    })
+
+    it('S1-A: a picture that can not be read says so, and the step stays open', async () => {
+        const missing = `ctn${stepRun + 1}-1`
+        api.stepPicture.mockImplementation(async (_sessionId: string, stepId: string) =>
+            stepId === missing ? null : `data:image/jpeg;base64,${stepId}`
+        )
+        await liveWithSteps(LABELS)
+        fireEvent.click(stepBefore())
+        await waitFor(() => expect(screen.getByTestId('desktop-screenshot-image')).toBeDefined())
+        expect(screen.queryByText('No picture for this step')).toBeNull()
+        fireEvent.click(stepBefore())
+        await waitFor(() => expect(screen.getByText('No picture for this step')).toBeDefined())
+        expect(stepPlace()).toBe('1 / 3 · Opened /')
+        expect(screen.queryByTestId('computer-live')).toBeNull()
+        // the picture of the step before is not passed off as this one
+        expect(screen.queryByTestId('desktop-screenshot-image')).toBeNull()
+        // on to a step that has one: the words go
+        fireEvent.click(nextStep())
+        await waitFor(() => expect(screen.queryByText('No picture for this step')).toBeNull())
+        expect(stepPlace()).toBe('2 / 3 · Clicked Import')
     })
 
     it('"Next step" past the end goes back to live', async () => {

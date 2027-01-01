@@ -46,6 +46,7 @@ const { screenAPI, machineAPI, browserProfileAPI } =
     await import('../src/features/preview/api/screen')
 const { ApiError } = await import('../src/shared/api/client')
 const startRequest = await import('../src/features/preview/lib/computerStartRequest')
+const { terminalAPI } = await import('../src/features/preview/api/terminal')
 const { workspaceAPI } = await import('../src/features/preview/api/workspace')
 const { sessionAPI } = await import('../src/features/sessions/api/session')
 const { getSharedSocket } = await import('../src/features/generation/api/generation')
@@ -232,7 +233,11 @@ const setPhone = (isPhone: boolean) => {
     })) as any
 }
 
+/** the ports something listens on now on the computer (A2-A) */
+let listening: number[] = []
+
 beforeEach(() => {
+    listening = [22, 3000, 5173, 8080]
     lib.resetComputerScreens()
     activity.resetComputerActivity()
     eventListeners.clear()
@@ -249,6 +254,7 @@ beforeEach(() => {
             ports: [],
             previewUrl: null,
         }),
+        spyOn(terminalAPI, 'getListeningPorts').mockImplementation(async () => listening),
         spyOn(workspaceAPI, 'getBrowserSteps').mockResolvedValue([]),
         spyOn(lib.screenEvents, 'listen').mockImplementation((_sessionId, onEvent) => {
             eventListeners.add(onEvent)
@@ -1575,6 +1581,7 @@ describe('Computer tab round 2: size, bar, steps', () => {
     })
 
     it('SW1-B + BAR2-A + G4 + MN2-B: the app is first in ⋯ with its own rows; no switch', async () => {
+        listening = [3000]
         ;(sessionAPI.getSessionPreviewPort as any).mockResolvedValue({
             port: 3000,
             ports: [3000],
@@ -1600,13 +1607,11 @@ describe('Computer tab round 2: size, bar, steps', () => {
         await waitFor(() =>
             expect(screen.getByRole('menuitem', { name: 'Open app :3000' })).toBeDefined()
         )
-        expect(menuRows().slice(0, 2)).toEqual(['Open app :3000', 'App :5173 · not running'])
+        // A2-A: an app that does not run has no row
+        expect(menuRows().slice(0, 2)).toEqual(['Open app :3000', 'Full screen'])
         // MN2-B: its three ways are one level down, not in the main list
         expect(menuRows()).not.toContain('Open :3000 in your browser')
         expect(menuRows()).not.toContain('Copy link')
-        // G4: greyed, does nothing
-        fireEvent.click(screen.getByRole('menuitem', { name: 'App :5173 · not running' }))
-        expect(openPort).toHaveBeenCalledTimes(0)
         fireEvent.click(screen.getByRole('menuitem', { name: 'Open app :3000' }))
         // the level: its name is the way back, then its rows
         expect(menuRows()).toEqual([
@@ -2152,18 +2157,14 @@ describe('Computer tab round 2: size, bar, steps', () => {
             'https://api.x.com/api/v1/sessions/s1/preview/4000'
         )
         expect(lib.appPortUrl(null, 3000)).toBe(null)
-        expect(
-            lib.appPortsOf(
-                [
-                    { port: 5173, running: false },
-                    { port: 3000, running: false },
-                ],
-                [3000, null]
-            )
-        ).toEqual([
-            { port: 3000, running: true },
-            { port: 5173, running: false },
+        // A2-A: the ports it knows that listen now; none before the computer was asked
+        const apps = [{ port: 5173 }, { port: 3000, running: true }, { port: 'x' }]
+        expect(lib.runningAppPortsOf(apps, [8080, null, 3000], [22, 3000, 5173])).toEqual([
+            3000, 5173,
         ])
+        expect(lib.runningAppPortsOf(apps, [3000], [])).toEqual([])
+        expect(lib.runningAppPortsOf(apps, [3000], null)).toEqual([])
+        expect(lib.runningAppPortsOf('nonsense', [0, -1], [0, -1])).toEqual([])
         expect(lib.machineRefusalOf(new ApiError('x', 402, { code: 'no_credits' }), 'f')).toEqual({
             kind: 'no_credits',
             text: 'x',
@@ -2518,6 +2519,32 @@ describe('LH1-B: the port chips in the bar', () => {
         expect(screen.queryByTestId('computer-port-9999')).toBeNull()
     })
 
+    it('A2-A: a port that is known but does not listen now has no chip and no row', async () => {
+        listening = [22, 5432]
+        await withPorts([3000])
+        await waitFor(() => expect(terminalAPI.getListeningPorts).toHaveBeenCalledWith('s1'))
+        await wait(30)
+        expect(screen.queryByTestId('computer-ports')).toBeNull()
+        openMenu()
+        expect(screen.queryByText(/3000/)).toBeNull()
+    })
+
+    it('A2-A: the chip goes when the app stops, without a new message of the agent', async () => {
+        await withPorts([3000])
+        await screen.findByTestId('computer-port-3000')
+        listening = [22]
+        await waitFor(() => expect(screen.queryByTestId('computer-port-3000')).toBeNull(), {
+            timeout: 7_000,
+        })
+    }, 10_000)
+
+    it('A2-A: the computer is not asked in a session that had no app', async () => {
+        ;(sessionAPI.getSessionPreviewPort as any).mockResolvedValue({ port: null, ports: [] })
+        await live()
+        await wait(30)
+        expect(terminalAPI.getListeningPorts).toHaveBeenCalledTimes(0)
+    })
+
     it('one app: "Port: 3000" and an arrow, no green dot; a click opens it in a new browser tab', async () => {
         const open = await withPorts([3000])
         const chip = await screen.findByTestId('computer-port-3000')
@@ -2575,6 +2602,8 @@ describe('Test the app (CU14-A)', () => {
         const stop = prompts.onPromptSendRequest('s1', (text) => sent.push(text))
         try {
             render(<TestTheAppButton sessionId="s1" />)
+            // with the workspace hidden only the button reads the saved ports
+            expect(sessionAPI.getSessionPreviewPort).toHaveBeenCalledWith('s1')
             fireEvent.click(screen.getByRole('button', { name: 'Test the app' }))
             expect(sent).toEqual([prompts.TEST_APP_PROMPT])
         } finally {

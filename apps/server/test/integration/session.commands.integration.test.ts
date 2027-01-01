@@ -385,6 +385,7 @@ describe('Session commands (#632)', () => {
                 { pid: 340, elapsedSeconds: 120, command: 'npm run dev', ports: [] },
                 { pid: 341, elapsedSeconds: 119, command: 'node vite.js', ports: [5173] },
             ])
+            expect(res.body.data.listening).toEqual([5173])
         })
 
         it('the polled reads have their own limit, apart from files and stop (#664)', async () => {

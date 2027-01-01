@@ -55,6 +55,8 @@ interface WorkspaceScreenMainContentProps {
     showStructureOnly: boolean
     projectName?: string | null
     projectId?: string | null
+    /** the session has a pull request, as far as the page knows before the list is read */
+    hasPullRequest?: boolean
     /** the saved branch of the session, for the pull request tab */
     sessionBranch?: string | null
     versions?: BackendProjectVersionSummary[]
@@ -87,6 +89,7 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
     onIframeMessage,
     showStructureOnly,
     projectId,
+    hasPullRequest: isPullRequestKnown = false,
     sessionBranch,
     previewSession,
     previewSessionError,
@@ -149,11 +152,27 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
         []
     )
 
-    // a fixed set (T1-A): Changes, Artifacts, Computer, Editor, Terminal, Pull requests
+    // a fixed set (T1-A): Changes, Artifacts, Computer, Editor, Terminal; Pull requests goes
+    // last once the session has one (P1-A)
+    const hasPullRequest = isPullRequestKnown || pullRequestCount > 0
     const openTabs = React.useMemo<WorkspaceTabId[]>(
-        () => ['changes', 'artifacts', 'desktop', 'editor', 'shell', 'pull_requests'],
-        []
+        () => [
+            'changes',
+            'artifacts',
+            'desktop',
+            'editor',
+            'shell',
+            ...(hasPullRequest ? (['pull_requests'] as const) : []),
+        ],
+        [hasPullRequest]
     )
+    // the list is read and there is none: forget the tab, so a pull request that opens later
+    // does not take the user there
+    const hasNoPullRequest =
+        !hasPullRequest && Boolean(sessionPullRequests.data) && !sessionPullRequests.isFetching
+    React.useEffect(() => {
+        if (hasNoPullRequest && activeTab === 'pull_requests') setActiveTab('changes')
+    }, [hasNoPullRequest, activeTab])
     // a remembered tab that is not in the set gives way to Changes
     const shownTab: WorkspaceTabId = openTabs.includes(activeTab) ? activeTab : 'changes'
 
@@ -365,7 +384,6 @@ export const WorkspaceScreenMainContent: React.FC<WorkspaceScreenMainContentProp
                     machineStatus={machine.status}
                     onResume={handleResume}
                     isResuming={machine.isResuming}
-                    onAddToChat={onAddToChat}
                 />
             </div>
         </div>

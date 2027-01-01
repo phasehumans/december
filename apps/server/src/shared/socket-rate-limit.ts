@@ -18,15 +18,12 @@ export type SocketRateRule = {
 export const TERMINAL_INPUT_RATE: SocketRateRule = { burst: 400, perSecond: 200 }
 /** a window drag sends many resizes in a short time */
 export const TERMINAL_RESIZE_RATE: SocketRateRule = { burst: 60, perSecond: 30 }
-/** new shell, rename, clear, close: 20 in 10 seconds */
-export const TERMINAL_SHELL_RATE: SocketRateRule = { burst: 20, perSecond: 2 }
 /** opening the terminal: 10 in 10 seconds */
 export const TERMINAL_JOIN_RATE: SocketRateRule = { burst: 10, perSecond: 1 }
 
 export const TERMINAL_RATE_RULES: Record<string, SocketRateRule> = {
     TERMINAL_INPUT: TERMINAL_INPUT_RATE,
     TERMINAL_RESIZE: TERMINAL_RESIZE_RATE,
-    TERMINAL_SHELL: TERMINAL_SHELL_RATE,
     join_session_terminal: TERMINAL_JOIN_RATE,
 }
 

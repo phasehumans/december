@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/react-query'
 import { ArrowDown } from 'lucide-react'
 import React from 'react'
 
-import { AppRunningRow } from './AppRunningRow'
 import { AssistantTurn } from './AssistantTurn'
 import { ChatMessage } from './ChatMessage'
 import { ChatPromptInput } from './ChatPromptInput'
@@ -431,8 +430,6 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
                     )
                 })
             )}
-            {/* LH1-E: the session's app runs: one row after the last turn, over the live line */}
-            {!showSkeleton && lastTurnIndex >= 0 && <AppRunningRow sessionId={projectId} />}
             {isGenerating && !showSkeleton && (
                 <LiveLine
                     blocks={streamsHere ? (liveMessage?.blocks ?? EMPTY_BLOCKS) : null}

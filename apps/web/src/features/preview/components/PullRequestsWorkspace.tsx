@@ -1,18 +1,12 @@
-import { useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
 
 import { StateWord, toPrState } from './pullrequest/PullRequestParts'
 import { PullRequestReview, toStoredSummary } from './pullrequest/PullRequestReview'
-import {
-    WorkspaceCoverState,
-    WorkspaceEmptyState,
-    WorkspaceLoadingLines,
-} from './WorkspaceEmptyState'
+import { WorkspaceEmptyState, WorkspaceLoadingLines } from './WorkspaceEmptyState'
 import { WorkspaceSubBar } from './WorkspaceSubBar'
 
 import { useAppStore } from '@/app/store'
-import { useCreatePullRequest } from '@/features/preview/hooks/useCreatePullRequest'
 import {
     PullRequestNumberContext,
     usePullRequestDetail,
@@ -20,11 +14,9 @@ import {
 } from '@/features/preview/hooks/usePullRequestReview'
 import {
     pullRequestListOf,
-    sessionPullRequestsKey,
     useSessionPullRequests,
 } from '@/features/preview/hooks/useSessionPullRequests'
-import { useWorkspaceCounts } from '@/features/preview/hooks/useWorkspaceCounts'
-import { pushedBranchOf, toStoredPullRequest } from '@/features/preview/lib/pullRequestState'
+import { toStoredPullRequest } from '@/features/preview/lib/pullRequestState'
 import { profileAPI } from '@/features/profile/api/profile'
 import { GIT_HOST_LABELS, webLinkOrNull } from '@/features/pullrequests/lib/pullRequests'
 import { RelativeTime, listActionButtonClass } from '@/features/sessions/components/ListParts'
@@ -39,31 +31,18 @@ export interface PullRequestsWorkspaceProps {
     onSendToChat?: (text: string) => Promise<boolean>
 }
 
-/** E1-B: what "Create pull request" sends when no branch is pushed yet */
-export const ASK_PULL_REQUEST_TEXT = 'Create a pull request'
-
-/** after the ask is sent, the list is read again once the agent had time to take it (E3) */
-const ASKED_READ_DELAY_MS = 8_000
-
 /**
- * The PR tab, shown in every session (T1-A): the pull request, the list when the session has
- * several (M1-A), or one of the empty states (E1-B, E2-B, E3-B).
+ * The PR tab, shown once the session has a pull request (P1-A): the pull request, or the list
+ * when the session has several (M1-A).
  */
 export const PullRequestsWorkspace: React.FC<PullRequestsWorkspaceProps> = ({
     sessionId,
     branch,
     onSendToChat,
 }) => {
-    const queryClient = useQueryClient()
     const storedPullRequest = useAppStore((state) => state.pullRequest)
     const setPullRequest = useAppStore((state) => state.setPullRequest)
-    // a branch a run pushed with no pull request: "Create pull request" opens one
-    const pushedBranch = pushedBranchOf(storedPullRequest)
-    const createPullRequest = useCreatePullRequest(sessionId)
     const query = useSessionPullRequests(sessionId)
-    const { changes } = useWorkspaceCounts()
-    const [isAsking, setIsAsking] = useState(false)
-    const [askError, setAskError] = useState<string | null>(null)
 
     // M1-A: the pull request opened from the list; another session starts on its list
     const [picked, setPicked] = useState<number | null>(null)
@@ -116,62 +95,8 @@ export const PullRequestsWorkspace: React.FC<PullRequestsWorkspaceProps> = ({
                 </WorkspaceEmptyState>
             )
         }
-        // E2-B: a session on no repository can not have one. an older server says nothing
-        if (data.hasRepository === false) {
-            return <WorkspaceEmptyState art="repositories" title="No repository" />
-        }
-        // E3-B: asked for; it opens when the run ends
-        if (data.pullRequestAsked) {
-            return <WorkspaceCoverState isBusy title="Opens when this run ends" />
-        }
-
-        // E1-B: one button whenever there is something to put in a pull request: a pushed
-        // branch opens it now, changes alone ask the agent in the chat
-        const canAsk = Boolean(onSendToChat) && changes > 0
-        const askInChat = async () => {
-            if (!onSendToChat || !sessionId) return
-            setIsAsking(true)
-            setAskError(null)
-            // review R4: a send that fails throws
-            const sent = await onSendToChat(ASK_PULL_REQUEST_TEXT).catch(() => false)
-            setIsAsking(false)
-            if (!sent) {
-                setAskError('Could not send to the chat. Try again.')
-                return
-            }
-            setTimeout(() => {
-                void queryClient.invalidateQueries({ queryKey: sessionPullRequestsKey(sessionId) })
-            }, ASKED_READ_DELAY_MS)
-        }
-        const isBusy = createPullRequest.isPending || isAsking
-        const error = createPullRequest.error ?? askError
-        return (
-            <WorkspaceEmptyState art="pullRequests" title="No pull request yet">
-                {(pushedBranch || canAsk) && (
-                    <>
-                        <button
-                            type="button"
-                            onClick={() =>
-                                pushedBranch ? void createPullRequest.create() : void askInChat()
-                            }
-                            disabled={isBusy}
-                            aria-busy={isBusy}
-                            className={cn(
-                                listActionButtonClass,
-                                'disabled:opacity-50 disabled:cursor-default'
-                            )}
-                        >
-                            {isBusy ? 'Creating pull request…' : 'Create pull request'}
-                        </button>
-                        {error && (
-                            <span role="alert" className="text-[12px] text-[#F87171]">
-                                {error}
-                            </span>
-                        )}
-                    </>
-                )}
-            </WorkspaceEmptyState>
-        )
+        // the saved session names a pull request the list does not have
+        return <WorkspaceEmptyState art="pullRequests" title="No pull request" />
     }
 
     if (list.length === 1) {

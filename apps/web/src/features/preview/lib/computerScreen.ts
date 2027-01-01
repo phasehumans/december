@@ -35,6 +35,8 @@ export interface ComputerPointer {
     screenWidth?: number
     screenHeight?: number
     at: number
+    /** false: the step took no picture (a wait) */
+    hasPicture?: boolean
 }
 
 export interface ComputerScreenSnapshot {
@@ -398,6 +400,7 @@ export const applyScreenEvent = (sessionId: string, raw: unknown): boolean => {
                           ? undefined
                           : previous?.screenHeight,
                     at: Number(step.at ?? step.timestamp) || Date.now(),
+                    ...(typeof step.hasPicture === 'boolean' && { hasPicture: step.hasPicture }),
                 },
             })
             return true
@@ -653,33 +656,29 @@ export const appPortUrl = (previewUrl: string | null | undefined, port: number):
     return null
 }
 
-/** one app port of the session and whether it listens now (G4) */
-export interface AppPort {
-    port: number
-    running: boolean
-}
-
 /**
- * BAR2-A + G4: the app ports from GET /preview-port (`apps`, running first) and the ports the
- * page knows to listen (the live PreviewPortDetected event). A port that listens is running
- * even when the read said it did not
+ * BAR2-A + A2-A: the app ports the session knows (GET /preview-port and the live
+ * PreviewPortDetected event) that something listens on now, lowest first. None until the
+ * computer was asked (`listening` null), so an app that stopped is never shown
  */
-export const appPortsOf = (
+export const runningAppPortsOf = (
     apps: unknown,
-    listening: Array<number | null | undefined>
-): AppPort[] => {
-    const byPort = new Map<number, AppPort>()
-    for (const port of listening) {
-        if (typeof port === 'number' && port > 0) byPort.set(port, { port, running: true })
-    }
-    if (Array.isArray(apps)) {
-        for (const raw of apps) {
-            const port = Number((raw as { port?: unknown } | null)?.port)
-            if (!Number.isInteger(port) || port <= 0 || byPort.has(port)) continue
-            byPort.set(port, { port, running: (raw as { running?: unknown }).running !== false })
-        }
-    }
-    return [...byPort.values()].sort((a, b) =>
-        a.running === b.running ? a.port - b.port : a.running ? -1 : 1
+    saved: Array<number | null | undefined>,
+    listening: number[] | null
+): number[] => {
+    if (!listening) return []
+    const known = [
+        ...saved,
+        ...(Array.isArray(apps)
+            ? apps.map((app) => Number((app as { port?: unknown } | null)?.port))
+            : []),
+    ]
+    const ports = known.filter(
+        (port): port is number =>
+            typeof port === 'number' &&
+            Number.isInteger(port) &&
+            port > 0 &&
+            listening.includes(port)
     )
+    return [...new Set(ports)].sort((a, b) => a - b)
 }

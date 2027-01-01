@@ -7,54 +7,41 @@ import { getPageSocket, joinTerminalRoom } from '@/shared/lib/pageSocket'
 /** the socket to the shells: on the way, up, or lost */
 export type TerminalSocketState = 'connecting' | 'connected' | 'lost'
 
-/** one of the user's shells (TM2-B): `s1` is Shell 1, up to `s4` */
-export interface TerminalShell {
-    id: string
-    name: string
-    /** the shell's process on the computer, once it runs (review V5: what runs in it) */
-    pid?: number
-}
-
-export type ShellAction = 'create' | 'rename' | 'clear' | 'close'
-
 /** what a shell's screen does with output: `replay` is the old output, it starts over */
 export type ShellWriter = (data: string, replay: boolean) => void
 
-export const MAX_SHELLS = 4
-export const DEFAULT_SHELL: TerminalShell = { id: 's1', name: 'Shell 1' }
+/** the user's shell (T1-A: one in a session) */
+export const DEFAULT_SHELL_ID = 's1'
 
 const TERMINAL_STATUSES: readonly MachineStatus[] = ['none', 'starting', 'paused', 'ready']
+// an older session can still run s2 to s4, until the worker starts again
 const SHELL_ID = /^s[1-4]$/
 // keys typed before the socket is up; capped so a dead link cannot grow it forever
 const MAX_PENDING_BYTES = 16 * 1024
-// output of a shell whose screen is not in the page yet (a new Shell 2)
+// output of a shell whose screen is not in the page yet
 const MAX_BACKLOG_BYTES = 256 * 1024
 // review F3: this long without a link, the bar says "Connection lost" (retries go on)
 export const LOST_AFTER_MS = 15_000
-// review F6: shell actions (+, rename, close) made while the link is down, sent when it is back
-const MAX_PENDING_ACTIONS = 8
-const PENDING_ACTION_MS = 15_000
 
 export interface TerminalSocket {
     socketState: TerminalSocketState
     /** the shell status the worker said last; null until it speaks */
     shellStatus: MachineStatus | null
-    /** the shells, Shell 1 first; never empty (Shell 1 starts on the first key) */
-    shells: TerminalShell[]
+    /** the user's shell, which starts on the first key */
+    shellId: string
     send: (shellId: string, data: string) => void
     resize: (shellId: string, cols: number, rows: number) => void
-    shellAction: (action: ShellAction, shellId?: string, name?: string) => void
     /** the screen of a shell takes its output; the return stops it */
     register: (shellId: string, writer: ShellWriter) => () => void
 }
 
-/** a TERMINAL_DATA payload: `{ shellId, data, replay }`, or a plain string from Shell 1 */
+/** a TERMINAL_DATA payload: `{ shellId, data, replay }`, or a plain string from s1 */
 export const readTerminalData = (
     payload: unknown,
     sessionId: string
 ): { shellId: string; data: string; replay: boolean } | null => {
     if (typeof payload === 'string')
-        return { shellId: DEFAULT_SHELL.id, data: payload, replay: false }
+        return { shellId: DEFAULT_SHELL_ID, data: payload, replay: false }
     if (!payload || typeof payload !== 'object') return null
     const value = payload as {
         sessionId?: string
@@ -64,37 +51,22 @@ export const readTerminalData = (
     }
     if (value.sessionId && value.sessionId !== sessionId) return null
     if (typeof value.data !== 'string') return null
-    const shellId = typeof value.shellId === 'string' ? value.shellId : DEFAULT_SHELL.id
+    const shellId = typeof value.shellId === 'string' ? value.shellId : DEFAULT_SHELL_ID
     if (!SHELL_ID.test(shellId)) return null
     return { shellId, data: value.data, replay: value.replay === true }
 }
 
-export const readTerminalShells = (payload: unknown): TerminalShell[] | null => {
-    const shells = (payload as { shells?: unknown })?.shells
+/** a TERMINAL_SHELLS payload: the first shell of the session, null when it has none */
+export const readFirstShellId = (payload: unknown): string | null => {
+    const shells = (payload as { shells?: unknown } | null)?.shells
     if (!Array.isArray(shells)) return null
-    return shells
-        .filter(
-            (shell): shell is TerminalShell =>
-                Boolean(shell) &&
-                typeof shell.id === 'string' &&
-                SHELL_ID.test(shell.id) &&
-                typeof shell.name === 'string'
-        )
-        .map((shell) => ({
-            id: shell.id,
-            name: shell.name,
-            ...(Number.isInteger(shell.pid) && (shell.pid as number) > 0 && { pid: shell.pid }),
-        }))
-}
-
-interface PendingAction {
-    payload: { action: ShellAction; shellId?: string; name?: string }
-    at: number
+    const ids = shells.map((shell) => (shell as { id?: unknown } | null)?.id)
+    return ids.find((id): id is string => typeof id === 'string' && SHELL_ID.test(id)) ?? null
 }
 
 /**
- * The Terminal's link (TM2-B), on the socket of the page: the session's status, the list of
- * shells, and each shell's keys, sizes and output by its id.
+ * The Terminal's link, on the socket of the page: the session's status, the user's shell, and
+ * its keys, size and output.
  */
 export const useTerminalSocket = (
     sessionId: string | null | undefined,
@@ -104,16 +76,13 @@ export const useTerminalSocket = (
 ): TerminalSocket => {
     const [socketState, setSocketState] = React.useState<TerminalSocketState>('connecting')
     const [shellStatus, setShellStatus] = React.useState<MachineStatus | null>(null)
-    const [shellList, setShellList] = React.useState<TerminalShell[] | null>(null)
+    const [shellId, setShellId] = React.useState(DEFAULT_SHELL_ID)
     const socketRef = React.useRef<any>(null)
     const writersRef = React.useRef(new Map<string, ShellWriter>())
     const backlogRef = React.useRef(new Map<string, { chunks: string[]; bytes: number }>())
     const pendingRef = React.useRef<Array<{ shellId: string; data: string }>>([])
     const pendingBytesRef = React.useRef(0)
     const sizesRef = React.useRef(new Map<string, { cols: number; rows: number }>())
-    const actionsRef = React.useRef<PendingAction[]>([])
-    // the terminal of this socket is joined: shell actions can go (the server checks it)
-    const joinedRef = React.useRef(false)
 
     // the saved session changed (a resume, a pause): its state wins until the shell speaks
     React.useEffect(() => {
@@ -145,7 +114,6 @@ export const useTerminalSocket = (
         socketRef.current = socket
         let isMounted = true
         let lostTimer: number | undefined
-        joinedRef.current = false
 
         // review F3: while socket.io retries, "Connecting" for 15 s, then "Connection lost"
         const waitThenLost = () => {
@@ -161,13 +129,6 @@ export const useTerminalSocket = (
         }
         waitThenLost()
 
-        const flushActions = () => {
-            const now = Date.now()
-            const due = actionsRef.current.filter((item) => now - item.at <= PENDING_ACTION_MS)
-            actionsRef.current = []
-            for (const item of due) socket.emit('TERMINAL_SHELL', { sessionId, ...item.payload })
-        }
-
         const emitSize = (shellId: string, size: { cols: number; rows: number }) => {
             socket.emit('TERMINAL_RESIZE', { sessionId, shellId, ...size })
         }
@@ -176,7 +137,6 @@ export const useTerminalSocket = (
         const onConnect = () => {
             if (!isMounted) return
             stopLostTimer()
-            joinedRef.current = false
             // "connected" is only the socket: the bar waits for TERMINAL_STATUS (B2)
             setSocketState('connected')
             for (const [shellId, size] of sizesRef.current) emitSize(shellId, size)
@@ -192,22 +152,12 @@ export const useTerminalSocket = (
             if (payload?.sessionId && payload.sessionId !== sessionId) return
             const next = payload?.status
             if (TERMINAL_STATUSES.includes(next)) setShellStatus(next)
-            // the first word after a join: the server knows this socket's terminal now
-            if (!joinedRef.current) {
-                joinedRef.current = true
-                flushActions()
-            }
         }
 
         const onShells = (payload: any) => {
             if (!isMounted) return
             if (payload?.sessionId && payload.sessionId !== sessionId) return
-            const shells = readTerminalShells(payload)
-            if (shells) setShellList(shells)
-            if (!joinedRef.current) {
-                joinedRef.current = true
-                flushActions()
-            }
+            setShellId(readFirstShellId(payload) ?? DEFAULT_SHELL_ID)
         }
 
         const onData = (payload: unknown) => {
@@ -219,7 +169,6 @@ export const useTerminalSocket = (
         // the socket of the page connects again by itself, also when the server closed it
         const onDisconnect = () => {
             if (!isMounted) return
-            joinedRef.current = false
             setSocketState('connecting')
             waitThenLost()
         }
@@ -247,7 +196,6 @@ export const useTerminalSocket = (
 
         return () => {
             isMounted = false
-            joinedRef.current = false
             stopLostTimer()
             socket.off('connect', onConnect)
             socket.off('TERMINAL_STATUS', onStatus)
@@ -260,14 +208,13 @@ export const useTerminalSocket = (
         }
     }, [sessionId, attempt, deliver])
 
-    // a new session starts with its own shells
+    // a new session starts with its own shell
     React.useEffect(() => {
-        setShellList(null)
+        setShellId(DEFAULT_SHELL_ID)
         backlogRef.current.clear()
         sizesRef.current.clear()
         pendingRef.current = []
         pendingBytesRef.current = 0
-        actionsRef.current = []
     }, [sessionId])
 
     const send = React.useCallback(
@@ -296,26 +243,6 @@ export const useTerminalSocket = (
         [sessionId]
     )
 
-    const shellAction = React.useCallback(
-        (action: ShellAction, shellId?: string, name?: string) => {
-            const payload = {
-                action,
-                ...(shellId && { shellId }),
-                ...(name !== undefined && { name }),
-            }
-            const socket = socketRef.current
-            if (socket?.connected && joinedRef.current) {
-                socket.emit('TERMINAL_SHELL', { sessionId, ...payload })
-                return
-            }
-            // review F6: the link is down; the action goes when it is back, like keys do
-            if (actionsRef.current.length < MAX_PENDING_ACTIONS) {
-                actionsRef.current.push({ payload, at: Date.now() })
-            }
-        },
-        [sessionId]
-    )
-
     const register = React.useCallback((shellId: string, writer: ShellWriter) => {
         writersRef.current.set(shellId, writer)
         const backlog = backlogRef.current.get(shellId)
@@ -328,10 +255,5 @@ export const useTerminalSocket = (
         }
     }, [])
 
-    const shells = React.useMemo(
-        () => (shellList && shellList.length > 0 ? shellList : [DEFAULT_SHELL]),
-        [shellList]
-    )
-
-    return { socketState, shellStatus, shells, send, resize, shellAction, register }
+    return { socketState, shellStatus, shellId, send, resize, register }
 }

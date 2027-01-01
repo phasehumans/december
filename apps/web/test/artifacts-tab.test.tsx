@@ -248,14 +248,7 @@ describe('the Artifacts tab is always there, second', () => {
     test('no plan and no artifact: the tab shows, with no count, and an empty state', async () => {
         renderMain()
         await waitFor(() => expect(artifactsAPI.list).toHaveBeenCalled())
-        expect(tabLabels()).toEqual([
-            'Changes',
-            'Artifacts',
-            'Computer',
-            'Editor',
-            'Terminal',
-            'Pull requests',
-        ])
+        expect(tabLabels()).toEqual(['Changes', 'Artifacts', 'Computer', 'Editor', 'Terminal'])
         expect(screen.queryByTestId('tab-count-artifacts')).toBeNull()
         fireEvent.click(tabNamed('Artifacts'))
         const title = await screen.findByText('No artifacts yet')
@@ -268,14 +261,7 @@ describe('the Artifacts tab is always there, second', () => {
         useAppStore.setState({ messages: [PLAN] })
         renderMain()
         await waitFor(() => expect(artifactsAPI.list).toHaveBeenCalled())
-        expect(tabLabels()).toEqual([
-            'Changes',
-            'Artifacts',
-            'Computer',
-            'Editor',
-            'Terminal',
-            'Pull requests',
-        ])
+        expect(tabLabels()).toEqual(['Changes', 'Artifacts', 'Computer', 'Editor', 'Terminal'])
         fireEvent.click(tabNamed('Artifacts'))
         expect(screen.getByTestId('artifacts-plan-row')).toBeTruthy()
         expect(screen.queryByText('No artifacts yet')).toBeNull()
@@ -340,14 +326,14 @@ describe('the Artifacts tab is always there, second', () => {
     })
 })
 
-describe('phone "+" tabs: Editor, Terminal and Pull requests', () => {
+describe('phone "+" tabs: Editor and Terminal', () => {
     const ids = (tabs: Array<{ id: string }>) => tabs.map((tab) => tab.id)
 
     beforeEach(() => sessionStorage.clear())
 
     test('"+" adds a tab after Computer and opens it; it stays for the session; × removes it', () => {
         const first = renderHook(() => useMobileWorkspaceTabs(0, SESSION))
-        expect(first.result.current.addableTabs).toEqual(['editor', 'shell', 'pull_requests'])
+        expect(first.result.current.addableTabs).toEqual(['editor', 'shell'])
         act(() => first.result.current.addTab('shell'))
         expect(ids(first.result.current.tabs)).toEqual([
             'chat',
@@ -357,26 +343,25 @@ describe('phone "+" tabs: Editor, Terminal and Pull requests', () => {
             'shell',
         ])
         expect(first.result.current.activeTab).toBe('shell')
-        act(() => first.result.current.addTab('pull_requests'))
         act(() => first.result.current.addTab('editor'))
-        expect(ids(first.result.current.tabs).slice(3)).toEqual([
-            'desktop',
-            'editor',
-            'shell',
-            'pull_requests',
-        ])
+        expect(ids(first.result.current.tabs).slice(3)).toEqual(['desktop', 'editor', 'shell'])
         expect(first.result.current.addableTabs).toEqual([])
         first.unmount()
 
-        // the same session opened again keeps them; another session has none
+        // the same session opened again keeps them; another session has none. Pull requests
+        // could be added before (P1-A): the saved one is left out
+        sessionStorage.setItem(
+            `december:phone-tabs:${SESSION}`,
+            JSON.stringify(['editor', 'shell', 'pull_requests'])
+        )
         const again = renderHook(() => useMobileWorkspaceTabs(0, SESSION))
-        expect(again.result.current.addedTabs).toEqual(['editor', 'shell', 'pull_requests'])
+        expect(again.result.current.addedTabs).toEqual(['editor', 'shell'])
         const other = renderHook(() => useMobileWorkspaceTabs(0, 'another-session'))
         expect(other.result.current.addedTabs).toEqual([])
 
         act(() => again.result.current.setActiveTab('editor'))
         act(() => again.result.current.removeTab('editor'))
-        expect(again.result.current.addedTabs).toEqual(['shell', 'pull_requests'])
+        expect(again.result.current.addedTabs).toEqual(['shell'])
         expect(again.result.current.activeTab).toBe('desktop')
         expect(again.result.current.addableTabs).toEqual(['editor'])
     })
@@ -394,7 +379,7 @@ describe('phone "+" tabs: Editor, Terminal and Pull requests', () => {
         expect(peekWorkspaceTabRequest()).toBeNull()
     })
 
-    test('the bar: "+" opens a sheet with Editor, Terminal and Pull requests; × only on the active added tab', () => {
+    test('the bar: "+" opens a sheet with Editor and Terminal; × only on the active added tab', () => {
         const added: string[] = []
         const removed: string[] = []
         const labels: Record<string, string> = {
@@ -404,9 +389,8 @@ describe('phone "+" tabs: Editor, Terminal and Pull requests', () => {
             desktop: 'Computer',
             editor: 'Editor',
             shell: 'Terminal',
-            pull_requests: 'Pull requests',
         }
-        const bar = (activeTab: string, addedTabs: Array<'editor' | 'shell' | 'pull_requests'>) => (
+        const bar = (activeTab: string, addedTabs: Array<'editor' | 'shell'>) => (
             <MobileWorkspaceTabBar
                 tabs={['chat', 'changes', 'artifacts', 'desktop', ...addedTabs].map((id) => ({
                     id: id as any,
@@ -416,9 +400,7 @@ describe('phone "+" tabs: Editor, Terminal and Pull requests', () => {
                 labelOf={(id) => labels[id]!}
                 onSelect={() => {}}
                 addedTabs={addedTabs}
-                addableTabs={(['editor', 'shell', 'pull_requests'] as const).filter(
-                    (id) => !addedTabs.includes(id)
-                )}
+                addableTabs={(['editor', 'shell'] as const).filter((id) => !addedTabs.includes(id))}
                 onAdd={(id) => added.push(id)}
                 onRemove={(id) => removed.push(id)}
             />
@@ -427,7 +409,7 @@ describe('phone "+" tabs: Editor, Terminal and Pull requests', () => {
         expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull()
         fireEvent.click(screen.getByRole('button', { name: 'Add a tab' }))
         expect(screen.getByText('Editor')).toBeTruthy()
-        expect(screen.getByText('Pull requests')).toBeTruthy()
+        expect(screen.queryByText('Pull requests')).toBeNull()
         fireEvent.click(screen.getByText('Terminal'))
         expect(added).toEqual(['shell'])
 
@@ -437,7 +419,7 @@ describe('phone "+" tabs: Editor, Terminal and Pull requests', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Remove Terminal' }))
         expect(removed).toEqual(['shell'])
 
-        rerender(bar('chat', ['editor', 'shell', 'pull_requests']))
+        rerender(bar('chat', ['editor', 'shell']))
         expect(screen.queryByRole('button', { name: 'Add a tab' })).toBeNull()
     })
 })

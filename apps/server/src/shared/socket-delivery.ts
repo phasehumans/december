@@ -14,11 +14,9 @@ export const WORKER_STREAM_PATTERNS = [
 
 type SocketDelivery = { to: string; event: string; payload: unknown }
 
-/** TM2-B: the user's shells of a session, `s1` (Shell 1) to `s4` */
+/** the user's shell of a session is `s1`; a worker of before can still send up to `s4` */
 export const TERMINAL_SHELL_ID = /^s[1-4]$/
 export const DEFAULT_TERMINAL_SHELL_ID = 's1'
-export const TERMINAL_SHELL_ACTIONS = ['create', 'rename', 'clear', 'close'] as const
-export type TerminalShellAction = (typeof TERMINAL_SHELL_ACTIONS)[number]
 
 /** a shell id from the web: one of `s1` to `s4`, Shell 1 when none is given, null when bad */
 export function readTerminalShellId(value: unknown): string | null {

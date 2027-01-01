@@ -1,4 +1,4 @@
-import { Code2, GitPullRequest, Plus, TerminalSquare, X } from 'lucide-react'
+import { Code2, Plus, TerminalSquare, X } from 'lucide-react'
 import React from 'react'
 
 import type {
@@ -15,12 +15,10 @@ import { cn } from '@/shared/lib/utils'
 const ADD_LABELS: Record<AddableMobileTab, string> = {
     editor: 'Editor',
     shell: 'Terminal',
-    pull_requests: 'Pull requests',
 }
 const ADD_ICONS: Record<AddableMobileTab, React.ReactNode> = {
     editor: <Code2 className="h-4 w-4" />,
     shell: <TerminalSquare className="h-4 w-4" />,
-    pull_requests: <GitPullRequest className="h-4 w-4" />,
 }
 
 const tabClass = (isActive: boolean) =>
@@ -51,9 +49,9 @@ const AddRows: React.FC<{
 }
 
 /**
- * The phone tab bar: Chat, Changes, Artifacts, Computer, the added Editor, Terminal and PR,
- * then "+" while one of them can still be added. The active added tab has a
- * small × that removes it.
+ * The phone tab bar: Chat, Changes, Artifacts, Computer, the added Editor and Terminal, Pull
+ * requests when there is one, then "+" while a tab can still be added. The active added tab
+ * has a small × that removes it.
  */
 export const MobileWorkspaceTabBar: React.FC<{
     tabs: MobileWorkspaceTabEntry[]

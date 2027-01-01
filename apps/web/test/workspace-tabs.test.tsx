@@ -22,6 +22,8 @@ const { useMobileWorkspaceTabs } =
     await import('../src/features/preview/hooks/useMobileWorkspaceTabs')
 const { findFileDiff, parseUnifiedGitDiff } =
     await import('../src/features/preview/utils/diffParser')
+const { recallSessionTab, rememberSessionTab } =
+    await import('../src/features/preview/lib/workspaceLayout')
 const { realPullRequestOf } = await import('../src/features/preview/lib/pullRequestState')
 const {
     clearWorkspaceTabRequest,
@@ -221,44 +223,80 @@ const labelOf = (tab: HTMLElement) =>
         .map((part) => part?.textContent ?? '')
         .join(' ')
         .trim()
-const ALL_TABS = ['Changes', 'Artifacts', 'Computer', 'Editor', 'Terminal', 'Pull requests']
+const ALL_TABS = ['Changes', 'Artifacts', 'Computer', 'Editor', 'Terminal']
 const tabLabels = () => screen.getAllByRole('tab').map(labelOf)
 const activeTabLabel = () => labelOf(screen.getByRole('tab', { selected: true }))
 const tabNamed = (label: string) =>
     screen.getAllByRole('tab').find((tab) => tab.querySelector('.truncate')?.textContent === label)!
 
-describe('phone "+" of a session', () => {
-    const openAdd = async (hasRepository?: boolean) => {
+describe('the phone tabs of a session', () => {
+    const open = async (prNumber: number | null) => {
         setPhone(true)
-        const read = mock(async () => ({ pullRequest: null, pullRequests: [], hasRepository }))
+        const pullRequest = prNumber ? { prNumber, title: 'Fix', state: 'open' } : null
+        const read = mock(async () => ({
+            pullRequest,
+            pullRequests: pullRequest ? [pullRequest] : [],
+            hasRepository: true,
+        }))
         sessionAPI.getSessionPullRequests = read as typeof sessionAPI.getSessionPullRequests
         useAppStore.setState({ activeProjectId: 'phone-add' } as any)
         renderScreen()
         await waitFor(() => expect(read).toHaveBeenCalled())
         await act(async () => {})
-        fireEvent.click(screen.getByRole('button', { name: 'Add a tab' }))
-        return within(await screen.findByRole('dialog', { name: 'Add a tab' }))
     }
 
     afterEach(() => {
-        useAppStore.setState({ activeProjectId: null } as any)
+        useAppStore.setState({ activeProjectId: null, pullRequest: null } as any)
     })
 
-    test('no Pull requests row when the session has no repository (#686)', async () => {
-        const rows = await openAdd(false)
+    test('P1-A: no Pull requests tab without one, and "+" does not offer it', async () => {
+        await open(null)
+        expect(screen.queryByTestId('mobile-tab-pull_requests')).toBeNull()
+        fireEvent.click(screen.getByRole('button', { name: 'Add a tab' }))
+        const rows = within(await screen.findByRole('dialog', { name: 'Add a tab' }))
         expect(rows.getByText('Terminal')).not.toBeNull()
         expect(rows.queryByText('Pull requests')).toBeNull()
     })
 
-    test('the row shows on a repository, and with an older server', async () => {
-        expect((await openAdd(true)).getByText('Pull requests')).not.toBeNull()
-        cleanup()
-        expect((await openAdd()).getByText('Pull requests')).not.toBeNull()
+    test('a tab asked for without a pull request is forgotten: one that opens later does not take the user there', async () => {
+        requestWorkspaceTab('pull_requests')
+        await open(null)
+        act(() => useAppStore.setState({ pullRequest: { prNumber: 12, state: 'open' } }))
+        expect(await screen.findByTestId('mobile-tab-pull_requests')).not.toBeNull()
+        expect(screen.getByTestId('mobile-tab-chat').parentElement!.className).toContain(
+            'bg-[#262626]'
+        )
+        expect(screen.getByTestId('mobile-tab-pull_requests').parentElement!.className).toContain(
+            'bg-transparent'
+        )
+    })
+
+    test('the Terminal keeps You while another tab shows', async () => {
+        await open(null)
+        fireEvent.click(screen.getByRole('button', { name: 'Add a tab' }))
+        const rows = within(await screen.findByRole('dialog', { name: 'Add a tab' }))
+        fireEvent.click(rows.getByText('Terminal'))
+        const tab = await screen.findByTestId('mobile-tab-shell')
+        fireEvent.click(screen.getAllByRole('button', { name: 'You' }).at(0)!)
+        fireEvent.click(screen.getByTestId('mobile-tab-chat'))
+        fireEvent.click(tab)
+        expect(
+            screen.getAllByRole('button', { name: 'You' }).at(0)!.getAttribute('aria-pressed')
+        ).toBe('true')
+    })
+
+    test('P1-A: the tab is there, with its count, once the session has one', async () => {
+        await open(7)
+        const tab = await screen.findByTestId('mobile-tab-pull_requests')
+        expect(tab.textContent).toBe('Pull requests1')
+        fireEvent.click(tab)
+        // it is no added tab: no × takes it away
+        expect(screen.queryByRole('button', { name: 'Remove Pull requests' })).toBeNull()
     })
 })
 
 describe('desktop workspace tabs', () => {
-    test('Changes, Artifacts, Computer, Editor, Terminal, Pull requests; no Plan or Tests tab; Changes active; no counts when empty', () => {
+    test('Changes, Artifacts, Computer, Editor, Terminal; no Plan or Tests tab; Changes active; no counts when empty', () => {
         renderMainContent()
         expect(tabLabels()).toEqual(ALL_TABS)
         expect(activeTabLabel()).toBe('Changes')
@@ -273,17 +311,31 @@ describe('desktop workspace tabs', () => {
         expect(screen.queryByRole('button', { name: /close/i })).toBeNull()
     })
 
-    test('T1-A, T2-B: the PR tab is always there as Pull requests, counting its pull requests', () => {
+    test('P1-A, T2-B: Pull requests is last once there is one, counting its pull requests', () => {
         renderMainContent()
         expect(tabLabels()).toEqual(ALL_TABS)
         expect(screen.queryByTestId('tab-count-pull_requests')).toBeNull()
         act(() => useAppStore.setState({ pullRequest: { prNumber: 12, state: 'open' } }))
-        expect(tabLabels()).toEqual([...ALL_TABS.slice(0, 5), 'Pull requests 1'])
+        expect(tabLabels()).toEqual([...ALL_TABS, 'Pull requests 1'])
         act(() => useAppStore.setState({ pullRequest: null }))
         expect(tabLabels()).toEqual(ALL_TABS)
     })
 
-    test('a pushed branch with no pull request counts none', () => {
+    test('P1-A: a remembered Pull requests tab gives way to Changes, and does not come back by itself', async () => {
+        const read = mock(async () => ({ pullRequest: null, pullRequests: [] }))
+        sessionAPI.getSessionPullRequests = read as typeof sessionAPI.getSessionPullRequests
+        rememberSessionTab('session-old-pr', 'pull_requests')
+        renderMainContent('session-old-pr')
+        expect(activeTabLabel()).toBe('Changes')
+        await waitFor(() => expect(recallSessionTab('session-old-pr')).toBe('changes'))
+        // the run opens one: the tab comes, the user stays where they are
+        act(() => useAppStore.setState({ pullRequest: { prNumber: 12, state: 'open' } }))
+        expect(tabLabels()).toEqual([...ALL_TABS, 'Pull requests 1'])
+        expect(activeTabLabel()).toBe('Changes')
+        act(() => useAppStore.setState({ pullRequest: null }))
+    })
+
+    test('a pushed branch with no pull request has no tab', () => {
         useAppStore.setState({ pullRequest: { state: 'branch', headRef: 'feat/x', title: '' } })
         renderMainContent()
         expect(tabLabels()).toEqual(ALL_TABS)
@@ -457,12 +509,11 @@ describe('phone tabs', () => {
         expect(peekWorkspaceTabRequest()).toBe('changes')
     })
 
-    test('P-A: on a phone a pull request request adds the PR tab and opens it', () => {
+    test('P-A: on a phone a pull request request opens the PR tab', () => {
         setPhone(true)
         const { result } = renderHook(() => useMobileWorkspaceTabs())
         act(() => requestWorkspaceTab('pull_requests'))
         expect(result.current.activeTab).toBe('pull_requests')
-        expect(result.current.addedTabs).toEqual(['pull_requests'])
         expect(peekWorkspaceTabRequest()).toBeNull()
     })
 })

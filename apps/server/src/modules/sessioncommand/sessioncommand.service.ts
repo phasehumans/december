@@ -58,6 +58,7 @@ import {
     parseFileSearchOutput,
     parseFilesOutput,
     parseTaskLogOutput,
+    parseOpenPorts,
     parseTasksOutput,
     isDecemberProcess,
 } from './sessioncommand.utils'
@@ -408,7 +409,10 @@ const searchCode = async (data: SearchSessionCode) => {
 const listTasks = async (data: SessionRef) => {
     const session = await loadSession(data)
     const result = await runInSandbox({ session, command: TASKS_COMMAND, allowPaused: false })
-    return { tasks: parseTasksOutput(result.stdout) }
+    return {
+        tasks: parseTasksOutput(result.stdout),
+        listening: parseOpenPorts(result.stdout),
+    }
 }
 
 /**

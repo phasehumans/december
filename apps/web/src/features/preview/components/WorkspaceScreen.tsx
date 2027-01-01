@@ -34,7 +34,6 @@ import { PanelErrorBoundary } from '@/features/errors/components/PanelErrorBound
 import { useModelSelection } from '@/features/home/model-selection'
 import { MobileIconButton, MobileTopBar } from '@/features/navigation/components/MobileTopBar'
 import { isOwnKeysTarget } from '@/features/navigation/hooks/useAppShortcuts'
-import { PushNudge, useIsNudgeRun } from '@/features/notification/components/PushNudge'
 import { useAgentOnScreen } from '@/features/preview/hooks/useComputerActivity'
 import { useCreatePullRequest } from '@/features/preview/hooks/useCreatePullRequest'
 import { useMobileWorkspaceTabs } from '@/features/preview/hooks/useMobileWorkspaceTabs'
@@ -251,7 +250,6 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
         previewSession,
     })
 
-    const isNudgeRun = useIsNudgeRun(projectId, Boolean(isAuthenticated) && isGenerating)
     const connectionLost = useConnectionLost()
 
     // WK3-B: this browser remembers the width of the chat and whether the workspace is hidden
@@ -313,6 +311,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
         writeWorkspaceLayout({ chatWidth, isWorkspaceHidden: isPreviewPanelCollapsed })
     }, [chatWidth, isPreviewPanelCollapsed, isResizingChat])
 
+    const hasPullRequestRef = React.useRef(false)
     // WK1-B: Ctrl \ hides and shows the workspace. Alt 1 to 6 open its tabs: the open
     // panel takes those keys itself, and a hidden panel opens on the tab asked for.
     // the editor and the terminal keep every key while they have the focus
@@ -331,8 +330,10 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
             const digit = /^Digit([1-6])$/.exec(event.code)
             if (!digit) return
             const index = Number(digit[1]) - 1
-            // T1-A: the sixth tab is always Pull requests
-            const tab = BASE_TAB_DEFS[index]?.id ?? ('pull_requests' as const)
+            // P1-A: the sixth tab is Pull requests, when the session has one
+            const tab =
+                BASE_TAB_DEFS[index]?.id ??
+                (hasPullRequestRef.current ? ('pull_requests' as const) : undefined)
             if (!tab || !projectId) return
             event.preventDefault()
             rememberSessionTab(projectId, tab)
@@ -520,27 +521,27 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
     const realPullRequest = realPullRequestOf(storedPullRequest, currentSession)
     const mobilePrUrl = realPullRequest?.url ?? null
     const mobilePrLabel = mobilePrUrl ? `#${realPullRequest?.number}` : null
-    // P-A: the PR tab is added from "+", and shows by itself once the session has a pull
-    // request, with their count (T2-B)
+    // P1-A: the PR tab shows once the session has a pull request, with their count (T2-B)
     const prListQuery = useSessionPullRequests(projectId || undefined)
     const pullRequestCount = pullRequestListOf(prListQuery.data, storedPullRequest).length
     usePrefetchPullRequest(projectId || undefined, pullRequestCount > 0)
-    const hasPullRequestTab = mobileTabs.some(({ id }) => id === 'pull_requests')
-    const autoPullRequestTab = pullRequestCount > 0 && !hasPullRequestTab
-    // a session with no repository can have no pull request: "+" does not offer the tab
-    const hidesPullRequestRow = autoPullRequestTab || prListQuery.data?.hasRepository === false
-    const shownAddableTabs = hidesPullRequestRow
-        ? mobileAddableTabs.filter((id) => id !== 'pull_requests')
-        : mobileAddableTabs
-    const shownMobileTabs = (
-        autoPullRequestTab
-            ? [...mobileTabs, { id: 'pull_requests' as const, count: null }]
-            : mobileTabs
-    ).map((tab) =>
-        tab.id === 'pull_requests'
-            ? { ...tab, count: pullRequestCount > 0 ? String(pullRequestCount) : null }
-            : tab
-    )
+    const hasPullRequest = Boolean(realPullRequest) || pullRequestCount > 0
+    hasPullRequestRef.current = hasPullRequest
+    const shownMobileTabs = hasPullRequest
+        ? [
+              ...mobileTabs,
+              {
+                  id: 'pull_requests' as const,
+                  count: pullRequestCount > 0 ? String(pullRequestCount) : null,
+              },
+          ]
+        : mobileTabs
+    // the list is read and there is none: forget the tab, so a pull request that opens later
+    // does not take the user out of the chat
+    const hasNoPullRequest = !hasPullRequest && Boolean(prListQuery.data) && !prListQuery.isFetching
+    React.useEffect(() => {
+        if (hasNoPullRequest && mobileActiveTab === 'pull_requests') setMobileActiveTab('chat')
+    }, [hasNoPullRequest, mobileActiveTab, setMobileActiveTab])
     const shownMobileTab: MobileWorkspaceTab = shownMobileTabs.some(
         ({ id }) => id === mobileActiveTab
     )
@@ -669,8 +670,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
             disabled={connectionLost === 'network'}
         />
     ) : null
-    // W8-A: the first run offers push in the same line; low credits go first
-    const promptNotice = connectionNotice ?? lowCreditsNotice ?? (isNudgeRun ? <PushNudge /> : null)
+    const promptNotice = connectionNotice ?? lowCreditsNotice
 
     // the rest of the desktop ⋯ menu, for the phone sheet
     const mobileMenu = useSessionMenu(projectId)
@@ -734,7 +734,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                         // AS1-B: a tap on Computer only shows it (a paused computer shows Resume)
                         onSelect={setMobileActiveTab}
                         addedTabs={mobileAddedTabs}
-                        addableTabs={shownAddableTabs}
+                        addableTabs={mobileAddableTabs}
                         onAdd={addMobileTab}
                         onRemove={removeMobileTab}
                         // the Chat tab gets the dot too while the agent works and another tab shows
@@ -849,8 +849,15 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                                 </div>
                             </div>
 
-                            {shownMobileTab === 'shell' && (
-                                <div className="h-full min-h-0 flex flex-col">
+                            {/* the Terminal stays mounted while added, so You and its text stay */}
+                            {mobileAddedTabs.includes('shell') && (
+                                <div
+                                    className={
+                                        shownMobileTab === 'shell'
+                                            ? 'h-full min-h-0 flex flex-col'
+                                            : 'hidden h-full min-h-0 flex flex-col'
+                                    }
+                                >
                                     <PanelErrorBoundary resetKey={projectId}>
                                         <TerminalWorkspace
                                             key={projectId ?? 'none'}
@@ -860,6 +867,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                                             machineStatus={machine.status}
                                             onResume={handleResume}
                                             isResuming={machine.isResuming}
+                                            isVisible={shownMobileTab === 'shell'}
                                             onAddToChat={handleMobileAddToChat}
                                         />
                                     </PanelErrorBoundary>
@@ -1086,6 +1094,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                                         showStructureOnly={showStructureOnly}
                                         projectName={projectName}
                                         projectId={projectId}
+                                        hasPullRequest={hasPullRequest}
                                         sessionBranch={currentSession?.prBranch}
                                         versions={versions}
                                         activeVersionId={activeVersionId}

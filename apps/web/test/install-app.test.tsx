@@ -13,7 +13,6 @@ const { render, cleanup, screen, fireEvent, act, waitFor, renderHook } =
 
 import { useAppStore } from '../src/app/store'
 import { MobileMenuSheet } from '../src/features/navigation/components/MobileMenuSheet'
-import { PushNudge, useIsNudgeRun } from '../src/features/notification/components/PushNudge'
 import { openAppLink, openSessionId } from '../src/features/notification/lib/openSession'
 import { AccountNotificationsSection } from '../src/features/profile/components/AccountNotificationsSection'
 import { watchInstallPrompt } from '../src/shared/lib/installApp'
@@ -205,48 +204,6 @@ describe('the push row on iPhone (W3-A)', () => {
         wrap(section)
         expect(await screen.findByRole('switch', { name: 'Browser push' })).toBeDefined()
         expect(screen.queryByText('Needs the installed app')).toBeNull()
-    })
-})
-
-describe('the push nudge (W8-A)', () => {
-    test('it shows for one run only', async () => {
-        setPush(true)
-        const run = renderHook(({ on }) => useIsNudgeRun('a', on), { initialProps: { on: true } })
-        expect(run.result.current).toBe(true)
-        wrap(<PushNudge />)
-        expect(await screen.findByText('Get told when it finishes')).toBeDefined()
-        // it stays until this run ends, and does not come back
-        run.rerender({ on: true })
-        expect(run.result.current).toBe(true)
-        run.rerender({ on: false })
-        expect(run.result.current).toBe(false)
-        run.rerender({ on: true })
-        expect(run.result.current).toBe(false)
-    })
-
-    test('Turn on also asks for finished sessions, which "Important" leaves out', async () => {
-        setPush(true)
-        wrap(<PushNudge />)
-        fireEvent.click(await screen.findByRole('button', { name: 'Turn on' }))
-        await waitFor(() =>
-            expect(calls.some((call) => (call.body as any)?.notifyLevel === 'ALL')).toBe(true)
-        )
-        expect(calls.some((call) => call.path.endsWith('/push/subscribe'))).toBe(true)
-        await waitFor(() => expect(screen.queryByTestId('push-nudge')).toBeNull())
-    })
-
-    test('iPhone in Safari: the action opens the install steps', () => {
-        setAgent(IPHONE)
-        wrap(<PushNudge />)
-        fireEvent.click(screen.getByRole('button', { name: 'Install app' }))
-        expect(useAppStore.getState().mobileSheetStart).toBe('install')
-    })
-
-    test('a user who picked Nothing is not asked', async () => {
-        setPush(true)
-        wrap(<PushNudge />, { notifyLevel: 'NONE' })
-        await waitFor(() => expect(calls.length).toBeGreaterThan(0))
-        expect(screen.queryByTestId('push-nudge')).toBeNull()
     })
 })
 

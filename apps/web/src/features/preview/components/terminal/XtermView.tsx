@@ -21,8 +21,6 @@ import { cn } from '@/shared/lib/utils'
 export interface XtermViewProps {
     /** the terminal is made: the owner writes to it and reads its keys */
     onReady: (xterm: Terminal) => (() => void) | void
-    /** read only: the log of a process (TM3-B) */
-    readOnly?: boolean
     /** shown now: the screen fits its box and takes the keys */
     isActive: boolean
     /** a new size in cells, after a fit */
@@ -81,13 +79,12 @@ const writeClipboard = (text: string) => {
 }
 
 /**
- * One xterm screen of the Terminal tab: a shell or a process log. It fits its box, finds
+ * The xterm screen of the Terminal tab: the user's shell. It fits its box, finds
  * text with ctrl+shift+f or cmd+f, opens links (localhost:port in Computer), copies with ctrl+shift+c,
  * and with ctrl+c while text is picked, pastes with ctrl+shift+v, and offers "Add to chat" on a selection (TM4).
  */
 export const XtermView: React.FC<XtermViewProps> = ({
     onReady,
-    readOnly = false,
     isActive,
     onResize,
     onAddToChat,
@@ -152,8 +149,7 @@ export const XtermView: React.FC<XtermViewProps> = ({
             cursorBlink: false,
             cursorStyle: 'bar',
             cursorWidth: 1,
-            cursorInactiveStyle: readOnly ? 'none' : 'bar',
-            disableStdin: readOnly,
+            cursorInactiveStyle: 'bar',
             convertEol: true,
             allowProposedApi: true,
             scrollback: 5000,
@@ -206,7 +202,7 @@ export const XtermView: React.FC<XtermViewProps> = ({
             }
             if (event.ctrlKey && event.shiftKey && key === 'v') {
                 event.preventDefault()
-                if (!readOnly && navigator.clipboard?.readText) {
+                if (navigator.clipboard?.readText) {
                     navigator.clipboard
                         .readText()
                         .then((text) => {
@@ -255,7 +251,7 @@ export const XtermView: React.FC<XtermViewProps> = ({
             fitRef.current = null
             searchRef.current = null
         }
-    }, [readOnly, fit, openSearch])
+    }, [fit, openSearch])
 
     // a new text size (a phone turned into a wide screen): the cells change, so fit again
     React.useEffect(() => {

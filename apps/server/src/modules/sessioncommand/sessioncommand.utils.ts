@@ -157,6 +157,22 @@ export const parseListeningPorts = (stdout: string): Map<number, number[]> => {
     return ports
 }
 
+/**
+ * Every port of the /tasks output that something listens on, lowest first: also the ones ss
+ * names no process for (another user's) and the ones of processes the list leaves out.
+ */
+export const parseOpenPorts = (stdout: string): number[] => {
+    const lines = stdout.split('\n').map((line) => line.trim())
+    const markerAt = lines.indexOf(TASKS_PORTS_MARKER)
+    if (markerAt === -1) return []
+    const parentsAt = lines.indexOf(TASKS_PARENTS_MARKER)
+    const ports = lines
+        .slice(markerAt + 1, parentsAt > markerAt ? parentsAt : undefined)
+        .map((line) => Number(line.split(/\s+/)[3]?.match(/:(\d+)$/)?.[1]))
+        .filter((port) => Number.isInteger(port) && port > 0)
+    return [...new Set(ports)].sort((a, b) => a - b)
+}
+
 /** the processes the agent or the terminal started, oldest first, with their ports */
 export const parseTasksOutput = (stdout: string): SandboxTask[] => {
     // the marker alone on a line: the shell that runs the command has it in its own line too

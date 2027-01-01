@@ -18,9 +18,8 @@ import {
 import { readIsPhone } from '@/shared/lib/useIsPhone'
 
 /**
- * PH1-B: every view is a tab. Editor, Terminal and Pull requests are tabs only once added
- * (from "+" or a request); P-A: the screen also shows Pull requests by itself once the
- * session has one
+ * PH1-B: every view is a tab. Editor and Terminal are tabs only once added (from "+" or a
+ * request); the screen adds Pull requests once the session has one (P1-A)
  */
 export type MobileWorkspaceTab =
     | 'chat'
@@ -32,8 +31,8 @@ export type MobileWorkspaceTab =
     | 'pull_requests'
 
 /** the tabs "+" adds, in the order they sit after Computer */
-export type AddableMobileTab = 'editor' | 'shell' | 'pull_requests'
-const ADDABLE_TABS: AddableMobileTab[] = ['editor', 'shell', 'pull_requests']
+export type AddableMobileTab = 'editor' | 'shell'
+const ADDABLE_TABS: AddableMobileTab[] = ['editor', 'shell']
 
 const FIXED_TABS: MobileWorkspaceTab[] = ['chat', 'changes', 'artifacts', 'desktop']
 
@@ -68,10 +67,10 @@ const writeAdded = (sessionId: string | null | undefined, added: AddableMobileTa
 }
 
 /**
- * The phone tabs of a session: Chat, Changes, Artifacts, Computer, then Editor, Terminal and
- * Pull requests once added. "+" adds them; an added tab stays for the session. On a phone they take the chat's requests for Changes, Artifacts, a file (the
- * Editor) and the Terminal; the desktop workspace takes the rest. `artifactCount` is the
- * quiet count after Artifacts.
+ * The phone tabs of a session: Chat, Changes, Artifacts, Computer, then Editor and Terminal
+ * once added. "+" adds them; an added tab stays for the session. On a phone they take the
+ * requests for a tab, the desktop workspace does on a computer. `artifactCount` is the quiet
+ * count after Artifacts.
  */
 export const useMobileWorkspaceTabs = (artifactCount = 0, sessionId?: string | null) => {
     const [activeTab, setActiveTab] = React.useState<MobileWorkspaceTab>('chat')
@@ -151,10 +150,10 @@ export const useMobileWorkspaceTabs = (artifactCount = 0, sessionId?: string | n
                 addTab('shell')
                 return
             }
-            // a pull request card or link (P-A: the tab is added if it is not there yet)
+            // a pull request card or link: the screen shows the tab once it knows of one
             if (requested === 'pull_requests') {
                 clearWorkspaceTabRequest()
-                addTab('pull_requests')
+                setActiveTab('pull_requests')
                 return
             }
             // a review sent from Changes: back to the chat, where its card is (SN3-A)
@@ -212,7 +211,7 @@ export const useMobileWorkspaceTabs = (artifactCount = 0, sessionId?: string | n
         artifactRequest,
         onArtifactRequestApplied,
         editorRequest,
-        /** Editor, Terminal and Pull requests, when added */
+        /** Editor and Terminal, when added */
         addedTabs,
         /** what "+" offers; empty: no "+" */
         addableTabs: ADDABLE_TABS.filter((id) => !addedTabs.includes(id)),

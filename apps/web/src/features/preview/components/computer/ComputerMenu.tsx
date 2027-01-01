@@ -35,8 +35,6 @@ export interface ComputerMenuRow {
     opensDownloads?: boolean
     /** opens a level of its own rows (⋯ > Screen size) */
     children?: ComputerMenuRow[]
-    /** greyed, does nothing (G4: an app port that does not listen now) */
-    disabled?: boolean
     /** the first click shows these words and keeps the menu open; the second one runs it */
     confirmLabel?: string
     /** an icon button that is on (Select area): a second click turns it off */
@@ -186,7 +184,6 @@ export const ComputerMenu: React.FC<{
     useMenuKeys(isOpen && !isPhone, menuRef, triggerRef, close)
 
     const pick = (row: ComputerMenuRow) => {
-        if (row.disabled) return
         if (row.confirmLabel && armed !== row.id) {
             setArmed(row.id)
             return
@@ -221,13 +218,8 @@ export const ComputerMenu: React.FC<{
             type="button"
             role={row.checked === undefined ? 'menuitem' : 'menuitemradio'}
             aria-checked={row.checked}
-            aria-disabled={row.disabled || undefined}
             onClick={() => pick(row)}
-            className={cn(
-                menuRowClass,
-                row.disabled &&
-                    'text-[#6E6D6C] cursor-default hover:bg-transparent active:bg-transparent hover:text-[#6E6D6C]'
-            )}
+            className={menuRowClass}
         >
             <span className="truncate">{labelOf(row)}</span>
             {row.checked && <Check className="ml-auto h-3.5 w-3.5 text-[#8E8D8C]" />}
@@ -329,13 +321,7 @@ export const ComputerMenu: React.FC<{
                         (levelRow ? levelRow.children! : shown.flat()).map((row) => (
                             <SheetRow
                                 key={row.id}
-                                label={
-                                    row.disabled ? (
-                                        <span className="text-[#6E6D6C]">{row.label}</span>
-                                    ) : (
-                                        labelOf(row)
-                                    )
-                                }
+                                label={labelOf(row)}
                                 active={row.checked}
                                 onClick={() => pick(row)}
                             />

@@ -273,7 +273,7 @@ describe('socket session ownership', () => {
         }
     })
 
-    it('keys and sizes go to the shell named; shell actions only from the owner (TM2-B)', async () => {
+    it('keys and sizes go to the shell named, and there are no shell actions (T1-A)', async () => {
         const inputTwo = `session_terminal_input:${sessionId}:s2`
         const resize = `session_terminal_resize:${sessionId}`
         const shell = `session_terminal_shell:${sessionId}`
@@ -281,7 +281,6 @@ describe('socket session ownership', () => {
         received.length = 0
 
         strangerSocket.emit('join_session_terminal', { sessionId })
-        strangerSocket.emit('TERMINAL_SHELL', { sessionId, action: 'create' })
         strangerSocket.emit('TERMINAL_INPUT', { sessionId, shellId: 's2', data: 'whoami\n' })
         await settle(strangerSocket)
 
@@ -291,25 +290,14 @@ describe('socket session ownership', () => {
         ownerSocket.emit('TERMINAL_INPUT', { sessionId, shellId: 's2:x', data: 'bad\n' })
         ownerSocket.emit('TERMINAL_RESIZE', { sessionId, shellId: 's2', cols: 90, rows: 20 })
         ownerSocket.emit('TERMINAL_SHELL', { sessionId, action: 'create' })
-        ownerSocket.emit('TERMINAL_SHELL', {
-            sessionId,
-            action: 'rename',
-            shellId: 's2',
-            name: 'server',
-        })
-        ownerSocket.emit('TERMINAL_SHELL', { sessionId, action: 'drop', shellId: 's2' })
-        ownerSocket.emit('TERMINAL_SHELL', { sessionId, action: 'close' })
-        await waitFor(() => on(shell).length >= 2 && on(resize).length > 0)
+        await waitFor(() => on(inputTwo).length > 0 && on(resize).length > 0)
         await settle(ownerSocket)
 
         expect(on(inputTwo)).toEqual(['pwd\n'])
         expect(on(resize).map((message) => JSON.parse(message))).toEqual([
             { cols: 90, rows: 20, shellId: 's2' },
         ])
-        expect(on(shell).map((message) => JSON.parse(message))).toEqual([
-            { action: 'create' },
-            { action: 'rename', shellId: 's2', name: 'server' },
-        ])
+        expect(on(shell)).toEqual([])
         ownerSocket.emit('leave_session_terminal', { sessionId })
         strangerSocket.emit('leave_session_terminal', { sessionId })
         await subscriber.unsubscribe(inputTwo, shell)

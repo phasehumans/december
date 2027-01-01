@@ -4,10 +4,12 @@ import { parseBrowserSteps, toTerminalStatus } from '../../src/modules/session/s
 import {
     FILE_LIST_LIMIT,
     TASKS_COMMAND,
+    TASKS_PARENTS_MARKER,
     TASKS_PORTS_MARKER,
     buildStopTaskCommand,
     parseFilesOutput,
     parseListeningPorts,
+    parseOpenPorts,
     parseTasksOutput,
 } from '../../src/modules/sessioncommand/sessioncommand.utils'
 import { WORKER_STREAM_PATTERNS, toSocketDelivery } from '../../src/shared/socket-delivery'
@@ -165,6 +167,20 @@ describe('processes with their ports', () => {
         expect(parseTasksOutput(stdout)).toEqual([
             { pid: 340, elapsedSeconds: 120, command: 'node server.js', ports: [3000, 9229] },
         ])
+    })
+
+    it('gives every open port, also of a process it can not name', () => {
+        const stdout = [
+            '  340     120 node server.js',
+            TASKS_PORTS_MARKER,
+            ss,
+            'LISTEN 0 511 [::]:3000 [::]:* users:(("node",pid=340,fd=20))',
+            'LISTEN 0 128 0.0.0.0:8080 0.0.0.0:*',
+            TASKS_PARENTS_MARKER,
+            '  340     1',
+        ].join('\n')
+        expect(parseOpenPorts(stdout)).toEqual([3000, 5432, 8080, 9229])
+        expect(parseOpenPorts('  340     120 node server.js')).toEqual([])
     })
 
     it('reads an output with no port part', () => {

@@ -38,6 +38,7 @@ import {
 } from '@/features/chat/lib/turnItems'
 import { screenAPI } from '@/features/preview/api/screen'
 import { useCreatePullRequest } from '@/features/preview/hooks/useCreatePullRequest'
+import { usePreviewPorts } from '@/features/preview/hooks/usePreviewPorts'
 import { useOfferedPushedBranch } from '@/features/preview/hooks/usePullRequestOffer'
 import { useReviewDrafts } from '@/features/preview/lib/changesState'
 import { openWhenScreenLive, showComputer } from '@/features/preview/lib/computerOpen'
@@ -136,11 +137,9 @@ export const TestTheAppButton: React.FC<{
     onFailedChange?: (failed: boolean) => void
 }> = ({ sessionId, onFailedChange }) => {
     const [failed, setFailed] = React.useState(false)
-    const appPort = useAppStore((state) =>
-        state.previewPorts?.sessionId === sessionId
-            ? (state.previewPorts.port ?? state.previewPorts.ports[0] ?? null)
-            : null
-    )
+    // read here too: with the workspace hidden nothing else reads the saved ports
+    const { ports } = usePreviewPorts(sessionId)
+    const appPort = ports?.port ?? ports?.ports[0] ?? null
     const testTheApp = () => {
         showComputer(sessionId)
         // the screen may still be starting: the open waits for it, the prompt does not. when

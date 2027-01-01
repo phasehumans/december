@@ -3,7 +3,6 @@ import { describe, it, expect } from 'bun:test'
 import {
     TERMINAL_INPUT_RATE,
     TERMINAL_JOIN_RATE,
-    TERMINAL_SHELL_RATE,
     createSocketRateLimiter,
 } from '../../src/shared/socket-rate-limit'
 
@@ -69,16 +68,14 @@ describe('terminal events rate limit per socket (W6)', () => {
         }
     })
 
-    it('opening the terminal: 10 in 10 seconds; shell actions: 20 in 10 seconds', () => {
+    it('opening the terminal: 10 in 10 seconds', () => {
         const time = clock()
         const limiter = createSocketRateLimiter(undefined, time.now)
         expect(allowedOf(() => limiter.allow('join_session_terminal'), 50)).toBe(
             TERMINAL_JOIN_RATE.burst
         )
-        expect(allowedOf(() => limiter.allow('TERMINAL_SHELL'), 50)).toBe(TERMINAL_SHELL_RATE.burst)
         time.wait(10_000)
         expect(allowedOf(() => limiter.allow('join_session_terminal'), 50)).toBe(10)
-        expect(allowedOf(() => limiter.allow('TERMINAL_SHELL'), 50)).toBe(20)
     })
 
     it('each event and each socket has its own bucket; other events are not limited', () => {

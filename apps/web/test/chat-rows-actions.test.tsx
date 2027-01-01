@@ -12,8 +12,6 @@ const { render, screen, fireEvent, cleanup, waitFor, within, act } =
     await import('@testing-library/react')
 const { MemoryRouter } = await import('react-router-dom')
 const { useAppStore } = await import('../src/app/store')
-const { AppRunningRow, appLinkOf, runningAppPorts } =
-    await import('../src/features/chat/components/AppRunningRow')
 const { AssistantTurn, workedLabel } = await import('../src/features/chat/components/AssistantTurn')
 const { actionsRowClass, clockTime, CopyButton, fullTime } =
     await import('../src/features/chat/components/ChatActions')
@@ -78,7 +76,7 @@ const renderThread = (props: Partial<React.ComponentProps<typeof ChatThread>> = 
     })
     client.setQueryData(['byok'], { providers: [], credentials: [] })
     client.setQueryData(['connections', 'prompt-box'], { skills: [], plugins: [], mcps: [] })
-    client.setQueryData(['session', 's1'], { id: 's1', sandboxStatus })
+    client.setQueryData(['session', 's1'], { id: 's1', sandboxStatus: 'RUNNING' })
     return render(
         <QueryClientProvider client={client}>
             <MemoryRouter>
@@ -120,12 +118,8 @@ const setClipboard = (mode: 'works' | 'refuse' | 'none' = 'works') => {
     return copied
 }
 
-/** the state of the session's computer */
-let sandboxStatus: string | null = 'RUNNING'
 const spies: Array<{ mockRestore: () => void }> = []
 let warnings: unknown[][] = []
-/** the ports the server answers with, for GET /session/:id/preview-port */
-let portRead: { port: number | null; ports: number[]; previewUrl: string | null; apps?: unknown }
 
 beforeEach(() => {
     useAppStore.setState({
@@ -133,15 +127,11 @@ beforeEach(() => {
         pullRequest: null,
         isProjectOpening: false,
         isAuthenticated: false,
-        previewPorts: null,
         previewSession: null,
     })
     clearWorkspaceTabRequest()
-    portRead = { port: null, ports: [], previewUrl: null }
-    sandboxStatus = 'RUNNING'
     warnings = []
     spies.push(
-        spyOn(sessionAPI, 'getSessionPreviewPort').mockImplementation(async () => portRead),
         spyOn(console, 'warn').mockImplementation((...args: unknown[]) => {
             warnings.push(args)
         })
@@ -152,7 +142,6 @@ afterEach(() => {
     cleanup()
     spies.splice(0).forEach((spy) => spy.mockRestore())
     clearWorkspaceTabRequest()
-    useAppStore.setState({ previewPorts: null })
     if (realClipboard) Object.defineProperty(navigator, 'clipboard', realClipboard)
     else Reflect.deleteProperty(navigator, 'clipboard')
 })
@@ -614,178 +603,5 @@ describe('the numbers of a turn that just ended (MO2, MO3)', () => {
         const worked = screen.getByTestId('worked-row')
         expect(worked.textContent).toContain('Stopped after 1m 12s')
         expect(worked.className).toContain('animate-chat-row-in')
-    })
-})
-
-describe('the row of a running app (LH1-E)', () => {
-    const messages = [
-        user('u1', 'start the app'),
-        assistant('a1', [
-            cmd('b1', 'bash', { command: 'bun dev' }),
-            { type: 'text', content: 'The app runs.' },
-        ]),
-    ]
-
-    test('runningAppPorts: the ports that listen now, and none that stopped', () => {
-        expect(runningAppPorts([], null)).toEqual([])
-        expect(runningAppPorts([], { port: null, ports: [] })).toEqual([])
-        expect(runningAppPorts([], { port: 3000, ports: [3000, 5173] })).toEqual([3000, 5173])
-        expect(
-            runningAppPorts(
-                [
-                    { port: 3000, running: false },
-                    { port: 8080, running: true },
-                ],
-                { port: null, ports: [] }
-            )
-        ).toEqual([8080])
-        // a port the page knows to listen runs, whatever the older read said
-        expect(
-            runningAppPorts([{ port: 3000, running: false }], { port: 3000, ports: [] })
-        ).toEqual([3000])
-        expect(runningAppPorts('nonsense', { port: 0, ports: [-1] })).toEqual([])
-    })
-
-    test('appLinkOf: the port in the link the server gave, else the preview path of the API', () => {
-        expect(appLinkOf('s1', 'https://3000-abc.e2b.dev/', 5173)).toBe('https://5173-abc.e2b.dev/')
-        expect(appLinkOf('s1', null, 3000)).toContain('/api/v1/sessions/s1/preview/3000')
-    })
-
-    test('no row when nothing runs', async () => {
-        renderThread({ messages })
-        await waitFor(() => expect(sessionAPI.getSessionPreviewPort).toHaveBeenCalledWith('s1'))
-        await wait(20)
-        expect(screen.queryByTestId('app-running-row')).toBeNull()
-        expect(document.body.textContent).not.toContain('App running')
-    })
-
-    test('one row after the last turn: a green dot, the port in mono, and Open in a new tab', async () => {
-        portRead = { port: 3000, ports: [3000], previewUrl: 'https://3000-abc.e2b.dev/' }
-        renderThread({ messages })
-        const row = await screen.findByTestId('app-running-row')
-        expect(screen.getAllByTestId('app-running-row')).toHaveLength(1)
-        expect(row.textContent).toBe('App running on :3000 · Open ↗')
-        expect(row.querySelector('[aria-hidden="true"]')?.className).toContain('bg-ok')
-        expect(screen.getByText(':3000').className).toContain('font-mono')
-        const open = screen.getByRole('link', { name: 'Open ↗' })
-        expect(open.getAttribute('href')).toBe('https://3000-abc.e2b.dev/')
-        expect(open.getAttribute('target')).toBe('_blank')
-        expect(open.getAttribute('rel')).toBe('noopener noreferrer')
-        // after the reply of the last turn
-        const reply = screen.getByText('The app runs.')
-        expect(reply.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    })
-
-    test('the row comes with the live event and goes when the app stops', async () => {
-        renderThread({ messages })
-        await wait(20)
-        expect(screen.queryByTestId('app-running-row')).toBeNull()
-        act(() =>
-            useAppStore.getState().setPreviewPorts({
-                sessionId: 's1',
-                port: 5173,
-                ports: [5173],
-                previewUrl: null,
-            })
-        )
-        expect(screen.getByTestId('app-running-row').textContent).toBe(
-            'App running on :5173 · Open ↗'
-        )
-        expect(screen.getByRole('link', { name: 'Open ↗' }).getAttribute('href')).toContain(
-            '/sessions/s1/preview/5173'
-        )
-        act(() =>
-            useAppStore
-                .getState()
-                .setPreviewPorts({ sessionId: 's1', port: null, ports: [], previewUrl: null })
-        )
-        expect(screen.queryByTestId('app-running-row')).toBeNull()
-    })
-
-    test('no row while the computer is off, also when the server still has the port', async () => {
-        for (const off of ['PAUSED', 'STOPPED', 'STARTING', null]) {
-            sandboxStatus = off
-            portRead = { port: 3000, ports: [3000], previewUrl: null }
-            const thread = renderThread({ messages })
-            await wait(20)
-            expect(useAppStore.getState().previewPorts?.port).toBe(3000)
-            expect(screen.queryByTestId('app-running-row')).toBeNull()
-            thread.unmount()
-        }
-    })
-
-    test("the ports of another session are not this chat's", async () => {
-        renderThread({ messages })
-        await wait(20)
-        act(() =>
-            useAppStore.getState().setPreviewPorts({
-                sessionId: 'other',
-                port: 3000,
-                ports: [3000],
-                previewUrl: null,
-            })
-        )
-        expect(screen.queryByTestId('app-running-row')).toBeNull()
-    })
-
-    test('a port the read says has stopped has no row; two apps are two rows', async () => {
-        portRead = {
-            port: null,
-            ports: [],
-            previewUrl: null,
-            apps: [{ port: 3000, running: false }],
-        }
-        const stopped = renderThread({ messages })
-        await wait(20)
-        expect(screen.queryByTestId('app-running-row')).toBeNull()
-        stopped.unmount()
-
-        portRead = { port: 3000, ports: [3000, 5173], previewUrl: null }
-        renderThread({ messages })
-        await waitFor(() => expect(screen.getAllByTestId('app-running-row')).toHaveLength(2))
-        expect(screen.getAllByTestId('app-running-row').map((row) => row.textContent)).toEqual([
-            'App running on :3000 · Open ↗',
-            'App running on :5173 · Open ↗',
-        ])
-    })
-
-    test('while December works the row sits over the live line; a chat with no turn has none', async () => {
-        portRead = { port: 3000, ports: [3000], previewUrl: null }
-        const working = renderThread({
-            messages: [
-                ...messages,
-                user('u2', 'now test it'),
-                assistant('a2', [cmd('b2', 'bash', { command: 'bun test' }, 'running')], {
-                    status: 'streaming' as Message['status'],
-                    local: true,
-                }),
-            ],
-            isGenerating: true,
-        })
-        const row = await screen.findByTestId('app-running-row')
-        expect(screen.getAllByTestId('app-running-row')).toHaveLength(1)
-        const liveTurn = document.querySelector('[data-turn="live"]')!
-        expect(
-            liveTurn.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING
-        ).toBeTruthy()
-        // nothing of the chat's list comes after it but the live line
-        expect(row.nextElementSibling).not.toBeNull()
-        expect(row.nextElementSibling?.getAttribute('data-testid')).not.toBe('app-running-row')
-        working.unmount()
-
-        renderThread({ messages: [user('u1', 'hello')] })
-        await wait(20)
-        expect(screen.queryByTestId('app-running-row')).toBeNull()
-    })
-
-    test('the row alone: no session, no row and no read', async () => {
-        render(
-            <QueryClientProvider client={new QueryClient()}>
-                <AppRunningRow sessionId={null} />
-            </QueryClientProvider>
-        )
-        await wait(20)
-        expect(screen.queryByTestId('app-running-row')).toBeNull()
-        expect(sessionAPI.getSessionPreviewPort).not.toHaveBeenCalled()
     })
 })

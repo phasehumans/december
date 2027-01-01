@@ -409,7 +409,7 @@ const press = (
 }
 
 describe('Alt 1 to 6 open the tabs of the workspace (WK1-B)', () => {
-    test('the tabs in their order; the sixth is always Pull requests (T1-A)', () => {
+    test('the tabs in their order; the sixth is Pull requests, when there is one (P1-A)', () => {
         renderMainContent()
         expect(activeTab()).toBe('Changes')
         expect(press('Digit3', { altKey: true }).defaultPrevented).toBe(true)
@@ -418,11 +418,15 @@ describe('Alt 1 to 6 open the tabs of the workspace (WK1-B)', () => {
         expect(activeTab()).toBe('Terminal')
         press('Digit2', { altKey: true })
         expect(activeTab()).toBe('Artifacts')
-        // no pull request: the sixth tab is still there
+        // no pull request: no sixth tab
+        expect(press('Digit6', { altKey: true }).defaultPrevented).toBe(false)
+        expect(activeTab()).toBe('Artifacts')
+        act(() => useAppStore.setState({ pullRequest: { prNumber: 12, state: 'open' } }))
         expect(press('Digit6', { altKey: true }).defaultPrevented).toBe(true)
         expect(activeTab()).toBe('Pull requests')
         press('Digit1', { altKey: true })
         expect(activeTab()).toBe('Changes')
+        act(() => useAppStore.setState({ pullRequest: null }))
     })
 
     test('only Alt and the number: not a plain number, not with Ctrl or Shift, not 7, not a held key', () => {
@@ -672,12 +676,16 @@ describe('Ctrl \\ and the divider on the workspace screen (WK1-B, WK2-B, MO11-B)
         expect(press('Digit5', { altKey: true }).defaultPrevented).toBe(true)
         expect(isPanelShown()).toBe(true)
         expect(activeTab()).toBe('Terminal')
-        // no pull request: Alt 6 still opens the Pull requests tab (T1-A)
+        // P1-A: no pull request, no sixth tab: the panel stays hidden
         press('Backslash', { ctrlKey: true })
         await waitForLeave()
+        expect(press('Digit6', { altKey: true }).defaultPrevented).toBe(false)
+        expect(panel()).toBeNull()
+        act(() => useAppStore.setState({ pullRequest: { prNumber: 12, state: 'open' } }))
         expect(press('Digit6', { altKey: true }).defaultPrevented).toBe(true)
         expect(isPanelShown()).toBe(true)
         expect(activeTab()).toBe('Pull requests')
+        act(() => useAppStore.setState({ pullRequest: null }))
     })
 
     test('Alt and a number while the panel still leaves opens a new panel on that tab', () => {
