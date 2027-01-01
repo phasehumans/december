@@ -189,7 +189,7 @@ const Sidebar: React.FC<
                 <div className="relative flex items-center justify-center">
                     <Icons.Folder className="w-[17px] h-[17px]" />
                     {hasActiveRunningSessions && (
-                        <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-[#4ADE80] border border-[#191919]" />
+                        <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-ok border border-[#191919]" />
                     )}
                 </div>
             ),

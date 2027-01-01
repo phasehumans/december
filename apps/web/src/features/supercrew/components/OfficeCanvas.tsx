@@ -241,7 +241,7 @@ export const OfficeCanvas: React.FC<{
                             className={cn(
                                 'rounded-full',
                                 scale ? 'h-1 w-1' : 'h-[5px] w-[5px]',
-                                DOT[role] ?? 'bg-[#4ADE80]'
+                                DOT[role] ?? 'bg-ok'
                             )}
                         />
                         {LABEL_TEXT[role]}

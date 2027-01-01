@@ -114,7 +114,7 @@ export const Tag: React.FC<{ tone?: 'warn' | 'ok' | 'plain'; children: React.Rea
         className={cn(
             'inline-flex items-center rounded-md px-1.5 py-0.5 text-[11.5px]',
             tone === 'warn' && 'bg-[#E5B567]/10 text-[#E5B567]',
-            tone === 'ok' && 'bg-[#4ADE80]/10 text-[#4ADE80]',
+            tone === 'ok' && 'bg-ok/10 text-ok',
             tone === 'plain' && 'bg-[#262625] text-[#9A9998]'
         )}
     >

@@ -357,7 +357,7 @@ describe('the copy button (MO4)', () => {
         expect(button.getAttribute('aria-label')).toBe('Copied')
         // your change: white, not green
         expect(button.className).toContain('text-white')
-        expect(button.className).not.toMatch(/4ADE80|green/)
+        expect(button.className).not.toMatch(/-ok\b|green/)
         // no toast
         expect(document.body.textContent).toBe('')
 
@@ -665,7 +665,7 @@ describe('the row of a running app (LH1-E)', () => {
         const row = await screen.findByTestId('app-running-row')
         expect(screen.getAllByTestId('app-running-row')).toHaveLength(1)
         expect(row.textContent).toBe('App running on :3000 · Open ↗')
-        expect(row.querySelector('[aria-hidden="true"]')?.className).toContain('bg-[#4ADE80]')
+        expect(row.querySelector('[aria-hidden="true"]')?.className).toContain('bg-ok')
         expect(screen.getByText(':3000').className).toContain('font-mono')
         const open = screen.getByRole('link', { name: 'Open ↗' })
         expect(open.getAttribute('href')).toBe('https://3000-abc.e2b.dev/')

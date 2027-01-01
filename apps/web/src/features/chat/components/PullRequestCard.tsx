@@ -159,12 +159,8 @@ const FactsLine: React.FC<{ pullRequest: ChatPullRequest }> = ({ pullRequest }) 
             {files !== undefined && hasCounts && ' '}
             {hasCounts && (
                 <>
-                    <span className="font-mono text-[12px] font-medium text-[#4ADE80]">
-                        +{additions}
-                    </span>{' '}
-                    <span className="font-mono text-[12px] font-medium text-[#F87171]">
-                        -{deletions}
-                    </span>
+                    <span className="font-mono text-[12px] text-ok">+{additions}</span>{' '}
+                    <span className="font-mono text-[12px] text-[#F87171]">-{deletions}</span>
                 </>
             )}
         </div>

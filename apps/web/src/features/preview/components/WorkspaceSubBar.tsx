@@ -5,7 +5,7 @@ import { cn } from '@/shared/lib/utils'
 export type SubBarStatus = 'live' | 'waiting' | 'off' | 'error'
 
 const DOT_COLOURS: Record<SubBarStatus, string> = {
-    live: 'bg-[#4ADE80]',
+    live: 'bg-ok',
     waiting: 'bg-[#8E8D8C]',
     off: 'bg-[#5E5D5C]',
     error: 'bg-[#F87171]',

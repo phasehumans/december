@@ -28,6 +28,7 @@
         "./repository-setup": "./src/repository-setup.ts",
         "./machine": "./src/machine.ts",
         "./credit-fee": "./src/credit-fee.ts",
+        "./thought": "./src/thought-sentence.ts",
         "./plugin-files": "./src/plugin-files.generated.ts"
     },
     "private": true,

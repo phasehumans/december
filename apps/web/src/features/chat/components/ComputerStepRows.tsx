@@ -140,10 +140,41 @@ const usePictureSteps = (
     return { shown, isPending }
 }
 
-const POPOVER_WIDTH = 200
-const PICTURE_HEIGHT = 150
-const POPOVER_HEIGHT = PICTURE_HEIGHT + 30
+/** H1-B: as wide as the small Computer window */
+const POPOVER_WIDTH = 420
+/** the border and padding on both sides of the picture */
+const POPOVER_FRAME = 12
+/** the frame and the line of words under the picture */
+const POPOVER_EXTRA = 34
+const POPOVER_GAP = 4
+const WINDOW_EDGE = 8
 const HOVER_DELAY_MS = 120
+
+/**
+ * Where the large picture goes: under the small one, or over it when there is more room. In a
+ * low or narrow window it gets smaller, so it never covers the small picture under the mouse.
+ */
+export const stepPicturePlace = (
+    rect: { top: number; bottom: number; left: number },
+    viewport: { width: number; height: number }
+) => {
+    const width = Math.min(POPOVER_WIDTH, viewport.width - 2 * WINDOW_EDGE)
+    const fullHeight = ((width - POPOVER_FRAME) * 3) / 4
+    const roomBelow = viewport.height - rect.bottom - POPOVER_GAP - WINDOW_EDGE
+    const roomAbove = rect.top - POPOVER_GAP - WINDOW_EDGE
+    const isBelow = roomBelow >= fullHeight + POPOVER_EXTRA || roomBelow >= roomAbove
+    const room = (isBelow ? roomBelow : roomAbove) - POPOVER_EXTRA
+    const pictureHeight = Math.round(Math.max(0, Math.min(fullHeight, room)))
+    const shownWidth = Math.round((pictureHeight * 4) / 3) + POPOVER_FRAME
+    return {
+        top: isBelow
+            ? rect.bottom + POPOVER_GAP
+            : rect.top - POPOVER_GAP - POPOVER_EXTRA - pictureHeight,
+        left: Math.max(WINDOW_EDGE, Math.min(rect.left, viewport.width - shownWidth - WINDOW_EDGE)),
+        width: shownWidth,
+        pictureHeight,
+    }
+}
 
 /** the large picture of one step and its time, beside the hovered small one */
 const StepPicturePopover: React.FC<{
@@ -152,32 +183,29 @@ const StepPicturePopover: React.FC<{
     toolCallId: string
 }> = ({ anchor, sessionId, toolCallId }) => {
     const { step, picture, isUnknown } = useComputerStepOf(sessionId, toolCallId, true)
-    const [place] = React.useState(() => {
-        const rect = cssRect(anchor)
-        const viewport = viewportSize()
-        const below = rect.bottom + 4
-        const top = below + POPOVER_HEIGHT > viewport.height ? rect.top - 4 - POPOVER_HEIGHT : below
-        const left = Math.max(8, Math.min(rect.left, viewport.width - POPOVER_WIDTH - 8))
-        return { top: Math.max(8, top), left }
-    })
+    const [place] = React.useState(() => stepPicturePlace(cssRect(anchor), viewportSize()))
     if (isUnknown || typeof document === 'undefined') return null
     return createPortal(
         <div
             role="tooltip"
             data-testid="computer-step-popover"
             // MO6: the picture fades in and rises 6 px in 120 ms
-            className="fixed z-[200] w-[200px] rounded-[8px] border border-[#333] bg-[#1E1E1E] p-[5px] shadow-[0_10px_24px_rgba(0,0,0,0.65)] pointer-events-none font-sans animate-step-picture-in"
-            style={{ top: place.top, left: place.left }}
+            className="fixed z-[200] rounded-[8px] border border-[#333] bg-[#1E1E1E] p-[5px] shadow-[0_10px_24px_rgba(0,0,0,0.65)] pointer-events-none font-sans animate-step-picture-in"
+            style={{ top: place.top, left: place.left, width: place.width }}
         >
             {picture ? (
                 <img
                     src={picture}
                     alt=""
                     data-testid="computer-step-picture"
-                    className="block h-[150px] w-full rounded-[5px] bg-white object-contain"
+                    className="block w-full rounded-[5px] bg-white object-contain"
+                    style={{ height: place.pictureHeight }}
                 />
             ) : picture === undefined ? (
-                <div className="h-[150px] w-full rounded-[5px] bg-[#262626] motion-safe:animate-pulse" />
+                <div
+                    className="w-full rounded-[5px] bg-[#262626] motion-safe:animate-pulse"
+                    style={{ height: place.pictureHeight }}
+                />
             ) : null}
             <div className="px-[2px] pt-[4px] text-[11px] text-[#8E8D8C]">
                 {step ? `${stepClock(step.at)} · ` : ''}click to open in Computer

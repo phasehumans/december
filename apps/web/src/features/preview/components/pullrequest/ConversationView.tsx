@@ -56,7 +56,7 @@ const EVENT_WORDS: Record<PrTimelineEvent, string> = {
 const EVENT_DOTS: Partial<Record<PrTimelineEvent, string>> = {
     merged: 'bg-[#C084FC]',
     closed: 'bg-[#F87171]',
-    reopened: 'bg-[#4ADE80]',
+    reopened: 'bg-ok',
 }
 
 const cardHeadClass =
@@ -163,7 +163,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                             <Name className="text-[#EDEDEF]">{actorName(item.author)}</Name>
                             <span
                                 className={cn(
-                                    item.state === 'approved' && 'text-[#4ADE80]',
+                                    item.state === 'approved' && 'text-ok',
                                     item.state === 'changes_requested' && 'text-[#F87171]'
                                 )}
                             >

@@ -150,7 +150,7 @@ const CountUp: React.FC<{ value: number; sign: '+' | '-'; reduced: boolean }> = 
         return () => cancelAnimationFrame(frame)
     }, [value, reduced])
     return (
-        <span className={sign === '+' ? 'text-[#4ADE80]' : 'text-[#F87171]'}>
+        <span className={sign === '+' ? 'text-ok' : 'text-[#F87171]'}>
             {sign}
             {shown}
         </span>
@@ -197,7 +197,7 @@ const Output: React.FC<{ lines: NonNullable<WorkStep['output']> }> = ({ lines })
     <div className="my-[3px] ml-[13px] whitespace-pre rounded-[7px] border border-[#222225] bg-[#101010] px-2 py-1.5 font-mono text-[10.5px] leading-[1.5] text-[#A1A09F]">
         {lines.map(([mark, text], i) => (
             <div key={i}>
-                {mark === 'ok' && <span className="text-[#4ADE80]">✓ </span>}
+                {mark === 'ok' && <span className="text-ok">✓ </span>}
                 {mark === 'fail' && <span className="text-[#F87171]">✗ </span>}
                 {text}
             </div>

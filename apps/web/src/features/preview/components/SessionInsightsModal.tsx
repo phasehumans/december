@@ -56,7 +56,7 @@ export interface Row {
 const statusOf = (session: BackendSession): { word: string; dot: string | null } => {
     const state = sessionRunState(session)
     if (state === 'needs-answer') return { word: 'Needs answer', dot: 'bg-[#E5B567]' }
-    if (state === 'running') return { word: 'Running', dot: 'bg-[#4ADE80]' }
+    if (state === 'running') return { word: 'Running', dot: 'bg-ok' }
     if (state === 'starting') return { word: 'Starting', dot: 'bg-[#E5B567]' }
     if (session.vmStatus === 'FAILED') return { word: 'Failed', dot: 'bg-[#F87171]' }
     return { word: 'Idle', dot: null }
@@ -273,7 +273,7 @@ export const SessionInsightsModal: React.FC<SessionInsightsModalProps> = ({
                     value: (
                         <>
                             {changes.files} {changes.files === 1 ? 'file' : 'files'}{' '}
-                            <span className="font-mono text-[#4ADE80]">+{changes.added}</span>{' '}
+                            <span className="font-mono text-ok">+{changes.added}</span>{' '}
                             <span className="font-mono text-[#F87171]">-{changes.removed}</span>
                         </>
                     ),

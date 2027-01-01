@@ -43,7 +43,7 @@ import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
 const STATE_TAG_CLASS: Record<PullRequestState, string> = {
-    open: 'bg-[#4ADE80]/10 text-[#4ADE80]',
+    open: 'bg-ok/10 text-ok',
     draft: 'bg-[#262626] text-[#8F8E8D]',
     merged: 'bg-[#C084FC]/[0.12] text-[#C084FC]',
     closed: 'bg-[#F87171]/10 text-[#F87171]',
@@ -108,7 +108,7 @@ const PullRequestMeta: React.FC<{
             <>
                 <MetaDot />
                 <span className="shrink-0 font-mono text-[11.5px]">
-                    <span className="text-[#4ADE80]/80">+{row.additions}</span>{' '}
+                    <span className="text-ok/80">+{row.additions}</span>{' '}
                     <span className="text-[#F87171]/80">-{row.deletions}</span>
                 </span>
             </>

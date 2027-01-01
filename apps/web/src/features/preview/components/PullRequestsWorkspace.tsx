@@ -248,7 +248,7 @@ const PullRequestRow: React.FC<{ pullRequest: any; onOpen: () => void }> = ({
             </span>
             {hasLineCounts && (
                 <span className="shrink-0 font-mono text-[12px]">
-                    <span className="text-[#4ADE80]">+{diffSummary.additions}</span>{' '}
+                    <span className="text-ok">+{diffSummary.additions}</span>{' '}
                     <span className="text-[#F87171]">-{diffSummary.deletions}</span>
                 </span>
             )}
@@ -435,7 +435,7 @@ const PullRequestSummary: React.FC<{
                         <span
                             className={cn(
                                 'font-medium',
-                                isOpen && 'text-[#4ADE80]',
+                                isOpen && 'text-ok',
                                 isMerged && 'text-[#C084FC]',
                                 isClosed && 'text-[#F87171]'
                             )}
@@ -460,7 +460,7 @@ const PullRequestSummary: React.FC<{
                                 </span>
                                 {hasLineCounts && (
                                     <span className="flex items-center gap-2 font-mono text-[12px]">
-                                        <span className="text-[#4ADE80]">+{additions}</span>
+                                        <span className="text-ok">+{additions}</span>
                                         <span className="text-[#F87171]">-{deletions}</span>
                                     </span>
                                 )}
@@ -471,7 +471,7 @@ const PullRequestSummary: React.FC<{
                                 <span className="text-[#D6D5D4]">Checks</span>
                                 <span
                                     className={cn(
-                                        ciStatus === 'passing' && 'text-[#4ADE80]',
+                                        ciStatus === 'passing' && 'text-ok',
                                         ciStatus === 'pending' && 'text-[#8E8D8C]',
                                         ciStatus === 'failed' && 'text-[#F87171]'
                                     )}

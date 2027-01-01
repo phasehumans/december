@@ -159,8 +159,8 @@ const StepRow: React.FC<StepRowProps> = ({
                 </span>
             )}
             {counts && (
-                <span className="flex shrink-0 items-center gap-[6px] font-mono text-[13px] font-medium">
-                    {counts.showAdded && <span className="text-[#4ADE80]">+{counts.added}</span>}
+                <span className="flex shrink-0 items-center gap-[6px] font-mono text-[13px]">
+                    {counts.showAdded && <span className="text-ok">+{counts.added}</span>}
                     {counts.showRemoved && (
                         <span className="text-[#F87171]">-{counts.removed}</span>
                     )}

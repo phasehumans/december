@@ -548,7 +548,7 @@ export const ChangesWorkspace: React.FC<{
                 <span className="font-medium text-[#EDEDEF]">
                     {fileDiffs.length} {fileDiffs.length === 1 ? 'file' : 'files'}
                 </span>
-                <span className="font-mono text-[#4ADE80]">+{totals.additions}</span>
+                <span className="font-mono text-ok">+{totals.additions}</span>
                 <span className="font-mono text-[#F87171]">-{totals.deletions}</span>
                 {sessionId && viewedCount > 0 && (
                     <span data-testid="viewed-count" className="truncate">
@@ -755,7 +755,7 @@ export const ChangesWorkspace: React.FC<{
                                             {changedLines > 0 && (
                                                 <>
                                                     {file.additions > 0 && (
-                                                        <span className="text-[#4ADE80]">
+                                                        <span className="text-ok">
                                                             +{file.additions}
                                                         </span>
                                                     )}

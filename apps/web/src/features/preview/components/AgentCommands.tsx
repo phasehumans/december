@@ -55,7 +55,7 @@ export const useAgentCommands = (): AgentCommand[] => {
 
 const PROMPT_TONE: Record<CommandBlock['status'], string> = {
     running: 'text-[#8E8D8C]',
-    success: 'text-[#4ADE80]',
+    success: 'text-ok',
     error: 'text-[#F87171]',
 }
 

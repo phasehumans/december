@@ -692,9 +692,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
             aria-label={mobileRunState === 'running' ? 'Running' : 'Needs answer'}
             className={cn(
                 'w-1.5 h-1.5 rounded-full shrink-0',
-                mobileRunState === 'running'
-                    ? 'bg-[#4ADE80] motion-safe:animate-pulse'
-                    : 'bg-[#E5B567]'
+                mobileRunState === 'running' ? 'bg-ok motion-safe:animate-pulse' : 'bg-[#E5B567]'
             )}
         />
     )

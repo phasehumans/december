@@ -50,7 +50,7 @@ export const AppRunningRow: React.FC<{ sessionId?: string | null }> = ({ session
                 <div key={port} data-testid="app-running-row" className={`${ROW} pl-1`}>
                     <span
                         aria-hidden="true"
-                        className="h-[6px] w-[6px] shrink-0 rounded-full bg-[#4ADE80]"
+                        className="h-[6px] w-[6px] shrink-0 rounded-full bg-ok"
                     />
                     <span className="truncate">
                         App running on <span className="font-mono text-[12.5px]">:{port}</span>

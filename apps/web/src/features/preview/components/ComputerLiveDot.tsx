@@ -5,6 +5,6 @@ export const ComputerLiveDot: React.FC = () => (
     <span
         data-testid="computer-live-dot"
         aria-label="In use"
-        className="pointer-events-none h-[6px] w-[6px] shrink-0 rounded-full bg-[#4ADE80]"
+        className="pointer-events-none h-[6px] w-[6px] shrink-0 rounded-full bg-ok"
     />
 )

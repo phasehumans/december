@@ -107,7 +107,7 @@ export const CrewFace: React.FC<{
             />
             {waving && (
                 <span className="pointer-events-none absolute -top-3 left-1/2 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full bg-[#171717] px-[7px] text-[10.5px] font-medium leading-[16px] text-[#EDEDEF]">
-                    <span className="h-[5px] w-[5px] rounded-full bg-[#4ADE80]" />
+                    <span className="h-[5px] w-[5px] rounded-full bg-ok" />
                     {CREW.find(({ name }) => ROLE_OF[name] === role)?.name}
                 </span>
             )}

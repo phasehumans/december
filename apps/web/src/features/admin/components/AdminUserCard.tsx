@@ -291,7 +291,7 @@ const Card: React.FC<{ user: AdminUserDetails }> = ({ user }) => {
                     <Field label="Merged">{prs.merged}</Field>
                     <Field label="Closed">{prs.closed}</Field>
                     <Field label="Lines">
-                        <span className="text-[#4ADE80]">+{prs.additions.toLocaleString()}</span>{' '}
+                        <span className="text-ok">+{prs.additions.toLocaleString()}</span>{' '}
                         <span className="text-[#F87171]">-{prs.deletions.toLocaleString()}</span>
                     </Field>
                 </Block>

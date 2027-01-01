@@ -7,7 +7,7 @@ import { cn } from '@/shared/lib/utils'
 // green, amber and red are the one status palette of the app (Q1-A)
 export const CHART_COLORS = {
     blue: '#87B2F4',
-    green: '#4ADE80',
+    green: 'var(--color-ok)',
     amber: '#E5B567',
     red: '#F87171',
     grey: '#6B6A68',
@@ -31,7 +31,7 @@ export const StatusDot: React.FC<{ status: 'ok' | 'warn' | 'down'; className?: s
         aria-label={status}
         className={cn(
             'inline-block w-2 h-2 rounded-full shrink-0',
-            status === 'ok' && 'bg-[#4ADE80]',
+            status === 'ok' && 'bg-ok',
             status === 'warn' && 'bg-[#E5B567]',
             status === 'down' && 'bg-[#F87171]',
             className

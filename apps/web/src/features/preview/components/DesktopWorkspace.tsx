@@ -1591,7 +1591,7 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
         if (look.lineTone === 'red') nowDot = 'bg-[#F87171]'
     } else if (isConnected) {
         nowText = pointer?.label || agent.lastStep?.label || (agent.onScreen ? 'Working' : 'Ready')
-        if (agent.onScreen) nowDot = 'bg-[#4ADE80] motion-safe:animate-pulse'
+        if (agent.onScreen) nowDot = 'bg-ok motion-safe:animate-pulse'
     }
     const line = !isPhoneFullScreen && (
         <div
@@ -1657,15 +1657,15 @@ const DesktopWorkspaceView: React.FC<DesktopWorkspaceProps> = ({
             ) : isConnected ? (
                 <span
                     data-testid="computer-live"
-                    className="inline-flex shrink-0 items-center gap-1.5 px-1 text-[12px] font-medium text-[#4ADE80]"
+                    className="inline-flex shrink-0 items-center gap-1.5 px-1 text-[12px] text-ok"
                 >
-                    <i aria-hidden className="block h-1.5 w-1.5 rounded-full bg-[#4ADE80]" />
+                    <i aria-hidden className="block h-1.5 w-1.5 rounded-full bg-ok" />
                     Live
                 </span>
             ) : isStream ? (
                 <span
                     data-testid="computer-not-live"
-                    className="inline-flex shrink-0 items-center gap-1.5 px-1 text-[12px] font-medium text-[#8E8D8C]"
+                    className="inline-flex shrink-0 items-center gap-1.5 px-1 text-[12px] text-[#8E8D8C]"
                 >
                     <i aria-hidden className="block h-1.5 w-1.5 rounded-full bg-[#5E5D5C]" />
                     Not live

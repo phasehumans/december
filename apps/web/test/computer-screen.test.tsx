@@ -2524,7 +2524,7 @@ describe('LH1-B: the port chips in the bar', () => {
         expect(chip.textContent).toBe('Port: 3000')
         // R1-A: the arrow is an icon, not a text character
         expect(chip.querySelector('svg')).not.toBeNull()
-        expect(chip.innerHTML).not.toContain('4ADE80')
+        expect(chip.innerHTML).not.toContain('bg-ok')
         expect(chip.querySelector('i')).toBeNull()
         fireEvent.click(chip)
         expect(open.mock.calls[0]).toEqual([

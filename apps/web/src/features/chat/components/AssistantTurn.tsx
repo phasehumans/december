@@ -280,12 +280,8 @@ const TurnOverview: React.FC<{
                     <span>
                         {summary.files} {summary.files === 1 ? 'file' : 'files'} changed
                     </span>
-                    <span className="font-mono text-[12px] font-medium text-[#4ADE80]">
-                        +{added}
-                    </span>
-                    <span className="font-mono text-[12px] font-medium text-[#F87171]">
-                        -{removed}
-                    </span>
+                    <span className="font-mono text-[12px] text-ok">+{added}</span>
+                    <span className="font-mono text-[12px] text-[#F87171]">-{removed}</span>
                     <span className="flex-1" />
                     <button
                         type="button"

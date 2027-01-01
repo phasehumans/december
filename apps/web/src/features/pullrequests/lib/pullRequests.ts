@@ -140,7 +140,7 @@ export const GIT_HOST_LABELS: Record<PullRequestRow['gitProvider'], string> = {
 }
 
 export const PULL_REQUEST_STATE_CLASS: Record<PullRequestState, string> = {
-    open: 'text-[#4ADE80]',
+    open: 'text-ok',
     draft: 'text-[#8F8E8D]',
     merged: 'text-[#C084FC]',
     closed: 'text-[#F87171]',

@@ -17,7 +17,7 @@ const ConnectedCheck: React.FC<{ isDrawn: boolean }> = ({ isDrawn }) => (
         strokeWidth="2"
         strokeLinecap="round"
         strokeLinejoin="round"
-        className="text-[#4ADE80]"
+        className="text-ok"
         role="img"
         aria-label="Connected"
     >

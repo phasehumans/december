@@ -9,6 +9,9 @@
     --color-text-main: #e8e8e6; /* Off-white for better contrast on warm dark */
     --color-text-muted: #a09f9d;
     --color-accent: #ffffff;
+    /* the one green of the app: added lines, running, passed. as bright as the red (#F87171),
+       so neither stands out (G1-C) */
+    --color-ok: #3fb950;
 
     --font-sans: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;

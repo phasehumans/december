@@ -84,7 +84,7 @@ const reviewersOf = (
 }
 
 const REVIEWER_WORDS: Record<PrReviewState, { text: string; className: string }> = {
-    approved: { text: 'Approved', className: 'text-[#4ADE80]' },
+    approved: { text: 'Approved', className: 'text-ok' },
     changes_requested: { text: 'Changes requested', className: 'text-[#F87171]' },
     commented: { text: 'Commented', className: 'text-[#8E8D8C]' },
     dismissed: { text: 'Dismissed', className: 'text-[#8E8D8C]' },

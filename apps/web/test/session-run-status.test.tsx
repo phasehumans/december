@@ -354,9 +354,9 @@ describe('the phone menu sheet rows (R1)', () => {
         const asking = (await screen.findByText('Asking session')).closest('button')!
         expect(within(asking).getByText('Needs answer')).toBeDefined()
         // needs answer wins: no running dot on that row
-        expect(asking.querySelector('.bg-\\[\\#4ADE80\\]')).toBeNull()
+        expect(asking.querySelector('.bg-ok')).toBeNull()
         const busy = screen.getByText('Busy session').closest('button')!
         expect(within(busy).queryByText('Needs answer')).toBeNull()
-        expect(busy.querySelector('.bg-\\[\\#4ADE80\\]')).not.toBeNull()
+        expect(busy.querySelector('.bg-ok')).not.toBeNull()
     })
 })

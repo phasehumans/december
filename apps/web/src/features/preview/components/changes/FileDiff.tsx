@@ -212,7 +212,7 @@ const stepButtonClass =
 const rowTone = (line: DiffLine, selected: boolean, marked = false) => {
     const tone =
         line.type === 'added'
-            ? { bg: 'bg-[#1D3027]', bar: 'bg-[#4ADE80]' }
+            ? { bg: 'bg-[#1D3027]', bar: 'bg-ok' }
             : line.type === 'deleted'
               ? { bg: 'bg-[#382222]', bar: 'bg-[#F87171]' }
               : { bg: 'bg-[#1F1F1F]', bar: 'bg-transparent' }

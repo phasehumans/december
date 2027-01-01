@@ -1,13 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import {
-    ActivityTracker,
-    activitySentence,
-    formatElapsed,
-    latestThoughtSentence,
-    parseRetryStatus,
-    thoughtTopic,
-} from '../src/features/chat/lib/activity'
+import { ActivityTracker, formatElapsed, parseRetryStatus } from '../src/features/chat/lib/activity'
 
 import type { MessageBlock } from '../src/features/chat/types'
 
@@ -29,29 +22,6 @@ const running = (toolName: string, toolInput: Record<string, unknown>): MessageB
 })
 
 describe('the live line words, as the CLI says them', () => {
-    test('a thought topic comes from its newest bold header, as an -ing phrase', () => {
-        expect(thoughtTopic('**Check the limiter options**\nsome text')).toBe(
-            'checking the limiter options'
-        )
-        expect(thoughtTopic('**API keys** then')).toBe('API keys')
-        expect(thoughtTopic('no header here')).toBe('')
-        expect(activitySentence('thinking', 'checking the limiter options')).toBe(
-            'Checking the limiter options'
-        )
-        expect(activitySentence('thinking', 'the env value')).toBe('Thinking about the env value')
-    })
-
-    test('the latest thought sentence is the last complete one, without markdown', () => {
-        expect(
-            latestThoughtSentence(
-                '**Plan**\nOther routes pass windowMs from env. The value is a string. It is'
-            )
-        ).toBe('The value is a string')
-        expect(latestThoughtSentence('- windowMs comes from env as a string')).toBe(
-            'windowMs comes from env as a string'
-        )
-    })
-
     test('retry status messages give the reason, the countdown and the attempt', () => {
         expect(
             parseRetryStatus('Opus rate limit hit. Retrying in 4s... (attempt 2/5)\n', T0)
@@ -224,36 +194,54 @@ describe('the live line states', () => {
         expect(view.sentence).toBe('Compacting the conversation')
     })
 
-    test('while thinking, the topic is the sentence and the latest thought sits under it', () => {
+    const thought = (content: string): MessageBlock[] => [
+        { type: 'thinking', content, isStreaming: true },
+    ]
+
+    test('while thinking, the newest complete sentence is the line, with no time (T1-B)', () => {
         const tracker = new ActivityTracker()
-        const thought = (content: string): MessageBlock[] => [
-            { type: 'thinking', content, isStreaming: true },
-        ]
-        const first = tracker.view(
-            { blocks: thought('**The env value**\nwindowMs comes from env as a string.') },
-            times(4000)
-        )
-        expect(first.sentence).toBe('Thinking about the env value')
-        expect(first.thought).toBe('windowMs comes from env as a string')
+        const start = '**The env value**\nwindowMs comes from env as a string. '
+        const first = tracker.view({ blocks: thought(start) }, times(4000))
+        expect(first.sentence).toBe('windowMs comes from env as a string')
+        expect(first.isThought).toBe(true)
+        expect(first.meta).toBe('')
         // a newer sentence waits 2.5s before it replaces the shown one
-        const soon = tracker.view(
-            {
-                blocks: thought(
-                    '**The env value**\nwindowMs comes from env as a string. Number() fixes it.'
-                ),
-            },
-            times(5000)
+        const blocks = thought(`${start}Number() fixes it. `)
+        expect(tracker.view({ blocks }, times(5000)).sentence).toBe(
+            'windowMs comes from env as a string'
         )
-        expect(soon.thought).toBe('windowMs comes from env as a string')
-        const later = tracker.view(
-            {
-                blocks: thought(
-                    '**The env value**\nwindowMs comes from env as a string. Number() fixes it.'
-                ),
-            },
-            times(7000)
+        expect(tracker.view({ blocks }, times(7000)).sentence).toBe('Number() fixes it')
+        // a step takes the line back, with its time
+        const step = tracker.view(
+            { blocks: [running('write_file', { path: 'src/env.ts' })] },
+            times(8000)
         )
-        expect(later.thought).toBe('Number() fixes it')
+        expect(step.sentence).toBe('Editing src/env.ts')
+        expect(step.isThought).toBe(false)
+        expect(step.meta).toBe('8s')
+    })
+
+    test('a file name does not cut a thought in half', () => {
+        const tracker = new ActivityTracker()
+        const text = 'I will pass them to column() in board.ts and filter before the sort.'
+        // the last dot can still be the middle of a file name
+        const open = tracker.view({ blocks: thought(text) }, times(4000))
+        expect(open.sentence).toBe('Thinking')
+        expect(open.meta).toBe('4s')
+        // the text has stopped: the sentence is complete
+        expect(tracker.view({ blocks: thought(text) }, times(5000)).sentence).toBe(
+            'I will pass them to column() in board.ts and filter before the sort'
+        )
+    })
+
+    test('a silent provider goes before an old thought', () => {
+        const tracker = new ActivityTracker()
+        const blocks = thought('The token is read too early. ')
+        expect(tracker.view({ blocks }, times(4000)).isThought).toBe(true)
+        const silent = tracker.view({ blocks }, times(30_000, { lastActivityAt: T0 + 4000 }))
+        expect(silent.sentence).toBe('Still waiting on the provider')
+        expect(silent.isThought).toBe(false)
+        expect(silent.meta).toBe('30s · no response for 26s')
     })
 
     test('a run this tab does not stream shows a plain working line without slow states', () => {
@@ -292,13 +280,13 @@ describe('the live line while the model writes a tool call', () => {
                 blocks: [
                     {
                         type: 'text',
-                        content: '<think>**Check the env value**\nwindowMs is a string.',
+                        content: '<think>**Check the env value**\nwindowMs is a string. It',
                     },
                 ],
             },
             times(4000)
         )
-        expect(view.sentence).toBe('Checking the env value')
-        expect(view.thought).toBe('windowMs is a string')
+        expect(view.sentence).toBe('windowMs is a string')
+        expect(view.isThought).toBe(true)
     })
 })

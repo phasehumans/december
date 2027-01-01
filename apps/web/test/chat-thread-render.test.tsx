@@ -410,7 +410,7 @@ describe('the chat while December works', () => {
         expect(screen.getByText(/Worked/)).not.toBeNull()
     })
 
-    test('a live thought shows as the topic and the latest sentence, not as a row', () => {
+    test('a live thought is the live line, whole, and not a row (T1-B)', () => {
         const messages: Message[] = [
             user('u1', 'check the types'),
             {
@@ -423,7 +423,7 @@ describe('the chat while December works', () => {
                 blocks: [
                     {
                         type: 'thinking',
-                        content: '**The env value**\nwindowMs comes from env as a string.',
+                        content: '**The env value**\nwindowMs comes from env.ts as a string. So',
                         isStreaming: true,
                         startedAt: Date.now(),
                     },
@@ -432,8 +432,12 @@ describe('the chat while December works', () => {
         ]
         renderThread({ messages, isGenerating: true })
         const live = document.querySelector('[data-live-line]')!
-        expect(live.textContent).toContain('Thinking about the env value…')
-        expect(live.textContent).toContain('windowMs comes from env as a string')
+        expect(live.textContent).toContain('windowMs comes from env.ts as a string…')
+        expect(live.textContent).not.toContain('Thinking')
+        // three lines at most, not one cut line
+        const line = within(live as HTMLElement).getByText(/^windowMs/)
+        expect(line.className).toContain('line-clamp-3')
+        expect(line.className).not.toContain('truncate')
         expect(screen.queryByText(/^Thought/)).toBeNull()
     })
 

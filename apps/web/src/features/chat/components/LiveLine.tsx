@@ -9,6 +9,7 @@ import {
     STAR_STALLED_FRAME_MS,
 } from '@/features/chat/lib/activity'
 import { useReducedMotion } from '@/features/chat/lib/useReducedMotion'
+import { cssRect } from '@/shared/lib/pageZoom'
 import { cn } from '@/shared/lib/utils'
 
 const STAR = '#89B4F8'
@@ -60,7 +61,7 @@ interface LiveLineProps {
 /**
  * The live line at the end of the chat while December works: the breathing star, a sentence
  * with a light moving over it, the time after 3s, and the CLI's slow states. While it thinks,
- * one grey line under it holds the latest thought sentence.
+ * the sentence is the newest sentence of the thought, whole, on up to three lines (T1-B).
  */
 export const LiveLine: React.FC<LiveLineProps> = ({
     blocks,
@@ -113,15 +114,43 @@ export const LiveLine: React.FC<LiveLineProps> = ({
         }
     )
 
+    // the line grows with a longer sentence but does not shrink until the thought ends, so the
+    // chat does not jump up and down
+    const sentenceRef = React.useRef<HTMLSpanElement | null>(null)
+    const thoughtHeightRef = React.useRef(0)
+    React.useLayoutEffect(() => {
+        const el = sentenceRef.current
+        if (!el) return
+        if (!view.isThought) {
+            thoughtHeightRef.current = 0
+            el.style.minHeight = ''
+            return
+        }
+        thoughtHeightRef.current = Math.max(thoughtHeightRef.current, cssRect(el).height)
+        el.style.minHeight = `${thoughtHeightRef.current}px`
+    }, [view.isThought, view.sentence])
+
     return (
         <div data-live-line className="min-w-0 font-sans" role="status" aria-live="polite">
-            <div className="flex min-w-0 items-center gap-2 text-[13.5px] leading-[1.6]">
-                <BreathingStar warn={view.warn || view.still} still={view.still} slow={view.slow} />
+            <div className="flex min-w-0 items-start gap-2 text-[13.5px] leading-[1.6]">
+                {/* as high as one line, so the star stays at the first line of a thought */}
+                <span className="flex h-[1.6em] shrink-0 items-center">
+                    <BreathingStar
+                        warn={view.warn || view.still}
+                        still={view.still}
+                        slow={view.slow}
+                    />
+                </span>
                 {view.still ? (
                     <span className="min-w-0 truncate text-[#D6D5D4]">{view.sentence}</span>
                 ) : (
                     <span
-                        className="live-shimmer min-w-0 truncate"
+                        ref={sentenceRef}
+                        className={cn(
+                            'live-shimmer min-w-0',
+                            view.isThought ? 'line-clamp-3 break-words' : 'truncate'
+                        )}
+                        title={view.isThought ? view.sentence : undefined}
                         style={
                             view.warn
                                 ? ({ '--shimmer-base': WARN } as React.CSSProperties)
@@ -144,7 +173,7 @@ export const LiveLine: React.FC<LiveLineProps> = ({
                 {view.meta && (
                     <span
                         className={cn(
-                            'shrink-0 font-mono text-[12.5px]',
+                            'shrink-0 font-mono text-[12.5px] leading-[21.6px]',
                             view.warn ? 'text-[#A09F9D]' : 'text-[#7B7A79]'
                         )}
                     >
@@ -152,17 +181,6 @@ export const LiveLine: React.FC<LiveLineProps> = ({
                     </span>
                 )}
             </div>
-            {view.thought && (
-                <div
-                    className={cn(
-                        'truncate pl-5 text-[13.5px] leading-[1.6] text-[#8E8D8C]',
-                        'select-text'
-                    )}
-                    title={view.thought}
-                >
-                    {view.thought}
-                </div>
-            )}
         </div>
     )
 }

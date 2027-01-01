@@ -89,7 +89,7 @@ export const LiveNote: React.FC<{ isPhone: boolean }> = ({ isPhone }) => {
                 {!isPhone && <span className="font-medium text-[#EDEDED]">{name} </span>}
                 {text}
             </span>
-            {added && <span className="-ml-0.5 text-[#4ADE80]">+{added}</span>}
+            {added && <span className="-ml-0.5 text-ok">+{added}</span>}
             {removed && <span className="-ml-1 text-[#F87171]">-{removed}</span>}
         </div>
     )

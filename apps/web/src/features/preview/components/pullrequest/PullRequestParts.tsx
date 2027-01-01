@@ -48,7 +48,7 @@ export const Avatar: React.FC<{ actor: PrActor | null | undefined; size?: number
 )
 
 const STATE_WORDS: Record<PrState, { label: string; className: string }> = {
-    open: { label: 'Open', className: 'text-[#4ADE80]' },
+    open: { label: 'Open', className: 'text-ok' },
     merged: { label: 'Merged', className: 'text-[#C084FC]' },
     closed: { label: 'Closed', className: 'text-[#F87171]' },
     draft: { label: 'Draft', className: 'text-[#8E8D8C]' },
@@ -74,7 +74,7 @@ export const BranchChip: React.FC<{ name: string }> = ({ name }) => (
 )
 
 export const OkMark: React.FC<{ className?: string }> = ({ className }) => (
-    <Check aria-hidden="true" className={cn('h-3.5 w-3.5 shrink-0 text-[#4ADE80]', className)} />
+    <Check aria-hidden="true" className={cn('h-3.5 w-3.5 shrink-0 text-ok', className)} />
 )
 
 export const FailMark: React.FC<{ className?: string }> = ({ className }) => (

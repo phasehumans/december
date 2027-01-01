@@ -263,7 +263,7 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
                         <span
                             data-testid="agent-busy-dot"
                             aria-label="Running a command"
-                            className="w-[5px] h-[5px] rounded-full bg-[#4ADE80]"
+                            className="w-[5px] h-[5px] rounded-full bg-ok"
                         />
                     )}
                 </button>
@@ -320,7 +320,7 @@ export const TerminalWorkspace: React.FC<TerminalWorkspaceProps> = ({
                     className={chipClass(openChip?.pid === chip.pid)}
                 >
                     {/* review U1-B: the chips are the processes that run now */}
-                    <span className="w-[5px] h-[5px] rounded-full bg-[#4ADE80] shrink-0" />
+                    <span className="w-[5px] h-[5px] rounded-full bg-ok shrink-0" />
                     {chip.label}
                 </button>
             ))}

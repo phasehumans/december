@@ -1,3 +1,5 @@
+import { newestSentence } from '@december/shared/thought'
+
 import type { MessageBlock } from '@/features/chat/types'
 
 import {
@@ -49,58 +51,11 @@ const STALL_MS = 20_000
 const PROVIDER_WAIT_MS = 8_000
 const LONG_PHASE_MS = 120_000
 const DETAIL_REFRESH_MS = 12_000
-/** the thinking topic and the live thought change at most this often */
-const THOUGHT_DWELL_MS = 2_500
+/** a thought sentence stays at least this long, so it can be read */
+const THOUGHT_HOLD_MS = 2_500
+/** a thought that did not grow for this long has a complete last sentence */
+const THOUGHT_SETTLED_MS = 400
 const SHOW_TIME_AFTER_MS = 3_000
-
-const GERUNDS: Record<string, string> = {
-    check: 'checking',
-    look: 'looking',
-    find: 'finding',
-    read: 'reading',
-    update: 'updating',
-    add: 'adding',
-    fix: 'fixing',
-    make: 'making',
-    see: 'seeing',
-    verify: 'verifying',
-    understand: 'understanding',
-    figure: 'figuring',
-    determine: 'determining',
-    consider: 'considering',
-    write: 'writing',
-    review: 'reviewing',
-    investigate: 'investigating',
-    examine: 'examining',
-    analyze: 'analyzing',
-    explore: 'exploring',
-    search: 'searching',
-    open: 'opening',
-    run: 'running',
-    test: 'testing',
-    move: 'moving',
-    change: 'changing',
-    create: 'creating',
-    remove: 'removing',
-    use: 'using',
-    plan: 'planning',
-    compare: 'comparing',
-    confirm: 'confirming',
-    trace: 'tracing',
-    inspect: 'inspecting',
-    debug: 'debugging',
-    implement: 'implementing',
-    refactor: 'refactoring',
-    identify: 'identifying',
-    locate: 'locating',
-    evaluate: 'evaluating',
-    design: 'designing',
-    map: 'mapping',
-    outline: 'outlining',
-    assess: 'assessing',
-    draft: 'drafting',
-}
-const GERUND_WORDS = new Set(Object.values(GERUNDS))
 
 /** a plain sentence for the phase */
 export const activitySentence = (
@@ -113,11 +68,7 @@ export const activitySentence = (
         case 'starting':
             return detail || 'Starting computer'
         case 'thinking':
-            // a topic that starts with a verb is the sentence itself
-            if (detail && GERUND_WORDS.has(detail.split(' ')[0]!.toLowerCase())) {
-                return detail.charAt(0).toUpperCase() + detail.slice(1)
-            }
-            return detail ? `Thinking about ${detail}` : 'Thinking'
+            return 'Thinking'
         case 'writing':
             return 'Writing the reply'
         case 'exploring':
@@ -173,71 +124,6 @@ export const parseRetryStatus = (
         return { reason: `connecting to ${connect[1]}`, attempt: Number(connect[2]) }
     }
     return null
-}
-
-/**
- * The topic of a thought: its newest bold header, with a leading verb turned into its -ing
- * form. No header gives no topic: a raw sentence does not make a good topic.
- */
-export const thoughtTopic = (content: string): string => {
-    const headers = [...content.matchAll(/\*\*([^*\n]{3,60})\*\*/g)].map((m) =>
-        m[1]!.trim().replace(/[.:]+$/, '')
-    )
-    let topic = headers.length > 0 ? headers[headers.length - 1]! : ''
-    if (!topic) return ''
-    const [first, ...rest] = topic.split(' ')
-    const gerund = GERUNDS[first!.toLowerCase()]
-    if (gerund) topic = [gerund, ...rest].join(' ')
-    // acronyms and names ("TTL", "API") stay as written; an ordinary first word is lowercased
-    if (!/^[A-Z0-9]{2,}/.test(topic)) topic = topic.charAt(0).toLowerCase() + topic.slice(1)
-    return topic.length > 48 ? `${topic.slice(0, 47)}…` : topic
-}
-
-/** a thought without markdown labels, list markers and bold marks, one line per line */
-const formatThought = (raw: string): string => {
-    if (!raw) return ''
-    const cleaned: string[] = []
-    for (const line of raw.split(/\r?\n/)) {
-        let text = line.trim()
-        if (!text) continue
-        text = text
-            .replace(/^[*•-]*\s*\*\*([^*]+)\*\*:?\s*/i, '')
-            .replace(/^#{1,4}\s*([^:\n]+):?\s*/i, '')
-            .replace(
-                /^[*•-]*\s*(?:goal understanding|analysis|next steps|approach|plan|execution plan|thoughts?|reasoning):\s*/i,
-                ''
-            )
-        if (!text) continue
-        text = text.replace(/^[*•-]+\s*/, '').replace(/^\d+[.)]\s*/, '')
-        text = text.replace(/\*\*([^*]+)\*\*/g, '$1').replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, '$1')
-        text = text.trim()
-        if (text) cleaned.push(text)
-    }
-    return cleaned.join('\n')
-}
-
-/**
- * The latest sentence of a live thought, as the model wrote it: the last complete sentence
- * (a line break also ends one); until one is complete, the partial one.
- */
-export const latestThoughtSentence = (raw: string): string => {
-    const lines = formatThought(raw || '')
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter(Boolean)
-    const pieces: { text: string; complete: boolean }[] = []
-    lines.forEach((line, i) => {
-        const parts: string[] = line.match(/[^.!?]+(?:[.!?]+|$)/g) ?? []
-        parts.forEach((part, j) => {
-            const text = part.trim()
-            if (!text) return
-            const lastOfThought = i === lines.length - 1 && j === parts.length - 1
-            pieces.push({ text, complete: /[.!?]$/.test(text) || !lastOfThought })
-        })
-    })
-    const complete = pieces.filter((p) => p.complete && p.text.length >= 8)
-    const latest = complete.length > 0 ? complete[complete.length - 1]! : pieces[pieces.length - 1]
-    return (latest?.text ?? '').replace(/[.:;,]+$/, '').trim()
 }
 
 export const formatElapsed = (ms: number): string => {
@@ -353,7 +239,6 @@ const detectPhase = (input: ActivityInput): DetectedPhase => {
     if (last?.type === 'thinking' && last.isStreaming) {
         return {
             phase: 'thinking',
-            detail: thoughtTopic(last.content || '') || undefined,
             thought: last.content || undefined,
         }
     }
@@ -365,7 +250,6 @@ const detectPhase = (input: ActivityInput): DetectedPhase => {
             if (tail?.type === 'thought' && tail.isStreaming) {
                 return {
                     phase: 'thinking',
-                    detail: thoughtTopic(tail.content) || undefined,
                     thought: tail.content || undefined,
                 }
             }
@@ -392,7 +276,7 @@ interface LiveLineTimes {
 
 /** how long a phase keeps its detail before a new one shows; a start step shows at once */
 const detailDwellMs = (phase: ActivityPhase): number =>
-    phase === 'starting' ? 0 : phase === 'thinking' ? THOUGHT_DWELL_MS : DETAIL_REFRESH_MS
+    phase === 'starting' ? 0 : DETAIL_REFRESH_MS
 
 interface LiveLineView {
     phase: ActivityPhase
@@ -401,8 +285,8 @@ interface LiveLineView {
     reason?: string
     /** the time and slow-state words after the sentence */
     meta: string
-    /** the latest thought sentence, for the line under it */
-    thought?: string
+    /** the sentence is the model's own thought (T1-B): it may take three lines */
+    isThought: boolean
     /** the star and the sentence in the warning colour (a stall, a retry, a question) */
     warn: boolean
     /** the star stands still (a question waits for the user) */
@@ -413,23 +297,52 @@ interface LiveLineView {
 
 /**
  * Keeps the phase start and the detail latch between renders, so the sentence only changes
- * on a phase change, every 12s, or every 2.5s while thinking; the thought line every 2.5s.
+ * on a phase change or every 12s, and a thought sentence every 2.5s.
  */
 export class ActivityTracker {
     private phase: ActivityPhase | null = null
     private phaseSince = 0
     private detail: string | undefined
     private detailSince = 0
-    private thought: string | undefined
+    private thought = ''
     private thoughtSince = 0
+    /** the live thought as last read, so its text is only split when it changes */
+    private thoughtSeen: { content: string; at: number; settled: boolean } | null = null
+    private newestThought = ''
 
     reset(): void {
         this.phase = null
         this.phaseSince = 0
         this.detail = undefined
         this.detailSince = 0
-        this.thought = undefined
+        this.clearThought()
+    }
+
+    private clearThought(): void {
+        this.thought = ''
         this.thoughtSince = 0
+        this.thoughtSeen = null
+        this.newestThought = ''
+    }
+
+    /** the sentence to show of the live thought: always complete, gone once a step starts */
+    private updateThought(content: string | undefined, now: number): void {
+        if (!content) {
+            this.clearThought()
+            return
+        }
+        const seen = this.thoughtSeen
+        if (!seen || seen.content !== content) {
+            this.thoughtSeen = { content, at: now, settled: false }
+            this.newestThought = newestSentence(content)
+        } else if (!seen.settled && now - seen.at >= THOUGHT_SETTLED_MS) {
+            seen.settled = true
+            this.newestThought = newestSentence(content, true)
+        }
+        if (!this.newestThought || this.newestThought === this.thought) return
+        if (this.thought && now - this.thoughtSince < THOUGHT_HOLD_MS) return
+        this.thought = this.newestThought
+        this.thoughtSince = now
     }
 
     view(input: ActivityInput, times: LiveLineTimes): LiveLineView {
@@ -457,19 +370,7 @@ export class ActivityTracker {
             this.detailSince = now
         }
 
-        const sentenceOfThought =
-            detected.phase === 'thinking' && detected.thought
-                ? latestThoughtSentence(detected.thought)
-                : ''
-        if (!sentenceOfThought) {
-            this.thought = undefined
-        } else if (
-            sentenceOfThought !== this.thought &&
-            (!this.thought || now - this.thoughtSince >= THOUGHT_DWELL_MS)
-        ) {
-            this.thought = sentenceOfThought
-            this.thoughtSince = now
-        }
+        this.updateThought(detected.phase === 'thinking' ? detected.thought : undefined, now)
 
         const phase = detected.phase
         const elapsed = activeMs >= SHOW_TIME_AFTER_MS ? formatElapsed(activeMs) : ''
@@ -479,6 +380,7 @@ export class ActivityTracker {
                 phase,
                 sentence: activitySentence(phase),
                 meta: '',
+                isThought: false,
                 warn: true,
                 still: true,
                 slow: false,
@@ -521,16 +423,17 @@ export class ActivityTracker {
             } else if (now - this.phaseSince >= LONG_PHASE_MS) meta.push('still on it')
         }
 
+        // T1-B: the thought is the sentence, with no time beside it. A provider that went
+        // silent goes first: then the thought is old
+        const isThought = !stalled && Boolean(this.thought)
         return {
             phase,
-            sentence: activitySentence(
-                phase,
-                phase === 'retrying' ? undefined : this.detail,
-                stalled
-            ),
+            sentence: isThought
+                ? this.thought
+                : activitySentence(phase, phase === 'retrying' ? undefined : this.detail, stalled),
             reason: phase === 'retrying' && retry ? retry.reason : undefined,
-            meta: meta.join(' · '),
-            thought: this.thought,
+            meta: isThought ? '' : meta.join(' · '),
+            isThought,
             warn: stalled || phase === 'retrying',
             still: false,
             slow: stalled,

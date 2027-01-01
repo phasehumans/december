@@ -65,7 +65,7 @@ const HunkLine: React.FC<{ line: DiffLine; side: 'LEFT' | 'RIGHT'; highlighted: 
             <span
                 className={cn(
                     'w-[3px] shrink-0',
-                    isAdded ? 'bg-[#4ADE80]' : isDeleted ? 'bg-[#F87171]' : 'bg-transparent'
+                    isAdded ? 'bg-ok' : isDeleted ? 'bg-[#F87171]' : 'bg-transparent'
                 )}
             />
             <span className="w-[40px] shrink-0 select-none pr-2 text-right text-[#6E6D6C]">

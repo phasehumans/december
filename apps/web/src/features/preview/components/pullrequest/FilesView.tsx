@@ -243,7 +243,7 @@ const LineRow: React.FC<{
             <span
                 className={cn(
                     'w-[3px] shrink-0',
-                    isAdded ? 'bg-[#4ADE80]' : isDeleted ? 'bg-[#F87171]' : 'bg-transparent'
+                    isAdded ? 'bg-ok' : isDeleted ? 'bg-[#F87171]' : 'bg-transparent'
                 )}
             />
             {isPhone ? (
@@ -479,9 +479,7 @@ export const FilesView: React.FC<FilesViewProps> = ({
                     </button>
                     <span className="flex shrink-0 items-center gap-1 font-mono text-[12.5px] font-medium">
                         {/* review R11: a zero count is not shown, as in Changes */}
-                        {file.additions > 0 && (
-                            <span className="text-[#4ADE80]">+{file.additions}</span>
-                        )}
+                        {file.additions > 0 && <span className="text-ok">+{file.additions}</span>}
                         {file.deletions > 0 && (
                             <span className="text-[#F87171]">-{file.deletions}</span>
                         )}
@@ -570,7 +568,7 @@ export const FilesView: React.FC<FilesViewProps> = ({
                 <span className="font-medium text-[#EDEDEF]">
                     {files.files.length} {files.files.length === 1 ? 'file' : 'files'}
                 </span>
-                <span className="font-mono text-[#4ADE80]">+{totals.additions}</span>
+                <span className="font-mono text-ok">+{totals.additions}</span>
                 <span className="font-mono text-[#F87171]">-{totals.deletions}</span>
                 {commitSha && (
                     <span className="inline-flex items-center gap-1 rounded-[6px] border border-[#333] py-[1px] pl-2 pr-1 text-[#D6D5D4]">

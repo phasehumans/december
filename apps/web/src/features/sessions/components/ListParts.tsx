@@ -105,7 +105,7 @@ export const ListSwitch: React.FC<{
                 onClick={() => onChange(true)}
                 className={switchSideClass(isOn, hasMark)}
             >
-                <span className="w-1.5 h-1.5 rounded-full bg-[#4ADE80]" />
+                <span className="w-1.5 h-1.5 rounded-full bg-ok" />
                 <span>{onLabel}</span>
                 {count !== undefined && count > 0 && (
                     <span
@@ -123,7 +123,7 @@ export const ListSwitch: React.FC<{
 }
 
 const RUN_MARKS = {
-    running: { dot: 'bg-[#4ADE80]', label: 'Running' },
+    running: { dot: 'bg-ok', label: 'Running' },
     starting: { dot: 'bg-[#E5B567]', label: 'Starting' },
     computer: { dot: 'bg-[#6B6A69]', label: 'Computer on' },
 } as const

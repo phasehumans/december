@@ -23,7 +23,7 @@ const { WorkspaceHeaderViewTabs } =
     await import('../src/features/preview/components/WorkspaceHeaderViewTabs')
 const { ComputerMiniWindow, miniSize } =
     await import('../src/features/preview/components/ComputerMiniWindow')
-const { ComputerStepsRow, filmMask, pictureStateOf } =
+const { ComputerStepsRow, filmMask, pictureStateOf, stepPicturePlace } =
     await import('../src/features/chat/components/ComputerStepRows')
 const { buildTurnItems, layoutFinishedTurn } = await import('../src/features/chat/lib/turnItems')
 const { computerStepWords, isComputerTool } = await import('../src/features/chat/lib/computerSteps')
@@ -585,6 +585,29 @@ describe('the chat row of computer steps (DT2-B)', () => {
 })
 
 describe('step picture on hover (DT4-A)', () => {
+    test('H1-B: 420 px wide, and never over the small picture', () => {
+        const tile = (top: number, left = 174) => ({ top, bottom: top + 101, left })
+        const big = { width: 1440, height: 900 }
+        // room under it, then only over it
+        expect(stepPicturePlace(tile(200), big)).toEqual({
+            top: 305,
+            left: 174,
+            width: 420,
+            pictureHeight: 306,
+        })
+        const above = stepPicturePlace(tile(504), big)
+        expect(above.width).toBe(420)
+        expect(above.top + 34 + above.pictureHeight).toBe(500)
+        // a low window: smaller, still beside the small picture and inside the window
+        const low = stepPicturePlace(tile(308), { width: 1440, height: 700 })
+        expect(low.width).toBeLessThan(420)
+        expect(low.top).toBeGreaterThanOrEqual(8)
+        expect(low.top + 34 + low.pictureHeight).toBe(304)
+        // the right edge of a narrow window
+        const narrow = stepPicturePlace(tile(200, 380), { width: 500, height: 900 })
+        expect(narrow.left + narrow.width).toBe(492)
+    })
+
     test('hover shows the step picture and its time; a click opens Computer on that step', async () => {
         const at = new Date(2026, 11, 13, 10, 51).getTime()
         applyActivityEvent(SESSION, computerStep('hover-step-1', { toolCallId: 'call-7', at }))

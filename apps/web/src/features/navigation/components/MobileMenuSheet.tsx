@@ -188,7 +188,7 @@ const RecentSheetRow: React.FC<{
                 <span
                     className={cn(
                         'w-1.5 h-1.5 rounded-full shrink-0',
-                        runState === 'starting' ? 'bg-[#E5B567]' : 'bg-[#4ADE80]'
+                        runState === 'starting' ? 'bg-[#E5B567]' : 'bg-ok'
                     )}
                 />
             )}

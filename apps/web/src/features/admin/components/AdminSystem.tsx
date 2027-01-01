@@ -479,7 +479,7 @@ const loadColor = (ms: number | null) =>
     ms === null
         ? 'text-[#7B7A79]'
         : ms <= 2500
-          ? 'text-[#4ADE80]'
+          ? 'text-ok'
           : ms <= 4000
             ? 'text-[#E5B567]'
             : 'text-[#F87171]'
