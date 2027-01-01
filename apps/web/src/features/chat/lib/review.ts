@@ -4,6 +4,8 @@
  * comments also go with the message as a `review` block, so the chat shows them as a card.
  */
 
+import { CHAT_SHOW_WAIT_MS, landOnChatRow } from './showInChat'
+
 /** one comment: a file, its lines (none for a whole file) and the text */
 export interface ReviewComment {
     path: string
@@ -146,12 +148,6 @@ export const showReviewInChat = (text: string) => {
         const card =
             [...cards].reverse().find((item) => item.textContent?.includes(text)) ?? cards.at(-1)
         if (!card) return
-        const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
-        card.scrollIntoView?.({ block: 'center', behavior: still ? 'auto' : 'smooth' })
-        if (still || typeof card.animate !== 'function') return
-        card.animate(
-            [{ boxShadow: '0 0 0 1px #8E8D8C' }, { boxShadow: '0 0 0 1px rgba(142,141,140,0)' }],
-            { duration: 1600, easing: 'ease-out' }
-        )
-    }, 160)
+        landOnChatRow(card)
+    }, CHAT_SHOW_WAIT_MS)
 }

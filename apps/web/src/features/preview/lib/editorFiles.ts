@@ -184,15 +184,17 @@ export const ignoredRows = (data: { files: string[]; ignored: string[] }): Set<s
 }
 
 /**
- * the file the Editor opens by itself the first time (I8): the README at the top (any
- * case), else the first changed file that is there, else none
+ * the file the Editor opens by itself the first time (I8): the first changed file that is
+ * there, else the README at the top (any case), else none
  */
 export const firstFileToOpen = (data: { files: string[]; changed: string[] }): string | null => {
     const { files, changed } = data
-    const readme = files.find((path) => path.toLowerCase() === 'readme.md')
-    if (readme) return readme
     const listed = new Set(files)
-    return changed.find((path) => listed.has(path)) ?? null
+    return (
+        changed.find((path) => listed.has(path)) ??
+        files.find((path) => path.toLowerCase() === 'readme.md') ??
+        null
+    )
 }
 
 /** the indent of a text: tabs, or the number of spaces of one step */
@@ -376,14 +378,6 @@ export const isMarkdownFile = (path: string) => ['md', 'mdx'].includes(extension
 /** the one size format of the app: "24 KB", "1.2 MB" */
 export const formatBytes = formatSize
 
-/** a path that is a folder or inside it */
-export const isUnderFolder = (path: string, folder: string) =>
-    path === folder || path.startsWith(`${folder}/`)
-
-/** the path after its folder moved from `from` to `to` */
-export const movedPath = (path: string, from: string, to: string) =>
-    isUnderFolder(path, from) ? `${to}${path.slice(from.length)}` : path
-
 /** "12", "12:4" or ":12" typed in Go to line (LY5): the line and column, or null */
 export const parseLineQuery = (text: string): { line: number; column: number } | null => {
     const match = /^:?\s*(\d+)\s*(?:[:,]\s*(\d+))?\s*$/.exec(text)
@@ -393,32 +387,15 @@ export const parseLineQuery = (text: string): { line: number; column: number } |
     return { line, column: match[2] ? Math.max(Number(match[2]), 1) : 1 }
 }
 
-/** problems of one file, for the Problems panel (LY1) */
-export interface ProblemGroup<T extends { path: string; line: number; column: number }> {
-    path: string
-    problems: T[]
+/** what the ⌘P box lists, from the first letter typed: `@` symbols, `:` a line */
+export type QuickOpenMode = 'files' | 'symbols' | 'line'
+
+export const quickOpenMode = (query: string): QuickOpenMode => {
+    if (query.startsWith('@')) return 'symbols'
+    if (query.startsWith(':')) return 'line'
+    return 'files'
 }
 
-/** problems grouped by file, files by name; in each file by line, then column */
-export const groupProblems = <
-    T extends { path: string; line: number; column: number; severity: 'error' | 'warning' },
->(
-    problems: T[]
-): ProblemGroup<T>[] => {
-    const groups = new Map<string, T[]>()
-    for (const problem of problems) {
-        const list = groups.get(problem.path)
-        if (list) list.push(problem)
-        else groups.set(problem.path, [problem])
-    }
-    return Array.from(groups, ([path, list]) => ({
-        path,
-        problems: [...list].sort((a, b) => a.line - b.line || a.column - b.column),
-    })).sort((a, b) => a.path.localeCompare(b.path))
-}
-
-/** the error and warning counts of a list of problems (LY5) */
-export const problemCounts = (problems: { severity: 'error' | 'warning' }[]) => ({
-    errors: problems.filter((problem) => problem.severity === 'error').length,
-    warnings: problems.filter((problem) => problem.severity === 'warning').length,
-})
+/** the text after the mode's first letter */
+export const quickOpenText = (query: string) =>
+    quickOpenMode(query) === 'files' ? query : query.slice(1)

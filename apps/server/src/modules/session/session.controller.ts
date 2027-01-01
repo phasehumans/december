@@ -492,7 +492,7 @@ export const saveSessionFile = asyncHandler(async (req: Request, res: Response) 
     const userId = req.user?.userId
     if (!userId) throw new AppError('unauthorized', 401)
     const { id } = saveSessionFileParamsSchema.parse(req.params)
-    const { path, content, create } = saveSessionFileBodySchema.parse(req.body)
+    const { path, content, create, executable } = saveSessionFileBodySchema.parse(req.body)
 
     const result = await sessionService.saveSessionFile({
         userId,
@@ -500,6 +500,7 @@ export const saveSessionFile = asyncHandler(async (req: Request, res: Response) 
         path,
         content,
         create,
+        executable,
     })
     return sendSuccess(res, 'session file saved successfully', result, create ? 201 : 200)
 })

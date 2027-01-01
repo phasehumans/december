@@ -3,14 +3,12 @@ import {
     findPrevious,
     getSearchQuery,
     openSearchPanel,
-    replaceAll,
-    replaceNext,
     SearchQuery,
     searchPanelOpen,
     setSearchQuery,
 } from '@codemirror/search'
 import { EditorSelection } from '@codemirror/state'
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Replace, ReplaceAll, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, X } from 'lucide-react'
 import React from 'react'
 
 import { editorPopoverClass } from './QuickOpen'
@@ -49,36 +47,29 @@ export const findCountText = (view: EditorView | null, text: string): string => 
 }
 
 /**
- * CA9: find (and replace) in the open file, a box at the top right over the code. The
- * chevron shows the Replace row; Aa, ab and .* in the box; "3 of 14"; ↑ ↓ ✕. Enter goes to
- * the next hit, ⇧Enter the one before, Esc closes. It drives @codemirror/search, so the
+ * CA9: find in the open file, a box at the top right over the code: Aa, ab and .* in the
+ * box; "3 of 14"; ↑ ↓ ✕. Enter goes to the next hit, ⇧Enter the one before, Esc closes. It drives @codemirror/search, so the
  * hits are marked in the code and on the ruler.
  */
 export const FindWidget: React.FC<{
     getView: () => EditorView | null
-    /** a new id each time ⌘F / ⌘⌥F asks; `seed` is the picked text */
-    request: { id: number; replace: boolean; seed: string }
-    readOnly: boolean
+    /** a new id each time ⌘F asks; `seed` is the picked text */
+    request: { id: number; seed: string }
     onClose: () => void
-}> = ({ getView, request, readOnly, onClose }) => {
+}> = ({ getView, request, onClose }) => {
     const inputRef = React.useRef<HTMLInputElement | null>(null)
-    const replaceRef = React.useRef<HTMLInputElement | null>(null)
     const [text, setText] = React.useState(request.seed)
-    const [replaceText, setReplaceText] = React.useState('')
     const [flags, setFlags] = React.useState<SearchFlags>(NO_SEARCH_FLAGS)
-    const [showReplace, setShowReplace] = React.useState(request.replace)
     const [, setTick] = React.useState(0)
 
     // each ask: the picked text goes in, the box takes the focus
     React.useEffect(() => {
         if (request.seed) setText(request.seed)
-        if (request.replace) setShowReplace(true)
         const view = getView()
         if (view && !searchPanelOpen(view.state)) openSearchPanel(view)
         const focus = () => {
-            const input = request.replace && request.seed ? replaceRef.current : inputRef.current
-            input?.focus()
-            input?.select()
+            inputRef.current?.focus()
+            inputRef.current?.select()
         }
         // the panel's own focus runs first
         setTimeout(focus, 0)
@@ -94,7 +85,6 @@ export const FindWidget: React.FC<{
             caseSensitive: flags.matchCase,
             wholeWord: flags.word,
             regexp: flags.regex,
-            replace: replaceText,
         })
         if (!query.eq(getSearchQuery(view.state))) {
             view.dispatch({ effects: setSearchQuery.of(query) })
@@ -109,7 +99,7 @@ export const FindWidget: React.FC<{
             }
         }
         setTick((tick) => tick + 1)
-    }, [getView, text, replaceText, flags])
+    }, [getView, text, flags])
 
     // read on each render: the Editor renders again when the text or the cursor moves
     const count = findCountText(getView(), text)
@@ -139,19 +129,6 @@ export const FindWidget: React.FC<{
             )}
         >
             <div className="flex items-center gap-1">
-                <button
-                    type="button"
-                    aria-label={showReplace ? 'Hide replace' : 'Show replace'}
-                    aria-expanded={showReplace}
-                    onClick={() => setShowReplace((shown) => !shown)}
-                    className={iconButtonClass}
-                >
-                    {showReplace ? (
-                        <ChevronDown className="w-3.5 h-3.5" />
-                    ) : (
-                        <ChevronRight className="w-3.5 h-3.5" />
-                    )}
-                </button>
                 <div className={inputBoxClass}>
                     <input
                         ref={inputRef}
@@ -208,50 +185,6 @@ export const FindWidget: React.FC<{
                     <X className="w-3.5 h-3.5" />
                 </button>
             </div>
-            {showReplace && (
-                <div className="flex items-center gap-1">
-                    <span className="w-5 shrink-0" />
-                    <div className={inputBoxClass}>
-                        <input
-                            ref={replaceRef}
-                            value={replaceText}
-                            aria-label="Replace"
-                            placeholder="Replace"
-                            disabled={readOnly}
-                            onChange={(event) => setReplaceText(event.target.value)}
-                            onKeyDown={(event) => {
-                                if (event.key === 'Enter') {
-                                    event.preventDefault()
-                                    run(event.metaKey || event.ctrlKey ? replaceAll : replaceNext)
-                                }
-                            }}
-                            className="flex-1 min-w-0 bg-transparent text-[13px] text-[#EDEDEF] placeholder-[#6B6A69] outline-none disabled:opacity-50"
-                        />
-                    </div>
-                    <span className="shrink-0 min-w-[62px]" />
-                    <button
-                        type="button"
-                        aria-label="Replace"
-                        title="Replace"
-                        disabled={!text || readOnly}
-                        onClick={() => run(replaceNext)}
-                        className={iconButtonClass}
-                    >
-                        <Replace className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                        type="button"
-                        aria-label="Replace all"
-                        title="Replace all"
-                        disabled={!text || readOnly}
-                        onClick={() => run(replaceAll)}
-                        className={iconButtonClass}
-                    >
-                        <ReplaceAll className="w-3.5 h-3.5" />
-                    </button>
-                    <span className="w-5 shrink-0" />
-                </div>
-            )}
         </div>
     )
 }

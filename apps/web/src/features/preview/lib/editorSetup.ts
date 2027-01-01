@@ -44,7 +44,6 @@ import {
     highlightActiveLineGutter,
     highlightSpecialChars,
     keymap,
-    lineNumbers,
     rectangularSelection,
 } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
@@ -53,7 +52,7 @@ import { changeBarsExtension } from './editorExtensions/changeBars'
 import { flashExtension } from './editorExtensions/flash'
 import { foldingExtension } from './editorExtensions/folding'
 import { indentGuides } from './editorExtensions/indentGuides'
-import { problemsTheme } from './editorExtensions/problems'
+import { lineCardExtension } from './editorExtensions/lineCard'
 import { rulerExtension } from './editorExtensions/ruler'
 import { stickyHeader, stickyTheme } from './editorExtensions/stickyHeader'
 import { wordCompletion } from './editorExtensions/words'
@@ -137,10 +136,6 @@ export const languageFor = (path: string): Extension => {
     }
 }
 
-/** CA10: long lines wrap by default in text files (and on a phone), not in code */
-export const wrapByDefault = (path: string, isPhone: boolean) =>
-    isPhone || ['md', 'mdx', 'txt'].includes(extensionOf(fileName(path)))
-
 /** the token colours of the Changes tab, so a file reads the same in both tabs */
 export const highlightStyle = HighlightStyle.define([
     {
@@ -219,9 +214,16 @@ const theme = EditorView.theme(
         },
         '.cm-fold-chip:hover': { color: '#EDEDEF' },
         // CA3: the change bars, left of the line numbers
-        '.cm-change-gutter .cm-gutterElement': { width: '3px', padding: '0', position: 'relative' },
-        '.cm-change-gutter': { paddingLeft: '3px' },
-        '.cm-change-bar': { position: 'absolute', inset: '0', width: '3px' },
+        '.cm-change-gutter .cm-gutterElement': { width: '9px', padding: '0', position: 'relative' },
+        '.cm-change-bar': {
+            position: 'absolute',
+            inset: '0 auto 0 3px',
+            width: '3px',
+            cursor: 'pointer',
+        },
+        '.cm-gutterElement:has(.cm-change-bar)': { cursor: 'pointer' },
+        // a file that is only read has no cursor line
+        '&.cm-reading .cm-cursorLayer': { display: 'none' },
         '.cm-change-added': { backgroundColor: '#73C991' },
         '.cm-change-modified': { backgroundColor: '#E2C08D' },
         '.cm-change-deleted': {
@@ -271,7 +273,7 @@ export interface EditorCompartments {
     indent: Compartment
     /** CA10 word wrap */
     wrap: Compartment
-    /** the desktop's gutters, guides, ruler, sticky lines and suggestions (PH1-A: not on a phone) */
+    /** the gutters and cards, and the desktop's guides, ruler, sticky lines and suggestions */
     layout: Compartment
 }
 
@@ -289,10 +291,19 @@ export const indentExtension = (indent: { tabs: boolean; size: number }): Extens
     EditorState.tabSize.of(indent.tabs ? 4 : indent.size),
 ]
 
-export const readOnlyExtension = (readOnly: boolean): Extension => [
-    EditorState.readOnly.of(readOnly),
-    EditorView.editable.of(!readOnly),
-]
+/**
+ * T-A: a file is for reading until "Edit file". Reading has no cursor and no marked line; the
+ * keys still work (⌘F, the arrows), so the text can have the focus
+ */
+export const readOnlyExtension = (readOnly: boolean): Extension =>
+    readOnly
+        ? [
+              EditorState.readOnly.of(true),
+              EditorView.editable.of(false),
+              EditorView.contentAttributes.of({ tabindex: '0' }),
+              EditorView.editorAttributes.of({ class: 'cm-reading' }),
+          ]
+        : [highlightActiveLine(), highlightActiveLineGutter()]
 
 export const wrapExtension = (wrap: boolean): Extension => (wrap ? EditorView.lineWrapping : [])
 
@@ -303,14 +314,14 @@ export interface EditorHost {
     onChange: (view: EditorView) => void
     /** the cursor moved or the text changed (the status bar's Ln, Col) */
     onCursor?: (view: EditorView) => void
-    /** ⌘F, or ⌘⌥F with the Replace row (CA9) */
-    onFind?: (replace: boolean) => void
+    /** ⌘F (CA9) */
+    onFind?: () => void
+    /** a click on a change bar (W-A) */
+    onChangeBar?: (line: number) => void
     /** CodeMirror closed the find state (Esc in the code) */
     onFindClosed?: () => void
     /** ⌥Z (CA10) */
     onToggleWrap?: () => void
-    /** ⇧⌥F (LS4) */
-    onFormat?: () => void
     /** ⌃G (LY5) */
     onGoToLine?: () => void
     /** the other open tabs' text, for the suggestions (CA6) */
@@ -320,18 +331,15 @@ export interface EditorHost {
 /** CA1-CA3, CA5-CA8, AG2: what the desktop editor has over the phone's (PH1-A) */
 export const layoutExtension = (data: { isPhone: boolean; host: EditorHost }): Extension => {
     const { isPhone, host } = data
-    if (isPhone) return [lineNumbers(), highlightActiveLineGutter()]
+    const both = [changeBarsExtension(host.onChangeBar), flashExtension(), lineCardExtension()]
+    if (isPhone) return both
     return [
-        changeBarsExtension(),
-        lineNumbers(),
-        highlightActiveLineGutter(),
+        ...both,
         foldingExtension(),
         indentGuides(),
         rulerExtension(),
         stickyHeader(highlightStyle),
         stickyTheme,
-        flashExtension(),
-        problemsTheme,
         wordCompletion(host.otherDocs ?? (() => [])),
         // CA5: Alt-click adds a cursor, Alt+Shift drag picks a block
         EditorView.clickAddsSelectionRange.of((event) => event.altKey),
@@ -340,21 +348,13 @@ export const layoutExtension = (data: { isPhone: boolean; host: EditorHost }): E
     ]
 }
 
-/** the find keys: ⌘F and ⌘⌥F open the Editor's find box, F3 (⌘G) moves, Esc closes */
+/** the find keys: ⌘F opens the Editor's find box, F3 (⌘G) moves, Esc closes */
 const findKeymap = (host: EditorHost) => [
     {
         key: 'Mod-f',
         preventDefault: true,
         run: () => {
-            host.onFind?.(false)
-            return Boolean(host.onFind)
-        },
-    },
-    {
-        key: 'Mod-Alt-f',
-        preventDefault: true,
-        run: () => {
-            host.onFind?.(true)
+            host.onFind?.()
             return Boolean(host.onFind)
         },
     },
@@ -398,7 +398,6 @@ export const editorExtensions = (data: {
         bracketMatching(),
         // CA4: brackets and quotes close themselves; html and jsx tags too (their languages)
         closeBrackets(),
-        highlightActiveLine(),
         highlightSelectionMatches(),
         search({ createPanel: () => ({ dom: document.createElement('div'), top: true }) }),
         syntaxHighlighting(highlightStyle),
@@ -406,7 +405,6 @@ export const editorExtensions = (data: {
         keymap.of([
             { key: 'Mod-s', preventDefault: true, run: run(host.onSave) },
             { key: 'Alt-z', preventDefault: true, run: run(host.onToggleWrap) },
-            { key: 'Shift-Alt-f', preventDefault: true, run: run(host.onFormat) },
             { key: 'Ctrl-g', preventDefault: true, run: run(host.onGoToLine) },
             ...findKeymap(host),
             ...closeBracketsKeymap,

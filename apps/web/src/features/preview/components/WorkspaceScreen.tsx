@@ -894,7 +894,6 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                                             machineStatus={machine.status}
                                             onResume={handleResume}
                                             isResuming={machine.isResuming}
-                                            onAddToChat={handleMobileAddToChat}
                                         />
                                     </PanelErrorBoundary>
                                 </div>

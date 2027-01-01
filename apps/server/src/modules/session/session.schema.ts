@@ -323,8 +323,10 @@ export const saveSessionFileParamsSchema = z.object({
 export const saveSessionFileBodySchema = z.object({
     path: z.string().min(1, 'path is required').max(1024, 'path is too long'),
     content: z.string({ error: 'content is required' }),
-    /** a new file of the Editor's Explorer: refused (409) when the path is taken */
+    /** a new file ("Put back" in the Editor): refused (409) when the path is taken */
     create: z.boolean().optional(),
+    /** the new file is a program (git's mode 100755) */
+    executable: z.boolean().optional(),
 })
 
 export const deleteSessionFileParamsSchema = z.object({

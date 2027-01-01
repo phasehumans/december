@@ -100,4 +100,22 @@ index 0000000..333
         expect(result[1].filePath).toBe('scripts/setup.sh')
         expect(result[1].action).toBe('created')
     })
+
+    it('reads what happened to a file from the lines of git, not from its code', () => {
+        const [file] = parseUnifiedGitDiff(
+            [
+                'diff --git a/fixtures.ts b/fixtures.ts',
+                'index 1111111..2222222 100755',
+                '--- a/fixtures.ts',
+                '+++ b/fixtures.ts',
+                '@@ -1,2 +1,3 @@',
+                ' new file mode 100644',
+                '+--- /dev/null',
+                ' end',
+                '',
+            ].join('\n')
+        )
+        expect(file?.action).toBe('modified')
+        expect(file?.mode).toBe('100755')
+    })
 })

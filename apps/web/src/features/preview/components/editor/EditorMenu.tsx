@@ -3,7 +3,6 @@ import React from 'react'
 
 import {
     MenuGroups,
-    SESSION_MENU_WIDTH,
     menuIconClass,
     sessionMenuPanelClass,
     useMenuKeys,
@@ -19,14 +18,17 @@ export interface EditorMenuPoint {
     bottom?: number
 }
 
-// about the height of a five-row menu: nearer the bottom than this, it opens upward
-const MENU_ROOM = 200
+/** wide enough for "Open on GitHub" with "Not pushed" after it */
+export const EDITOR_MENU_WIDTH = 246
+
+// about the height of a seven-row menu: nearer the bottom than this, it opens upward
+const MENU_ROOM = 230
 
 /** a menu at the pointer (or under a button), kept inside the window */
 export const menuPointAt = (host: Element, clientX: number, clientY: number): EditorMenuPoint => {
     const box = cssRect(host)
     const viewport = viewportSize()
-    const x = Math.max(8, Math.min(toCssPx(clientX), viewport.width - SESSION_MENU_WIDTH - 8))
+    const x = Math.max(8, Math.min(toCssPx(clientX), viewport.width - EDITOR_MENU_WIDTH - 8))
     const y = toCssPx(clientY)
     const up = viewport.height - y < MENU_ROOM && y > MENU_ROOM
     return {
@@ -36,7 +38,7 @@ export const menuPointAt = (host: Element, clientX: number, clientY: number): Ed
 }
 
 /** review R8: the row that copies the path. It keeps the menu open and says "Path copied" */
-const COPY_PATH_ROW = 'copy-path'
+export const COPY_PATH_ROW = 'copy-path'
 /** how long "Path copied" shows, as in the Changes menu */
 const COPIED_MS = 1500
 
@@ -86,7 +88,7 @@ export const EditorMenu: React.FC<{
             ref={menuRef}
             role="menu"
             aria-label={label}
-            style={point}
+            style={{ ...point, width: EDITOR_MENU_WIDTH }}
             className={cn('absolute', sessionMenuPanelClass, 'z-40')}
             onContextMenu={(event) => event.preventDefault()}
         >
@@ -116,4 +118,43 @@ export const EditorMenu: React.FC<{
             />
         </div>
     )
+}
+
+/**
+ * the right-click menu of a list of files: `hostRef` goes on the box the menu sits in, and
+ * `openMenu` on each row
+ */
+export const useFileRowMenu = (data: {
+    rowsOf: (path: string, isFolder: boolean) => MenuRowSpec[]
+    returnFocusRef: React.RefObject<HTMLElement | null>
+}) => {
+    const { rowsOf, returnFocusRef } = data
+    const hostRef = React.useRef<HTMLDivElement | null>(null)
+    const [target, setTarget] = React.useState<{
+        path: string
+        isFolder: boolean
+        point: EditorMenuPoint
+    } | null>(null)
+    const close = React.useCallback(() => setTarget(null), [])
+    const openMenu = (event: React.MouseEvent, path: string, isFolder = false) => {
+        event.preventDefault()
+        if (!hostRef.current) return
+        setTarget({
+            path,
+            isFolder,
+            point: menuPointAt(hostRef.current, event.clientX, event.clientY),
+        })
+    }
+    const menu = target && (
+        <EditorMenu
+            // another file is another menu: "Path copied" was about the last one
+            key={target.path}
+            label={target.path.slice(target.path.lastIndexOf('/') + 1)}
+            point={target.point}
+            groups={[rowsOf(target.path, target.isFolder)]}
+            onClose={close}
+            returnFocusRef={returnFocusRef}
+        />
+    )
+    return { hostRef, openMenu, menu }
 }

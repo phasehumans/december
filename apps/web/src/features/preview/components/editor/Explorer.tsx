@@ -1,35 +1,18 @@
-import {
-    ChevronDown,
-    ChevronRight,
-    Copy,
-    FilePlus,
-    Folder,
-    FolderOpen,
-    FolderPlus,
-    MessageSquare,
-    Pencil,
-    Trash2,
-} from 'lucide-react'
+import { ChevronDown, ChevronRight, Folder, FolderOpen } from 'lucide-react'
 import React from 'react'
 
-import { EditorMenu, menuPointAt, type EditorMenuPoint } from './EditorMenu'
+import { useFileRowMenu } from './EditorMenu'
 import { FileIcon } from './FileIcon'
 
 import type { MenuRowSpec } from '@/features/sessions/components/SessionMenu'
 
-import { ModalActions } from '@/features/connections/components/ConnectionsUi'
 import {
     folderOf,
-    isValidFileName,
-    nameOf,
-    parentFolders,
     visibleTreeRows,
     type ChangeMarker,
     type EditorTreeNode,
 } from '@/features/preview/lib/editorFiles'
 import { listActionButtonClass } from '@/features/sessions/components/ListParts'
-import { menuIconClass } from '@/features/sessions/components/SessionMenu'
-import { Modal } from '@/shared/components/ui/Modal'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
 import { cn } from '@/shared/lib/utils'
 
@@ -49,96 +32,9 @@ export const MARKER_CLASS: Record<ChangeMarker, string> = {
 const errorText = (error: unknown, fallback: string) =>
     error instanceof Error && error.message ? error.message : fallback
 
-/** a name typed into the tree: a new file or folder, or a rename (I7, FL3-B) */
-type Editing =
-    | { kind: 'create'; folder: string; isFolder: boolean }
-    | { kind: 'rename'; path: string; isFolder: boolean }
-
-/** the box a new or renamed file's name is typed in; Enter keeps it, Esc leaves it */
-const NameInput: React.FC<{
-    initial: string
-    depth: number
-    isFolder: boolean
-    onCommit: (name: string) => Promise<string | null>
-    onCancel: () => void
-}> = ({ initial, depth, isFolder, onCommit, onCancel }) => {
-    const [value, setValue] = React.useState(initial)
-    const [error, setError] = React.useState<string | null>(null)
-    const [isPending, setIsPending] = React.useState(false)
-    const inputRef = React.useRef<HTMLInputElement | null>(null)
-
-    React.useEffect(() => {
-        const input = inputRef.current
-        if (!input) return
-        input.focus()
-        // a rename picks the name before its extension, like VS Code
-        const dot = isFolder ? -1 : initial.lastIndexOf('.')
-        input.setSelectionRange(0, dot > 0 ? dot : initial.length)
-    }, [initial, isFolder])
-
-    const commit = async () => {
-        const name = value.trim()
-        if (!name || name === initial) {
-            onCancel()
-            return
-        }
-        if (!isValidFileName(name)) {
-            setError('This name cannot be used.')
-            return
-        }
-        setIsPending(true)
-        const failure = await onCommit(name)
-        setIsPending(false)
-        if (failure) {
-            setError(failure)
-            inputRef.current?.focus()
-        }
-    }
-
-    return (
-        <div style={{ paddingLeft: ROW_LEFT + depth * INDENT + 12 }} className="pr-2 py-[1px]">
-            <input
-                ref={inputRef}
-                value={value}
-                aria-label={isFolder ? 'Folder name' : 'File name'}
-                aria-invalid={error ? true : undefined}
-                disabled={isPending}
-                onChange={(event) => {
-                    setValue(event.target.value)
-                    setError(null)
-                }}
-                onKeyDown={(event) => {
-                    event.stopPropagation()
-                    if (event.key === 'Enter') {
-                        event.preventDefault()
-                        void commit()
-                    } else if (event.key === 'Escape') {
-                        event.preventDefault()
-                        onCancel()
-                    }
-                }}
-                onBlur={() => {
-                    if (!isPending && !error) void commit()
-                }}
-                className={cn(
-                    'w-full h-[20px] rounded-[4px] bg-[#141414] border px-1.5 text-[12.5px] text-[#EDEDEF] outline-none',
-                    error ? 'border-[#F87171]' : 'border-[#3A5A8C]'
-                )}
-            />
-            {error && (
-                <div role="alert" className="pt-0.5 text-[11.5px] text-[#F87171]">
-                    {error}
-                </div>
-            )}
-        </div>
-    )
-}
-
 export interface ExplorerProps {
     /** the phone keeps today's plain list (I9): no header, no menus */
     variant: 'desktop' | 'phone'
-    /** the heading at the left of the header ("Files") */
-    heading?: React.ReactNode
     tree: EditorTreeNode[]
     hasList: boolean
     isLoading: boolean
@@ -155,28 +51,17 @@ export interface ExplorerProps {
     /** preview: a single click (I3) */
     onOpen: (path: string, preview: boolean) => void
     onRefresh: () => void
-    /** each gives back an error to show, or null when it worked */
-    onCreate: (path: string) => Promise<string | null>
-    onRename: (from: string, to: string) => Promise<string | null>
-    onDelete: (path: string) => Promise<string | null>
-    /** FL3-B: folders */
-    onCreateFolder: (path: string) => Promise<string | null>
-    onRenameFolder: (from: string, to: string) => Promise<string | null>
-    onDeleteFolder: (path: string) => Promise<string | null>
-    onCopyPath: (path: string) => void
-    onAddToChat?: (path: string) => void
-    /** New file / New folder from the command list: a new id each time */
-    createRequest?: { id: number; isFolder: boolean } | null
+    /** the right-click menu of a row */
+    menuRows: (path: string, isFolder: boolean) => MenuRowSpec[]
 }
 
 /**
- * The Explorer (I1, I2, I7): the files of the session machine as a tree with chevrons,
- * file icons, indent guides and the changed files' letters. Arrow keys move, Enter
- * opens. Right-click: New file, New folder, Rename, Delete, Copy path, Add to chat.
+ * All files of the session machine as a tree with chevrons, file icons, indent guides and
+ * the changed files' letters. Arrow keys move, Enter opens. Right-click: the file's menu
+ * (M-R). Files are made, renamed and deleted by December, not here (R5).
  */
 export const Explorer: React.FC<ExplorerProps> = ({
     variant,
-    heading,
     tree,
     hasList,
     isLoading,
@@ -191,30 +76,15 @@ export const Explorer: React.FC<ExplorerProps> = ({
     ignored,
     onOpen,
     onRefresh,
-    onCreate,
-    onRename,
-    onDelete,
-    onCreateFolder,
-    onRenameFolder,
-    onDeleteFolder,
-    onCopyPath,
-    onAddToChat,
-    createRequest,
+    menuRows,
 }) => {
     const isDesktop = variant === 'desktop'
-    const hostRef = React.useRef<HTMLDivElement | null>(null)
     const treeRef = React.useRef<HTMLDivElement | null>(null)
     const [focusedPath, setFocusedPath] = React.useState<string | null>(activePath)
-    const [editing, setEditing] = React.useState<Editing | null>(null)
-    const [menu, setMenu] = React.useState<{
-        path: string
-        isFolder: boolean
-        point: EditorMenuPoint
-    } | null>(null)
-    const [deleting, setDeleting] = React.useState<{ path: string; isFolder: boolean } | null>(null)
-    const [deleteError, setDeleteError] = React.useState<string | null>(null)
-    const [isDeleting, setIsDeleting] = React.useState(false)
-    const closeMenu = React.useCallback(() => setMenu(null), [])
+    const { hostRef, openMenu, menu } = useFileRowMenu({
+        rowsOf: menuRows,
+        returnFocusRef: treeRef,
+    })
 
     const rows = React.useMemo(() => visibleTreeRows(tree, openFolders), [tree, openFolders])
 
@@ -236,53 +106,6 @@ export const Explorer: React.FC<ExplorerProps> = ({
         if (open) next.add(path)
         else next.delete(path)
         onOpenFolders(next)
-    }
-
-    /** the folder a new file goes in from a row: the folder itself, or the file's folder */
-    const folderFor = (path: string | null) => {
-        if (!path) return ''
-        const row = rows.find((item) => item.node.path === path)
-        return row?.node.isFolder ? path : folderOf(path)
-    }
-
-    const startCreate = (folder: string, isFolder = false) => {
-        if (folder) onOpenFolders(new Set([...openFolders, folder, ...parentFolders(folder)]))
-        setEditing({ kind: 'create', folder, isFolder })
-    }
-
-    // the command list asks for a new file or folder where the focus is
-    const startCreateRef = React.useRef(startCreate)
-    startCreateRef.current = startCreate
-    const folderForRef = React.useRef(folderFor)
-    folderForRef.current = folderFor
-    const focusedRef = React.useRef(focusedPath)
-    focusedRef.current = focusedPath
-    React.useEffect(() => {
-        if (!createRequest) return
-        startCreateRef.current(folderForRef.current(focusedRef.current), createRequest.isFolder)
-    }, [createRequest])
-
-    const commitEditing = async (name: string): Promise<string | null> => {
-        if (!editing) return null
-        if (editing.kind === 'create') {
-            const path = editing.folder ? `${editing.folder}/${name}` : name
-            const failure = await (editing.isFolder ? onCreateFolder(path) : onCreate(path))
-            if (!failure) {
-                setEditing(null)
-                setFocusedPath(path)
-            }
-            return failure
-        }
-        const folder = folderOf(editing.path)
-        const to = folder ? `${folder}/${name}` : name
-        const failure = await (editing.isFolder
-            ? onRenameFolder(editing.path, to)
-            : onRename(editing.path, to))
-        if (!failure) {
-            setEditing(null)
-            setFocusedPath(to)
-        }
-        return failure
     }
 
     const onTreeKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -337,107 +160,12 @@ export const Explorer: React.FC<ExplorerProps> = ({
         }
     }
 
-    const menuGroups = (path: string, isFolder: boolean): MenuRowSpec[][] => [
-        isReady
-            ? [
-                  {
-                      id: 'new-file',
-                      label: 'New file',
-                      icon: <FilePlus className={menuIconClass} />,
-                      onClick: () => startCreate(isFolder ? path : folderOf(path)),
-                  },
-                  {
-                      id: 'new-folder',
-                      label: 'New folder',
-                      icon: <FolderPlus className={menuIconClass} />,
-                      onClick: () => startCreate(isFolder ? path : folderOf(path), true),
-                  },
-                  {
-                      id: 'rename',
-                      label: 'Rename',
-                      icon: <Pencil className={menuIconClass} />,
-                      onClick: () => setEditing({ kind: 'rename', path, isFolder }),
-                  },
-              ]
-            : [],
-        [
-            {
-                id: 'copy-path',
-                label: 'Copy path',
-                icon: <Copy className={menuIconClass} />,
-                onClick: () => onCopyPath(path),
-            },
-            ...(onAddToChat
-                ? [
-                      {
-                          id: 'add-to-chat',
-                          label: 'Add to chat',
-                          icon: <MessageSquare className={menuIconClass} />,
-                          onClick: () => onAddToChat(path),
-                      },
-                  ]
-                : []),
-        ],
-        isReady
-            ? [
-                  {
-                      id: 'delete',
-                      label: 'Delete',
-                      icon: <Trash2 className={menuIconClass} />,
-                      tone: 'danger' as const,
-                      onClick: () => {
-                          setDeleteError(null)
-                          setDeleting({ path, isFolder })
-                      },
-                  },
-              ]
-            : [],
-    ]
-
-    const openMenuAt = (path: string, isFolder: boolean, clientX: number, clientY: number) => {
-        if (!hostRef.current) return
-        setFocusedPath(path)
-        setMenu({ path, isFolder, point: menuPointAt(hostRef.current, clientX, clientY) })
-    }
-
-    const confirmDelete = async () => {
-        if (!deleting) return
-        setIsDeleting(true)
-        const failure = await (deleting.isFolder
-            ? onDeleteFolder(deleting.path)
-            : onDelete(deleting.path))
-        setIsDeleting(false)
-        if (failure) setDeleteError(failure)
-        else setDeleting(null)
-    }
-
-    const createAt =
-        editing?.kind === 'create'
-            ? editing.folder
-                ? rows.findIndex((row) => row.node.path === editing.folder)
-                : -1
-            : null
-    const createDepth =
-        editing?.kind === 'create' && editing.folder ? parentFolders(editing.folder).length + 1 : 0
-
     const renderRow = ({ node, depth }: { node: EditorTreeNode; depth: number }) => {
         const isOpen = node.isFolder && openFolders.has(node.path)
         const marker = node.isFolder ? undefined : markers.get(node.path)
         const hasChanges = node.isFolder && foldersWithChanges.has(node.path)
         const isActive = !node.isFolder && node.path === activePath
         const isFocused = node.path === focusedPath
-        if (editing?.kind === 'rename' && editing.path === node.path) {
-            return (
-                <NameInput
-                    key={`rename:${node.path}`}
-                    initial={node.name}
-                    depth={depth}
-                    isFolder={node.isFolder}
-                    onCommit={commitEditing}
-                    onCancel={() => setEditing(null)}
-                />
-            )
-        }
         return (
             <div
                 key={`${node.isFolder ? 'd' : 'f'}:${node.path}`}
@@ -457,8 +185,8 @@ export const Explorer: React.FC<ExplorerProps> = ({
                 }}
                 onContextMenu={(event) => {
                     if (!isDesktop) return
-                    event.preventDefault()
-                    openMenuAt(node.path, node.isFolder, event.clientX, event.clientY)
+                    setFocusedPath(node.path)
+                    openMenu(event, node.path, node.isFolder)
                 }}
                 style={{
                     paddingLeft: ROW_LEFT + depth * INDENT,
@@ -550,18 +278,6 @@ export const Explorer: React.FC<ExplorerProps> = ({
         )
     }
 
-    const createInput =
-        createAt !== null ? (
-            <NameInput
-                key="create"
-                initial=""
-                depth={createDepth}
-                isFolder={editing?.kind === 'create' && editing.isFolder}
-                onCommit={commitEditing}
-                onCancel={() => setEditing(null)}
-            />
-        ) : null
-
     const body =
         isLoading || (isStarting && !hasList) ? (
             <div className="px-2 flex flex-col gap-2.5 pt-1" aria-busy="true">
@@ -590,13 +306,7 @@ export const Explorer: React.FC<ExplorerProps> = ({
                 onKeyDown={onTreeKeyDown}
                 className={cn('group/tree outline-none', !isReady && 'opacity-60')}
             >
-                {createAt === -1 && createInput}
-                {rows.map((row, index) => (
-                    <React.Fragment key={`${row.node.isFolder ? 'd' : 'f'}:${row.node.path}`}>
-                        {renderRow(row)}
-                        {createAt === index && createInput}
-                    </React.Fragment>
-                ))}
+                {rows.map(renderRow)}
             </div>
         ) : null
 
@@ -606,52 +316,10 @@ export const Explorer: React.FC<ExplorerProps> = ({
 
     return (
         <div ref={hostRef} className="relative flex-1 min-h-0 flex flex-col">
-            <div className="h-9 shrink-0 flex items-center gap-0 pl-2 pr-1.5">{heading}</div>
             <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-2 pb-2 chat-scrollbar">
                 {body}
             </div>
-            {menu && (
-                <EditorMenu
-                    label={nameOf(menu.path)}
-                    point={menu.point}
-                    groups={menuGroups(menu.path, menu.isFolder)}
-                    onClose={closeMenu}
-                    returnFocusRef={treeRef}
-                />
-            )}
-            <Modal
-                isOpen={deleting !== null}
-                onClose={() => setDeleting(null)}
-                title={`Delete ${deleting ? nameOf(deleting.path) : ''}`}
-                description={
-                    deleting?.isFolder
-                        ? 'This deletes the folder and everything in it. You cannot undo this.'
-                        : 'You cannot undo this.'
-                }
-                variant="premium"
-                showLogo={false}
-                sheetOnPhone
-            >
-                <form
-                    onSubmit={(event) => {
-                        event.preventDefault()
-                        if (!isDeleting) void confirmDelete()
-                    }}
-                    className="flex flex-col gap-4"
-                >
-                    {deleteError && (
-                        <div role="alert" className="text-[12.5px] text-[#F87171]">
-                            {deleteError}
-                        </div>
-                    )}
-                    <ModalActions
-                        onCancel={() => setDeleting(null)}
-                        submitLabel="Delete"
-                        danger
-                        isPending={isDeleting}
-                    />
-                </form>
-            </Modal>
+            {menu}
         </div>
     )
 }

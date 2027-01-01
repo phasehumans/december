@@ -97,7 +97,9 @@ export interface MenuRowSpec {
     count?: number
     /** grey keys at the right end, like ⇧⌥F (the Editor's menu) */
     keys?: string
-    /** a switch at the right end in place of the check (the Editor's Auto save) */
+    /** a grey word at the right end, like "Not pushed" */
+    note?: string
+    /** a switch at the right end in place of the check */
     switch?: boolean
     disabled?: boolean
 }
@@ -121,7 +123,7 @@ export const MenuRow: React.FC<{ row: MenuRowSpec }> = ({ row }) => {
         >
             <span className={cn('flex shrink-0', !row.tone && 'text-[#8E8D8C]')}>{row.icon}</span>
             <span className="truncate">{row.label}</span>
-            {(row.count || row.checked || row.keys || row.switch) && (
+            {(row.count || row.checked || row.keys || row.note || row.switch) && (
                 <span className="ml-auto flex items-center gap-1.5 pl-2 shrink-0">
                     {row.count ? (
                         <span className="text-[#7B7A79] tabular-nums">{row.count}</span>
@@ -129,6 +131,7 @@ export const MenuRow: React.FC<{ row: MenuRowSpec }> = ({ row }) => {
                     {row.keys && (
                         <span className="font-mono text-[11px] text-[#7B7A79]">{row.keys}</span>
                     )}
+                    {row.note && <span className="text-[11.5px]">{row.note}</span>}
                     {row.switch ? (
                         // room for the switch, which sits over the row (a button cannot hold one)
                         <span aria-hidden="true" className="h-4 w-7" />

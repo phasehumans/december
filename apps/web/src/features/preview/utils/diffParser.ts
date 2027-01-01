@@ -36,6 +36,8 @@ export interface ParsedFileDiff {
     folderFiles?: number
     /** the path before a rename */
     renamedFrom?: string
+    /** git's mode of the file as it is now: 100644, 100755 (executable), 120000 (a link) */
+    mode?: string
 }
 
 export interface TreeNode {
@@ -201,10 +203,20 @@ export function parseUnifiedGitDiff(rawDiff: string): ParsedFileDiff[] {
         if (filePath.startsWith('b/')) filePath = filePath.slice(2)
         else if (filePath.startsWith('a/')) filePath = filePath.slice(2)
 
+        // git's own lines: the same words in the code of the file say nothing about it
+        const allLines = section.split('\n')
+        const firstHunk = allLines.findIndex((l) => l.startsWith('@@'))
+        const gitLines = firstHunk === -1 ? allLines : allLines.slice(0, firstHunk)
+        const mode = gitLines
+            .map((l) => l.match(/^(?:new file mode |new mode |index \S+ )(\d{6})$/)?.[1])
+            .find(Boolean)
+
         let action: 'created' | 'modified' | 'deleted' = 'modified'
-        if (section.includes('new file mode') || section.includes('--- /dev/null')) {
+        if (gitLines.some((l) => l.startsWith('new file mode') || l === '--- /dev/null')) {
             action = 'created'
-        } else if (section.includes('deleted file mode') || section.includes('+++ /dev/null')) {
+        } else if (
+            gitLines.some((l) => l.startsWith('deleted file mode') || l === '+++ /dev/null')
+        ) {
             action = 'deleted'
             if (filePath === '/dev/null' || !filePath) {
                 let oldPath = gitMatch[1]
@@ -278,6 +290,7 @@ export function parseUnifiedGitDiff(rawDiff: string): ParsedFileDiff[] {
             lines: parseDiffLines(diffText),
             ...(binary ? { binary } : {}),
             ...(renamedFrom ? { renamedFrom } : {}),
+            ...(mode ? { mode } : {}),
         })
     }
 

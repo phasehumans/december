@@ -339,10 +339,15 @@ export const sessionAPI = {
         )
     },
 
-    getSessionDiff: async (sessionId: string): Promise<{ gitStatus: string; gitDiff: string }> => {
-        const data = await apiRequest<{ gitStatus: string; gitDiff: string }>(
-            `/session/${sessionId}/diff`
-        )
+    getSessionDiff: async (
+        sessionId: string
+    ): Promise<{ gitStatus: string; gitDiff: string; updatedAt?: number | null }> => {
+        // updatedAt: when the worker read it. an empty diff with a time has no changes
+        const data = await apiRequest<{
+            gitStatus: string
+            gitDiff: string
+            updatedAt?: number | null
+        }>(`/session/${sessionId}/diff`)
         return data || { gitStatus: '', gitDiff: '' }
     },
 

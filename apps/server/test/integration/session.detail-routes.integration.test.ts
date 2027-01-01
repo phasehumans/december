@@ -903,7 +903,11 @@ describe('session detail routes', () => {
         it('diff is empty', async () => {
             const res = await as(ownerToken).get(`/session/${mainId}/diff`)
             expect(res.status).toBe(200)
-            expect(res.body.data).toEqual({ gitStatus: '', gitDiff: '' })
+            expect(res.body.data).toEqual({
+                gitStatus: '',
+                gitDiff: '',
+                updatedAt: null,
+            })
         })
 
         it('desktop viewport is null', async () => {

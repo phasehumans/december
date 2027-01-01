@@ -2,43 +2,51 @@ import { closeSearchPanel, searchPanelOpen } from '@codemirror/search'
 import { EditorSelection, EditorState, type Extension, type Text } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlignLeft, Save, WrapText } from 'lucide-react'
 import React from 'react'
+import { createPortal } from 'react-dom'
 
-import { EditorBar, EditorLoading } from './editor/EditorBar'
+import { CommentBox } from './changes/CommentBox'
+import { ChangeCard, codeCardClass } from './editor/ChangeCard'
+import { ChangeLine } from './editor/ChangeLine'
+import { EditorBar, EditorLoading, type EditorBarAction } from './editor/EditorBar'
+import { EditorFileList, type EditorFileListProps } from './editor/EditorFileList'
 import { EditorSidebar } from './editor/EditorSidebar'
 import { EditorTabs } from './editor/EditorTabs'
-import { Explorer } from './editor/Explorer'
+import { fileMenuRows } from './editor/fileMenuRows'
 import { FilesToggle } from './editor/FilesToggle'
 import { FindWidget } from './editor/FindWidget'
 import { ImageView } from './editor/ImageView'
 import { MarkdownPreview } from './editor/MarkdownPreview'
 import { PhoneBar } from './editor/PhoneBar'
-import { ProblemsPanel } from './editor/ProblemsPanel'
 import { QuickOpen, type QuickOpenRow } from './editor/QuickOpen'
-import { StatusBar } from './editor/StatusBar'
 import { TabViewSwitch } from './editor/TabViewSwitch'
 import { StartComputerButton } from './StartComputerButton'
 import { WorkspaceCoverState, WorkspaceEmptyState } from './WorkspaceEmptyState'
 
 import type { MachineStatus } from '@/features/preview/api/workspace'
+import type { SessionPullRequestFields } from '@/features/preview/lib/pullRequestState'
+import type { ParsedFileDiff } from '@/features/preview/utils/diffParser'
 import type { MenuRowSpec } from '@/features/sessions/components/SessionMenu'
 
 import { useAppStore } from '@/app/store'
-import {
-    sessionFilesAPI,
-    type SessionCheckProblem,
-    type SessionFileContent,
-} from '@/features/preview/api/sessionFiles'
-import { useEditorFileActions } from '@/features/preview/hooks/useEditorFileActions'
-import { useEditorProblems } from '@/features/preview/hooks/useEditorProblems'
+import { requestPromptSend } from '@/features/chat/lib/promptRequest'
+import { showMessageInChat } from '@/features/chat/lib/showInChat'
+import { sessionFilesAPI, type SessionFileContent } from '@/features/preview/api/sessionFiles'
+import { useEditorUndo } from '@/features/preview/hooks/useEditorUndo'
+import { useFollowDecember } from '@/features/preview/hooks/useFollowDecember'
+import { useCachedSession } from '@/features/preview/hooks/usePullRequestOffer'
+import { useSessionDiff } from '@/features/preview/hooks/useSessionDiff'
 import { useWorkspaceFileDiffs } from '@/features/preview/hooks/useWorkspaceCounts'
 import {
-    editorCommands,
-    filterCommands,
-    quickOpenMode,
-    quickOpenText,
-} from '@/features/preview/lib/editorCommands'
+    cardLineOf,
+    changeGroups,
+    changePrompts,
+    editStepsOf,
+    groupAtLine,
+    isWrittenByDecember,
+    lastPromptOf,
+    writtenLinesOf,
+} from '@/features/preview/lib/editorChanges'
 import {
     changeBarsOfDiff,
     NO_CHANGE_BARS,
@@ -49,7 +57,7 @@ import {
     FLASH_MS,
     setFlashLines,
 } from '@/features/preview/lib/editorExtensions/flash'
-import { problemsTransaction } from '@/features/preview/lib/editorExtensions/problems'
+import { setLineCard } from '@/features/preview/lib/editorExtensions/lineCard'
 import { documentSymbols } from '@/features/preview/lib/editorExtensions/symbols'
 import {
     buildEditorTree,
@@ -63,14 +71,13 @@ import {
     isMarkdownFile,
     isPictureFile,
     isSvgFile,
-    isUnderFolder,
     lineReference,
-    movedPath,
     nameOf,
     parentFolders,
     parseLineQuery,
-    problemCounts,
+    quickOpenMode,
     quickOpenResults,
+    quickOpenText,
     scoreFilePath,
     type EditorIndent,
 } from '@/features/preview/lib/editorFiles'
@@ -81,31 +88,32 @@ import {
     languageFor,
     layoutExtension,
     readOnlyExtension,
-    wrapByDefault,
     wrapExtension,
     type EditorHost,
 } from '@/features/preview/lib/editorSetup'
 import {
     openEditorTab,
     pinEditorTab,
-    readAutoSave,
     readExplorerLayout,
     readPhoneFilesShown,
-    readProblemsHeight,
     readStoredTabs,
-    renameEditorTab,
+    readWrapLines,
     tabAfterClosing,
-    writeAutoSave,
     writeExplorerLayout,
     writePhoneFilesShown,
-    writeProblemsHeight,
     writeStoredTabs,
+    writeWrapLines,
     type EditorTab,
+    type FileListView,
     type TabMode,
 } from '@/features/preview/lib/editorTabs'
-import { sessionAPI } from '@/features/sessions/api/session'
+import { pushedBranchOf, realPullRequestOf } from '@/features/preview/lib/pullRequestState'
+import {
+    requestWorkspaceChanges,
+    requestWorkspaceTab,
+} from '@/features/preview/lib/workspaceTabRequest'
+import { fileLinks } from '@/features/preview/utils/diffView'
 import { listActionButtonClass } from '@/features/sessions/components/ListParts'
-import { menuIconClass } from '@/features/sessions/components/SessionMenu'
 import { errorText } from '@/shared/lib/apiErrorMessage'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
@@ -126,16 +134,17 @@ export interface EditorWorkspaceProps {
     machineStatus: MachineStatus
     onResume?: () => void
     isResuming?: boolean
-    /** puts "path:7-8" in the prompt box (ED8-B) */
-    onAddToChat?: (text: string) => void
 }
 
 const RECENT_LIMIT = 10
 const DEFAULT_INDENT: EditorIndent = { tabs: false, size: 2 }
-/** FL6-A: auto save waits this long after the typing stops */
-export const AUTO_SAVE_MS = 1000
-// the diff is read again this long after a save, for the change bars (CA3)
-const DIFF_AFTER_SAVE_MS = 800
+const SEND_FAILED = 'Could not send. Open the chat and try again.'
+
+/** the card in the code: why a change is here, or the box to ask about lines or the file */
+type CodeCard =
+    | { kind: 'why'; index: number; line?: number }
+    | { kind: 'ask'; from: number; to: number; line: number }
+    | { kind: 'ask-file' }
 
 /** the smallest change from one text to another: same start and end are kept */
 const minimalChange = (from: string, to: string) => {
@@ -170,11 +179,12 @@ interface UnsavedAsk {
 }
 
 /**
- * The Editor tab: the session workspace like an IDE. The Explorer (or Search) on the left,
- * the open files as tabs, CodeMirror with fold arrows, guides, change bars, a ruler and
- * sticky lines, the Problems panel and a status bar. ⌘S saves to the sandbox, ⌘P opens a
- * file (`>` commands, `@` symbols, `:` a line), ⌘⇧F searches, ⌘F finds. It stays mounted
- * while other tabs show, so unsaved text is kept. A phone keeps one file and the Files list.
+ * The Editor tab, made for reading what December wrote and telling it what to change, not
+ * for writing code. It opens on the changed files (L-A); a change bar shows the message that
+ * caused it (W-A); picked lines go to December with a question (A-A); it follows December
+ * while it works (F-A). A file is for reading until "Edit file" in its menu (T-A). The code
+ * is CodeMirror. It stays mounted while other tabs show, so unsaved text is kept. A phone
+ * keeps one file and the files list.
  */
 export const EditorWorkspace: React.FC<EditorWorkspaceProps> = (props) => {
     const { sessionId, request } = props
@@ -197,11 +207,10 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
     machineStatus,
     onResume,
     isResuming = false,
-    onAddToChat,
 }) => {
     const queryClient = useQueryClient()
     const isPhone = useIsPhone()
-    const setGitDiff = useAppStore((state) => state.setGitDiff)
+    const diff = useSessionDiff({ sessionId, isVisible })
     const [initialTabs] = React.useState(() => readStoredTabs(sessionId))
     const [tabs, setTabs] = React.useState<EditorTab[]>(initialTabs.tabs)
     const [activePath, setActivePath] = React.useState<string | null>(initialTabs.activePath)
@@ -216,12 +225,6 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
     const [openFolders, setOpenFolders] = React.useState<Set<string>>(
         () => new Set(initialTabs.activePath ? parentFolders(initialTabs.activePath) : [])
     )
-    /** empty folders made here: git's list has no empty folders (FL3-B) */
-    const [newFolders, setNewFolders] = React.useState<Set<string>>(() => new Set())
-    const [createRequest, setCreateRequest] = React.useState<{
-        id: number
-        isFolder: boolean
-    } | null>(null)
     const [isQuickOpen, setIsQuickOpen] = React.useState(false)
     const [query, setQuery] = React.useState('')
     const [pickedIndex, setPickedIndex] = React.useState(0)
@@ -231,20 +234,30 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
     /** the file on the machine changed while there was unsaved text (ED7-A) */
     const [agentText, setAgentText] = React.useState<string | null>(null)
     const [ask, setAsk] = React.useState<UnsavedAsk | null>(null)
-    const [cursor, setCursor] = React.useState({ line: 1, column: 1 })
+    /** where the cursor is: the count of the find box is read again when it moves */
+    const [, setCursor] = React.useState({ line: 1, column: 1 })
     const [indent, setIndent] = React.useState<EditorIndent>(DEFAULT_INDENT)
-    /** CA10: word wrap per tab, once set by hand */
-    const [wrapByPath, setWrapByPath] = React.useState<Record<string, boolean>>({})
+    /** G-A: long lines wrap */
+    const [isWrapped, setIsWrapped] = React.useState(readWrapLines)
     /** FL1 / FL2: a tab shown as a picture or rendered, once switched */
     const [modeByPath, setModeByPath] = React.useState<Record<string, TabMode>>({})
     /** CA9: the find box, with the ask that opened it */
-    const [find, setFind] = React.useState<{ id: number; replace: boolean; seed: string } | null>(
-        null
-    )
-    const [problemsShown, setProblemsShown] = React.useState(false)
-    const [problemsHeight, setProblemsHeight] = React.useState(readProblemsHeight)
-    const [autoSave, setAutoSave] = React.useState(readAutoSave)
-    /** the picked lines and where "Add to chat" sits (ED8-B) */
+    const [find, setFind] = React.useState<{ id: number; seed: string } | null>(null)
+    /** T-A: the files that can be typed in */
+    const [editingPaths, setEditingPaths] = React.useState<Set<string>>(() => new Set())
+    /** Cancel with unsaved text asks first */
+    const [isDiscardAsked, setIsDiscardAsked] = React.useState(false)
+    const [card, setCard] = React.useState<CodeCard | null>(null)
+    const [cardNotice, setCardNotice] = React.useState<string | null>(null)
+    /** "Ask about this file" of a file that still opens */
+    const [askFilePath, setAskFilePath] = React.useState<string | null>(null)
+    /** the file whose changes are about to be undone (U-A) */
+    const [undoPath, setUndoPath] = React.useState<string | null>(null)
+    const [sendError, setSendError] = React.useState<string | null>(null)
+    /** the change the arrows of the bottom line are at */
+    const [changeIndex, setChangeIndex] = React.useState(0)
+    const [listView, setListView] = React.useState<FileListView | null>(null)
+    /** the picked lines and where "Ask December" sits (A-A) */
     const [picked, setPicked] = React.useState<{
         from: number
         to: number
@@ -266,13 +279,11 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
     const [loadedPath, setLoadedPath] = React.useState<string | null>(null)
     // nothing opens by itself once a file was opened or asked for (I8)
     const autoOpenDoneRef = React.useRef(initialTabs.tabs.length > 0 || Boolean(request))
-    const autoSaveTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
     const flashTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
-    const diffTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
-    /** the check each file's problems were put in its editor from (LS2) */
-    const appliedChecksRef = React.useRef(new Map<string, number>())
-    // the Problems panel opens by itself once, the first time a check finds errors
-    const problemsOpenedRef = React.useRef(false)
+    /** where React draws the card that sits in the code */
+    const [cardHost] = React.useState(() => document.createElement('div'))
+    /** F-A: the lines of the step that is followed, to find in the file */
+    const landOnRef = React.useRef<{ path: string; lines: Set<string> } | null>(null)
 
     const tabsRef = React.useRef(tabs)
     tabsRef.current = tabs
@@ -284,8 +295,6 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
     isPhoneRef.current = isPhone
     const findRef = React.useRef(find)
     findRef.current = find
-    const isSavingRef = React.useRef(isSaving)
-    isSavingRef.current = isSaving
 
     const isReady = machineStatus === 'ready'
     const hasMachine = machineStatus !== 'none'
@@ -296,7 +305,6 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
      */
     const isCovered = machineStatus === 'paused' || machineStatus === 'starting'
     const isDirty = activePath ? dirtyPaths.has(activePath) : false
-    // desktop reads the list with its sidebar hidden too (the status bar shows its branch)
     const needsFileList = !isPhone || phoneFilesShown
 
     const modeOf = React.useCallback(
@@ -305,17 +313,11 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
         [modeByPath]
     )
     const activeMode = modeOf(activePath)
-    const isWrapped = activePath
-        ? (wrapByPath[activePath] ?? wrapByDefault(activePath, isPhone))
-        : false
-
     React.useEffect(
         () => () => {
             viewRef.current?.destroy()
             viewRef.current = null
-            for (const timer of [autoSaveTimerRef, flashTimerRef, diffTimerRef]) {
-                if (timer.current) clearTimeout(timer.current)
-            }
+            if (flashTimerRef.current) clearTimeout(flashTimerRef.current)
         },
         []
     )
@@ -357,22 +359,37 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
             }),
         [listQuery.data]
     )
-    const tree = React.useMemo(
-        () => buildEditorTree(listQuery.data?.files ?? [], newFolders),
-        [listQuery.data, newFolders]
+    const tree = React.useMemo(() => buildEditorTree(listQuery.data?.files ?? []), [listQuery.data])
+
+    // the open file's diff, its groups of changed lines and the message behind each
+    const activeChange = React.useMemo(
+        () => diffs.find((d) => cleanEditorPath(d.filePath) === activePath) ?? null,
+        [diffs, activePath]
+    )
+    const steps = useAppStore((state) => editStepsOf(state.messages))
+    const groups = React.useMemo(() => changeGroups(activeChange), [activeChange])
+    const prompts = React.useMemo(
+        () => (activePath ? changePrompts({ steps, path: activePath, groups }) : []),
+        [steps, activePath, groups]
     )
 
-    const problems = useEditorProblems({ sessionId, isReady })
-    const checkResult = problems.result
-    const allProblems = React.useMemo(() => checkResult?.problems ?? [], [checkResult])
-    const counts = React.useMemo(
-        () => (checkResult ? problemCounts(allProblems) : null),
-        [checkResult, allProblems]
-    )
-
-    const isReadOnly = !isReady || Boolean(file?.binary) || Boolean(file?.truncated)
+    /** the computer is off, or the file is no text or too long: it can not be edited */
+    const isLocked = !isReady || Boolean(file?.binary) || Boolean(file?.truncated)
+    const isEditing = Boolean(activePath && editingPaths.has(activePath))
+    const isReadOnly = isLocked || !isEditing
     const isReadOnlyRef = React.useRef(isReadOnly)
     isReadOnlyRef.current = isReadOnly
+
+    const setEditing = React.useCallback((path: string, on: boolean) => {
+        setIsDiscardAsked(false)
+        setEditingPaths((prev) => {
+            if (prev.has(path) === on) return prev
+            const next = new Set(prev)
+            if (on) next.add(path)
+            else next.delete(path)
+            return next
+        })
+    }, [])
 
     const markDirty = React.useCallback((path: string, dirty: boolean) => {
         setDirtyPaths((prev) => {
@@ -420,22 +437,34 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
         []
     )
 
+    /** the first line of a file's changes, where it opens */
+    const firstChangeOf = React.useCallback(
+        (path: string) =>
+            changeGroups(diffs.find((d) => cleanEditorPath(d.filePath) === path))[0]?.from,
+        [diffs]
+    )
+
+    /** a file the user opens stays: December is not followed then (F-A) */
+    const stopFollowRef = React.useRef(() => undefined as void)
     React.useEffect(() => {
-        if (request) openFile(request.path, { line: request.line })
+        if (!request) return
+        stopFollowRef.current()
+        openFile(request.path, { line: request.line })
         // only a new ask opens a file
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [request?.id])
 
-    // I8: the first time, the README (or the first changed file) opens by itself
+    // I8: the first time, the first changed file (or the README) opens by itself. A phone
+    // reads no list for it: only a changed file opens there
     React.useEffect(() => {
-        if (autoOpenDoneRef.current || isPhone) return
-        const files = listQuery.data?.files
-        if (!files) return
+        if (autoOpenDoneRef.current || !diff.isRead) return
+        const files = listQuery.data?.files ?? (isPhone && hasMachine ? changedPaths : null)
+        if (!files || (isPhone && files.length === 0)) return
         autoOpenDoneRef.current = true
         if (tabsRef.current.length > 0) return
         const pick = firstFileToOpen({ files, changed: changedPaths })
-        if (pick) openFile(pick, { preview: true })
-    }, [listQuery.data, changedPaths, isPhone, openFile])
+        if (pick) openFile(pick, { preview: true, line: firstChangeOf(pick) })
+    }, [listQuery.data, changedPaths, isPhone, hasMachine, openFile, diff.isRead, firstChangeOf])
 
     /** closes several tabs in one update, so a folder delete closes all of its files */
     const closeTabs = React.useCallback(
@@ -445,6 +474,7 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
             for (const path of closing) {
                 docsRef.current.delete(path)
                 markDirty(path, false)
+                setEditing(path, false)
             }
             const current = tabsRef.current
             const next = current.filter((tab) => !closing.has(tab.path))
@@ -456,7 +486,7 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
             setTabs(next)
             setAsk((prev) => (prev && closing.has(prev.path) ? null : prev))
         },
-        [markDirty]
+        [markDirty, setEditing]
     )
 
     const closeTab = React.useCallback((path: string) => closeTabs([path]), [closeTabs])
@@ -475,7 +505,9 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
     const closeOthers = (path: string) => {
         const keep = tabs.filter((tab) => tab.path === path || dirtyPaths.has(tab.path))
         for (const tab of tabs) {
-            if (!keep.includes(tab)) docsRef.current.delete(tab.path)
+            if (keep.includes(tab)) continue
+            docsRef.current.delete(tab.path)
+            setEditing(tab.path, false)
         }
         setTabs(keep)
         setActivePath(path)
@@ -501,26 +533,8 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
         setCursor({ line: line.number, column: head - line.from + 1 })
     }, [])
 
-    /** the save of ⌘S, auto save and the unsaved bar; true when the text is on the machine */
+    /** the save of ⌘S and the bars; true when the text is on the machine */
     const saveRef = React.useRef<() => Promise<boolean>>(async () => false)
-
-    /** FL6-A: a save 1 s after the typing stops; never while a save runs, never read only */
-    const scheduleAutoSave = React.useCallback(() => {
-        if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current)
-        const tick = () => {
-            autoSaveTimerRef.current = null
-            const path = loadedPathRef.current
-            if (!path || !dirtyRef.current.has(path) || isReadOnlyRef.current) return
-            if (isSavingRef.current) {
-                autoSaveTimerRef.current = setTimeout(tick, AUTO_SAVE_MS)
-                return
-            }
-            void saveRef.current()
-        }
-        autoSaveTimerRef.current = setTimeout(tick, AUTO_SAVE_MS)
-    }, [])
-    const autoSaveRef = React.useRef(autoSave)
-    autoSaveRef.current = autoSave
 
     const handleChange = React.useCallback(
         (view: EditorView) => {
@@ -533,18 +547,18 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
             // an edit keeps a preview tab
             if (dirty) setTabs((prev) => pinEditorTab(prev, path))
             setPicked(null)
-            if (dirty && autoSaveRef.current && !isReadOnlyRef.current) scheduleAutoSave()
+            setIsDiscardAsked(false)
         },
-        [markDirty, scheduleAutoSave]
+        [markDirty]
     )
 
     /** the latest of what the editor's keys run; the editor keeps one host for its life */
     const actionsRef = React.useRef({
         handleChange,
         readCursor,
-        openFind: (_replace: boolean) => undefined as void,
+        openFind: () => undefined as void,
         toggleWrap: () => undefined as void,
-        format: () => undefined as void,
+        openChange: (_line: number) => undefined as void,
         openQuickOpen: (_prefix: string) => undefined as void,
     })
     const editorHostRef = React.useRef<EditorHost | null>(null)
@@ -553,10 +567,10 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
             onSave: () => void saveRef.current(),
             onChange: (view) => actionsRef.current.handleChange(view),
             onCursor: (view) => actionsRef.current.readCursor(view),
-            onFind: (replace) => actionsRef.current.openFind(replace),
+            onFind: () => actionsRef.current.openFind(),
+            onChangeBar: (line) => actionsRef.current.openChange(line),
             onFindClosed: () => setFind(null),
             onToggleWrap: () => actionsRef.current.toggleWrap(),
-            onFormat: () => actionsRef.current.format(),
             onGoToLine: () => actionsRef.current.openQuickOpen(':'),
             otherDocs: (): Text[] =>
                 [...docsRef.current.values()].map((parked) => parked.state.doc),
@@ -574,6 +588,8 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
     const layouts = layoutsRef.current
     const getView = React.useCallback(() => viewRef.current, [])
 
+    const isWrappedRef = React.useRef(isWrapped)
+    isWrappedRef.current = isWrapped
     const putText = React.useCallback(
         (path: string, text: string, readOnly: boolean) => {
             const host = hostRef.current
@@ -587,7 +603,7 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
                     path,
                     readOnly,
                     indent: fileIndent,
-                    wrap: wrapByDefault(path, isPhoneRef.current),
+                    wrap: isWrappedRef.current,
                     layout: isPhoneRef.current ? layouts.phone : layouts.desktop,
                     host: editorHost,
                 }),
@@ -597,7 +613,6 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
             savedTextRef.current = text
             indentRef.current = fileIndent
             loadedPathRef.current = path
-            appliedChecksRef.current.delete(path)
             setLoadedPath(path)
             setIndent(fileIndent)
             setCursor({ line: 1, column: 1 })
@@ -610,7 +625,7 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
 
     /** AG2-C: the lines December just changed get a blue wash that fades in 2 s */
     const flashLines = React.useCallback((view: EditorView, lines: number[]) => {
-        if (isPhoneRef.current || lines.length === 0) return
+        if (lines.length === 0) return
         view.dispatch({ effects: setFlashLines.of(lines) })
         if (flashTimerRef.current) clearTimeout(flashTimerRef.current)
         flashTimerRef.current = setTimeout(() => {
@@ -626,7 +641,8 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
         if (loaded === activePath) return
         if (view && loaded && tabsRef.current.some((tab) => tab.path === loaded)) {
             docsRef.current.set(loaded, {
-                state: view.state,
+                // its card stays with the page, not with the parked text
+                state: view.state.update({ effects: setLineCard.of(null) }).state,
                 saved: savedTextRef.current,
                 indent: indentRef.current,
             })
@@ -634,6 +650,8 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
         setAgentText(null)
         setSaveError(null)
         setPicked(null)
+        setCard(null)
+        setChangeIndex(0)
         const parked = activePath ? docsRef.current.get(activePath) : undefined
         if (view && activePath && parked) {
             docsRef.current.delete(activePath)
@@ -692,7 +710,7 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [file, activePath, putText])
 
-    // paused, binary or too big: no typing
+    // for reading, until "Edit file" (T-A)
     React.useEffect(() => {
         const view = viewRef.current
         if (!view) return
@@ -713,7 +731,7 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
         })
     }, [loadedPath, indent])
 
-    // CA10: the tab's word wrap
+    // G-A: long lines
     React.useEffect(() => {
         const view = viewRef.current
         if (!view || !loadedPath) return
@@ -758,14 +776,10 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
     // a hidden editor has no size: measure again when the tab shows
     React.useEffect(() => {
         if (isVisible) viewRef.current?.requestMeasure()
-    }, [isVisible, activeMode, problemsShown])
+    }, [isVisible, activeMode])
 
     // ED7-A: December changed the open file (its diff moved): read it again
-    const openFileDiff = React.useMemo(
-        () => diffs.find((d) => cleanEditorPath(d.filePath) === activePath) ?? null,
-        [diffs, activePath]
-    )
-    const openDiff = openFileDiff?.diff ?? ''
+    const openDiff = activeChange?.diff ?? ''
     const lastDiffRef = React.useRef<{ path: string | null; diff: string }>({
         path: null,
         diff: '',
@@ -823,7 +837,7 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
     })
     React.useEffect(() => {
         const view = viewRef.current
-        if (!view || isPhone || !loadedPath || loadedPath !== activePath) return
+        if (!view || !loadedPath || loadedPath !== activePath) return
         const last = lastBarsRef.current
         lastBarsRef.current = { path: loadedPath, diff: openDiff }
         const sameDiff = last.path === loadedPath && last.diff === openDiff
@@ -831,46 +845,145 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
         if (last.path !== loadedPath && dirtyRef.current.has(loadedPath)) return
         view.dispatch({
             effects: setChangeBars.of(
-                openFileDiff ? changeBarsOfDiff(openFileDiff.lines) : NO_CHANGE_BARS
+                groups.length > 0 && activeChange
+                    ? changeBarsOfDiff(activeChange.lines)
+                    : NO_CHANGE_BARS
             ),
         })
-    }, [loadedPath, activePath, openDiff, openFileDiff, isPhone])
+    }, [loadedPath, activePath, openDiff, activeChange, groups])
 
-    // LS2-A: the open file's problems as wavy lines, once per check (unsaved text keeps them)
+    // ---------- the card in the code: why (W-A), ask (A-A) ----------
+
+    // a new diff has other groups: a card about an old one closes
+    React.useEffect(() => {
+        setCard((prev) => (prev?.kind === 'why' ? null : prev))
+        setChangeIndex((prev) => Math.min(prev, Math.max(groups.length - 1, 0)))
+    }, [groups])
+
+    const cardGroup = card?.kind === 'why' ? (groups[card.index] ?? null) : null
+    const cardLine =
+        card?.kind === 'why'
+            ? cardGroup && cardLineOf(cardGroup, card.line)
+            : card?.kind === 'ask'
+              ? card.line
+              : card
+                ? 0
+                : null
+    React.useLayoutEffect(() => {
+        const view = viewRef.current
+        if (!view || !loadedPath || loadedPath !== activePath) return
+        view.dispatch({
+            effects: setLineCard.of(cardLine === null ? null : { line: cardLine, host: cardHost }),
+        })
+        if (cardLine === null) return
+        const frame = requestAnimationFrame(() => cardHost.scrollIntoView?.({ block: 'nearest' }))
+        return () => cancelAnimationFrame(frame)
+    }, [card, cardLine, cardHost, loadedPath, activePath])
+    // the card grows with its text: the lines under it move
+    React.useEffect(() => {
+        if (typeof ResizeObserver === 'undefined') return
+        const observer = new ResizeObserver(() => viewRef.current?.requestMeasure())
+        observer.observe(cardHost)
+        return () => observer.disconnect()
+    }, [cardHost])
+
+    /** shows why a group of lines changed; with no line asked for, the code scrolls there */
+    const showChange = (index: number, line?: number) => {
+        const group = groups[index]
+        const view = viewRef.current
+        if (!group || !view) return
+        setChangeIndex(index)
+        setPicked(null)
+        setCard({ kind: 'why', index, line })
+        if (line !== undefined) return
+        const doc = view.state.doc
+        const at = doc.line(Math.min(Math.max(group.from, 1), doc.lines)).from
+        view.dispatch({ effects: EditorView.scrollIntoView(at, { y: 'center' }) })
+    }
+
+    /** the arrows of the bottom line: the first press shows the change they are at */
+    const stepChange = (by: 1 | -1) => {
+        if (activePath) setModeByPath((prev) => ({ ...prev, [activePath]: 'text' }))
+        const next = card?.kind === 'why' ? changeIndex + by : changeIndex
+        showChange((next + groups.length) % groups.length)
+    }
+
+    const closeCard = React.useCallback(() => {
+        setCard(null)
+        setCardNotice(null)
+        viewRef.current?.focus()
+    }, [])
+
+    /** sends a message from the Editor the way the prompt box does; a phone shows the chat */
+    const sendToChat = (text: string): boolean => {
+        if (!sessionId || !requestPromptSend(sessionId, text)) return false
+        if (isPhone) requestWorkspaceTab('chat')
+        return true
+    }
+
+    const askAboutFile = (path: string) => {
+        if (path !== activePath) openFile(path)
+        setModeByPath((prev) => ({ ...prev, [path]: 'text' }))
+        setAskFilePath(path)
+    }
+    React.useEffect(() => {
+        if (!askFilePath || loadedPath !== askFilePath) return
+        setAskFilePath(null)
+        setPicked(null)
+        setCardNotice(null)
+        setCard({ kind: 'ask-file' })
+    }, [askFilePath, loadedPath])
+
+    // ---------- following December (F-A) ----------
+
+    const [landTick, setLandTick] = React.useState(0)
+    const follow = useFollowDecember({
+        isVisible: isVisible && !isCovered,
+        isHeld: editingPaths.size > 0 || isQuickOpen || Boolean(card && card.kind !== 'why'),
+        files: listQuery.data?.files,
+        onFollow: (step) => {
+            if (step.status === 'success') {
+                // a text that was read before this step is old, in an open tab or not
+                void queryClient.invalidateQueries({
+                    queryKey: ['session-file', sessionId, step.path],
+                })
+            }
+            if (activePathRef.current !== step.path) openFile(step.path, { preview: true })
+            if (step.status !== 'success') return
+            // a whole new text is shown from its start; an edit, at its lines
+            landOnRef.current = step.isWrite
+                ? null
+                : { path: step.path, lines: new Set(writtenLinesOf(step)) }
+            setLandTick((tick) => tick + 1)
+        },
+    })
+    const { isGenerating } = follow
+    stopFollowRef.current = follow.stop
     React.useEffect(() => {
         const view = viewRef.current
-        if (!view || isPhone || !loadedPath || !checkResult) return
-        if (appliedChecksRef.current.get(loadedPath) === checkResult.checkedAt) return
-        appliedChecksRef.current.set(loadedPath, checkResult.checkedAt)
-        const own = allProblems.filter((problem) => problem.path === loadedPath)
-        view.dispatch(problemsTransaction(view.state, own))
-    }, [checkResult, allProblems, loadedPath, isPhone])
-
-    // the Problems panel opens by itself the first time a check finds errors
-    React.useEffect(() => {
-        if (problemsOpenedRef.current || !counts || counts.errors === 0 || isPhone) return
-        problemsOpenedRef.current = true
-        setProblemsShown(true)
-    }, [counts, isPhone])
+        const land = landOnRef.current
+        if (!view || !land || loadedPath !== land.path || activePath !== land.path) return
+        const doc = view.state.doc
+        const lines: number[] = []
+        for (let number = 1; number <= doc.lines; number += 1) {
+            if (land.lines.has(doc.line(number).text)) lines.push(number)
+        }
+        // not in the text yet: the file is read again in a moment
+        if (lines.length === 0) return
+        landOnRef.current = null
+        view.dispatch({
+            effects: EditorView.scrollIntoView(doc.line(lines[0]!).from, { y: 'center' }),
+        })
+        flashLines(view, lines)
+    }, [file, loadedPath, activePath, landTick, flashLines])
+    const stopFollowing = (event: React.SyntheticEvent) => {
+        if (!isGenerating || (event.target as HTMLElement).closest?.('[data-follow]')) return
+        follow.stop()
+    }
 
     // ---------- saving ----------
 
-    /** after a save the diff is read again, so the change bars and markers follow */
-    const refreshDiff = React.useCallback(() => {
-        if (!sessionId) return
-        if (diffTimerRef.current) clearTimeout(diffTimerRef.current)
-        diffTimerRef.current = setTimeout(() => {
-            diffTimerRef.current = null
-            sessionAPI
-                .getSessionDiff(sessionId)
-                .then((res) => setGitDiff(res.gitDiff ?? ''))
-                .catch((error: unknown) => {
-                    console.warn('[Editor] could not read the diff after a save', error)
-                })
-        }, DIFF_AFTER_SAVE_MS)
-    }, [sessionId, setGitDiff])
-
-    const scheduleCheck = problems.scheduleCheck
+    const { writeThenRead } = diff
     const save = React.useCallback(async (): Promise<boolean> => {
         const view = viewRef.current
         const path = loadedPathRef.current
@@ -881,10 +994,9 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
         }
         const text = view.state.doc.toString()
         setIsSaving(true)
-        isSavingRef.current = true
         setSaveError(null)
         try {
-            await sessionFilesAPI.saveSessionFile(sessionId, path, text)
+            await writeThenRead(() => sessionFilesAPI.saveSessionFile(sessionId, path, text))
             // the tab may have changed while saving: only the saved file's state moves
             const stillDirty = loadedPathRef.current === path && view.state.doc.toString() !== text
             if (loadedPathRef.current === path) savedTextRef.current = text
@@ -898,139 +1010,85 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
                 ['session-file', sessionId, path],
                 (prev) => ({ ...(prev ?? { path }), path, content: text })
             )
-            if (!isPhoneRef.current) {
-                scheduleCheck()
-                refreshDiff()
-            }
+            // saved: the file is for reading again (T-A)
+            if (!stillDirty) setEditing(path, false)
             return !stillDirty
         } catch (error) {
             setSaveError(errorText(error, 'Could not save the file.'))
             return false
         } finally {
-            isSavingRef.current = false
             setIsSaving(false)
         }
-    }, [isReadOnly, isReady, markDirty, queryClient, refreshDiff, scheduleCheck, sessionId])
+    }, [isReadOnly, isReady, markDirty, queryClient, sessionId, setEditing, writeThenRead])
     saveRef.current = save
 
-    const toggleAutoSave = React.useCallback(() => {
-        setAutoSave((on) => {
-            writeAutoSave(!on)
-            return !on
+    // ---------- editing (T-A) and undo (U-A) ----------
+
+    const startEdit = (path: string) => {
+        setModeByPath((prev) => ({ ...prev, [path]: 'text' }))
+        setCard(null)
+        setPicked(null)
+        setUndoPath(null)
+        // a file that is edited keeps its tab
+        setTabs((prev) => pinEditorTab(prev, path))
+        setEditing(path, true)
+    }
+    // a file with no tab any more is not edited (a phone has one tab)
+    React.useEffect(() => {
+        setEditingPaths((prev) => {
+            const open = [...prev].filter((path) => tabs.some((tab) => tab.path === path))
+            return open.length === prev.size ? prev : new Set(open)
         })
-    }, [])
+    }, [tabs])
+    const canType = Boolean(activePath && loadedPath === activePath && !isReadOnly)
+    React.useEffect(() => {
+        if (canType) viewRef.current?.focus()
+    }, [canType])
 
-    // ---------- format (LS4-A) ----------
-
-    const format = React.useCallback(async () => {
+    /** Cancel: unsaved text asks first, then the text of the machine comes back */
+    const cancelEdit = (isSure: boolean) => {
         const view = viewRef.current
         const path = loadedPathRef.current
-        if (!view || !path || !sessionId || isReadOnlyRef.current || isPhoneRef.current) return
-        const text = view.state.doc.toString()
+        if (!view || !path) return
+        if (dirtyRef.current.has(path)) {
+            if (!isSure) {
+                setIsDiscardAsked(true)
+                return
+            }
+            const text = agentText ?? savedTextRef.current
+            savedTextRef.current = text
+            const change = minimalChange(view.state.doc.toString(), text)
+            if (change) view.dispatch({ changes: change })
+            markDirty(path, false)
+        }
+        setAgentText(null)
         setSaveError(null)
-        try {
-            const result = await sessionFilesAPI.formatSessionFile(sessionId, path, text)
-            // typed or moved on while it ran: the formatted text is late
-            if (loadedPathRef.current !== path || view.state.doc.toString() !== text) return
-            const change = minimalChange(text, result.content)
-            if (!change) return
-            const head = view.state.selection.main.head
-            const line = view.state.doc.lineAt(head)
-            const column = head - line.from
-            view.dispatch({ changes: change, userEvent: 'input.format' })
-            // the cursor stays on its line and column, as near as the new text allows
-            const doc = view.state.doc
-            const next = doc.line(Math.min(line.number, doc.lines))
-            view.dispatch({
-                selection: EditorSelection.cursor(Math.min(next.from + column, next.to)),
-            })
-        } catch (error) {
-            setSaveError(errorText(error, 'Could not format the file.'))
-        }
-    }, [sessionId])
+        setEditing(path, false)
+    }
 
-    // ---------- the Explorer's file actions ----------
+    const undo = useEditorUndo({
+        sessionId,
+        writeThenRead,
+        onDeleted: closeTab,
+        onRestored: openFile,
+    })
+    // "Put back" goes when another file shows, or when December works again. A new file that
+    // is gone has no tab, so its line stays
+    const { undone, forget } = undo
+    const undoneRef = React.useRef(undone)
+    undoneRef.current = undone
+    React.useEffect(() => {
+        // only when the open file changes: a file can be undone from the list too
+        const last = undoneRef.current
+        if (last && last.after !== null && last.path !== activePath) forget()
+    }, [activePath, forget])
+    React.useEffect(() => {
+        if (!isGenerating) return
+        forget()
+        setUndoPath(null)
+    }, [isGenerating, forget])
 
-    const onRenamed = React.useCallback((from: string, to: string) => {
-        setTabs((prev) => renameEditorTab(prev, from, to))
-        const parked = docsRef.current.get(from)
-        if (parked) {
-            docsRef.current.delete(from)
-            docsRef.current.set(to, parked)
-        }
-        setDirtyPaths((prev) => {
-            if (!prev.has(from)) return prev
-            const next = new Set(prev)
-            next.delete(from)
-            next.add(to)
-            return next
-        })
-        if (loadedPathRef.current === from) {
-            loadedPathRef.current = to
-            setLoadedPath(to)
-        }
-        if (activePathRef.current === from) setActivePath(to)
-        setRecent((prev) => prev.map((path) => (path === from ? to : path)))
-    }, [])
-
-    /** FL3-B: a folder moved: its open tabs, their text and settings follow */
-    const onFolderRenamed = React.useCallback((from: string, to: string) => {
-        const move = (path: string) => movedPath(path, from, to)
-        setTabs((prev) => prev.map((tab) => ({ ...tab, path: move(tab.path) })))
-        for (const [path, parked] of [...docsRef.current]) {
-            if (!isUnderFolder(path, from)) continue
-            docsRef.current.delete(path)
-            docsRef.current.set(move(path), parked)
-        }
-        setDirtyPaths((prev) => new Set([...prev].map(move)))
-        const moveKeys = <T,>(record: Record<string, T>) =>
-            Object.fromEntries(Object.entries(record).map(([path, value]) => [move(path), value]))
-        setWrapByPath(moveKeys)
-        setModeByPath(moveKeys)
-        setNewFolders((prev) => new Set([...prev].map(move)))
-        setOpenFolders((prev) => new Set([...[...prev].map(move), ...parentFolders(to), to]))
-        const loaded = loadedPathRef.current
-        if (loaded && isUnderFolder(loaded, from)) {
-            loadedPathRef.current = move(loaded)
-            setLoadedPath(move(loaded))
-        }
-        const active = activePathRef.current
-        if (active && isUnderFolder(active, from)) setActivePath(move(active))
-        setRecent((prev) => prev.map(move))
-    }, [])
-
-    /** FL3-B: a folder is gone: its open tabs close */
-    const onFolderDeleted = React.useCallback(
-        (folder: string) => {
-            closeTabs(
-                tabsRef.current
-                    .filter((tab) => isUnderFolder(tab.path, folder))
-                    .map((tab) => tab.path)
-            )
-            setNewFolders((prev) => new Set([...prev].filter((p) => !isUnderFolder(p, folder))))
-            setRecent((prev) => prev.filter((path) => !isUnderFolder(path, folder)))
-        },
-        [closeTabs]
-    )
-
-    const onFolderCreated = React.useCallback((folder: string) => {
-        setNewFolders((prev) => new Set([...prev, folder]))
-        setOpenFolders((prev) => new Set([...prev, ...parentFolders(folder), folder]))
-    }, [])
-
-    const onCreated = React.useCallback((path: string) => openFile(path), [openFile])
-    const { createFile, renameFile, deleteFile, createFolder, renameFolder, deleteFolder } =
-        useEditorFileActions({
-            sessionId,
-            onCreated,
-            onRenamed,
-            onDeleted: closeTab,
-            onFolderCreated,
-            onFolderRenamed,
-            onFolderDeleted,
-        })
-
-    // ---------- boxes: ⌘P (and its modes), find, word wrap, problems ----------
+    // ---------- boxes: ⌘P (and its modes), find, word wrap ----------
 
     const openQuickOpen = React.useCallback((prefix = '') => {
         setQuery(prefix)
@@ -1041,8 +1099,6 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
     /** the desktop sidebar's icon */
     const setSidebarCollapsed = React.useCallback(
         (collapsed: boolean) => {
-            // a New file ask that is done must not start again when the list comes back
-            if (collapsed) setCreateRequest(null)
             setLayout((prev) => {
                 const next = { ...prev, collapsed }
                 writeExplorerLayout(sessionId, next)
@@ -1069,13 +1125,10 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
         return text && !text.includes('\n') ? text.slice(0, 200) : ''
     }, [])
 
-    const openFind = React.useCallback(
-        (replace: boolean) => {
-            if (isPhoneRef.current || !viewRef.current || !loadedPathRef.current) return
-            setFind({ id: Date.now(), replace, seed: pickedText() })
-        },
-        [pickedText]
-    )
+    const openFind = React.useCallback(() => {
+        if (isPhoneRef.current || !viewRef.current || !loadedPathRef.current) return
+        setFind({ id: Date.now(), seed: pickedText() })
+    }, [pickedText])
 
     const closeFind = React.useCallback(() => {
         setFind(null)
@@ -1087,15 +1140,9 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
     }, [])
 
     const toggleWrap = React.useCallback(() => {
-        const path = loadedPathRef.current
-        if (!path) return
-        setWrapByPath((prev) => ({
-            ...prev,
-            [path]: !(prev[path] ?? wrapByDefault(path, isPhoneRef.current)),
-        }))
+        writeWrapLines(!isWrappedRef.current)
+        setIsWrapped(!isWrappedRef.current)
     }, [])
-
-    const toggleProblems = React.useCallback(() => setProblemsShown((shown) => !shown), [])
 
     const setMode = React.useCallback((path: string, mode: TabMode) => {
         setModeByPath((prev) => ({ ...prev, [path]: mode }))
@@ -1106,7 +1153,14 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
         readCursor,
         openFind,
         toggleWrap,
-        format: () => void format(),
+        openChange: (line) => {
+            // the lines of a file that is edited are not the ones of its diff
+            if (isEditing) return
+            const index = groupAtLine(groups, line, viewRef.current?.state.doc.lines ?? line)
+            if (index === -1) return
+            if (card?.kind === 'why' && card.index === index) setCard(null)
+            else showChange(index, line)
+        },
         openQuickOpen,
     }
 
@@ -1132,21 +1186,24 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
                 return
             }
             if (!(event.metaKey || event.ctrlKey) || event.altKey) return
-            if (key === 'p') {
-                if (event.shiftKey && !desktop) return
+            if (key === 'p' && !event.shiftKey) {
                 event.preventDefault()
-                openQuickOpen(event.shiftKey ? '>' : '')
+                openQuickOpen('')
+            } else if (key === 'f' && !event.shiftKey && desktop && loadedPathRef.current) {
+                // a file that is read may not have the focus; a text box, a preview and a
+                // picture keep the find of the browser
+                if (activeMode !== 'text') return
+                if ((event.target as HTMLElement | null)?.closest?.('input, textarea')) return
+                event.preventDefault()
+                actionsRef.current.openFind()
             } else if (key === 'o' && event.shiftKey && desktop && loadedPathRef.current) {
                 event.preventDefault()
                 openQuickOpen('@')
-            } else if (key === 'm' && event.shiftKey && desktop) {
-                event.preventDefault()
-                toggleProblems()
             }
         }
         window.addEventListener('keydown', onKeyDown)
         return () => window.removeEventListener('keydown', onKeyDown)
-    }, [isVisible, isCovered, openQuickOpen, toggleProblems])
+    }, [isVisible, isCovered, openQuickOpen, activeMode])
 
     /** runs a CodeMirror command on the open file, then gives it the focus back */
     const runOnView = React.useCallback((command: (view: EditorView) => boolean) => {
@@ -1156,72 +1213,6 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
         view.focus()
     }, [])
 
-    const requestCloseRef = React.useRef(requestClose)
-    requestCloseRef.current = requestClose
-    const runCheck = problems.runCheck
-
-    const hasEditor = Boolean(activePath && loadedPath === activePath && activeMode === 'text')
-    const canEdit = isReady && !isReadOnly
-
-    const commands = React.useMemo(
-        () =>
-            editorCommands({
-                hasEditor,
-                canEdit,
-                isWrapped,
-                autoSave,
-                problemsShown,
-                isMarkdown: Boolean(activePath && isMarkdownFile(activePath)),
-                hasTab: Boolean(activePath),
-                goToFile: () => openQuickOpen(''),
-                goToSymbol: () => openQuickOpen('@'),
-                goToLine: () => openQuickOpen(':'),
-                find: openFind,
-                format: () => void format(),
-                toggleWrap,
-                toggleProblems,
-                runCheck: () => {
-                    setProblemsShown(true)
-                    void runCheck()
-                },
-                newFile: () => {
-                    setSidebarCollapsed(false)
-                    setCreateRequest({ id: Date.now(), isFolder: false })
-                },
-                newFolder: () => {
-                    setSidebarCollapsed(false)
-                    setCreateRequest({ id: Date.now(), isFolder: true })
-                },
-                save: () => void save(),
-                toggleAutoSave,
-                closeTab: () => {
-                    if (activePath) requestCloseRef.current(activePath)
-                },
-                togglePreview: () => {
-                    if (activePath)
-                        setMode(activePath, activeMode === 'preview' ? 'text' : 'preview')
-                },
-            }),
-        [
-            hasEditor,
-            canEdit,
-            isWrapped,
-            autoSave,
-            problemsShown,
-            activePath,
-            activeMode,
-            openQuickOpen,
-            openFind,
-            format,
-            toggleWrap,
-            toggleProblems,
-            runCheck,
-            save,
-            toggleAutoSave,
-            setMode,
-            setSidebarCollapsed,
-        ]
-    )
     // the rows of the ⌘P box, by its mode
     const mode = isPhone ? 'files' : quickOpenMode(query)
     const typed = isPhone ? query : quickOpenText(query)
@@ -1234,13 +1225,6 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
     )
     const quickRows = React.useMemo((): QuickOpenRow[] => {
         if (!isQuickOpen) return []
-        if (mode === 'commands') {
-            return filterCommands(commands, typed).map((command) => ({
-                id: command.id,
-                label: command.label,
-                disabled: !command.enabled,
-            }))
-        }
         if (mode === 'symbols') {
             const text = typed.trim()
             return symbols
@@ -1271,25 +1255,9 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
             changed: changedPaths,
             query: typed,
         }).map((path) => ({ id: path, label: nameOf(path), detail: folderOf(path) }))
-    }, [
-        isQuickOpen,
-        mode,
-        typed,
-        commands,
-        symbols,
-        listQuery.data,
-        recent,
-        activePath,
-        changedPaths,
-    ])
+    }, [isQuickOpen, mode, typed, symbols, listQuery.data, recent, activePath, changedPaths])
 
     const pickQuickRow = (row: QuickOpenRow) => {
-        if (mode === 'commands') {
-            const command = commands.find((item) => item.id === row.id)
-            setIsQuickOpen(false)
-            if (command?.enabled) command.run()
-            return
-        }
         if (mode === 'symbols') {
             setIsQuickOpen(false)
             const at = Number(row.id)
@@ -1309,22 +1277,27 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
             viewRef.current?.focus()
             return
         }
+        follow.stop()
         openFile(row.id)
     }
 
-    // ---------- picked lines (ED8-B) ----------
+    // ---------- picked lines (A-A) ----------
 
     const readPicked = React.useCallback(() => {
         const view = viewRef.current
         const main = mainRef.current
-        if (!view || !main || !onAddToChat) return
+        if (!view || !main) return
         const range = view.state.selection.main
-        if (range.empty) {
+        // text that is not saved has other lines than the file December reads
+        const path = loadedPathRef.current
+        if (range.empty || !path || dirtyRef.current.has(path)) {
             setPicked(null)
             return
         }
         const from = view.state.doc.lineAt(range.from).number
-        const to = view.state.doc.lineAt(range.to).number
+        const last = view.state.doc.lineAt(range.to)
+        // a pick that ends at the start of a line does not have that line
+        const to = last.from === range.to && last.number > from ? last.number - 1 : last.number
         const coords = view.coordsAtPos(range.head)
         if (!coords) {
             setPicked(null)
@@ -1335,9 +1308,79 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
             from,
             to,
             top: Math.min(Math.max(coords.bottom - box.top + 6, 40), box.height - 32),
-            left: Math.min(Math.max(coords.left - box.left, 12), box.width - 110),
+            left: Math.min(Math.max(coords.left - box.left, 12), box.width - 190),
         })
-    }, [onAddToChat])
+    }, [])
+
+    // a phone picks text with its own handles: there is no mouse up to wait for
+    React.useEffect(() => {
+        if (!isPhone || !isVisible) return
+        let timer: ReturnType<typeof setTimeout> | null = null
+        const onSelectionChange = () => {
+            if (timer) clearTimeout(timer)
+            timer = setTimeout(readPicked, 250)
+        }
+        document.addEventListener('selectionchange', onSelectionChange)
+        return () => {
+            document.removeEventListener('selectionchange', onSelectionChange)
+            if (timer) clearTimeout(timer)
+        }
+    }, [isPhone, isVisible, readPicked])
+
+    // ---------- the menu of a file (M-A, M-R) ----------
+
+    const session = useCachedSession(sessionId) as
+        | (SessionPullRequestFields & { branch?: string | null; gitProvider?: string })
+        | null
+    const storedPullRequest = useAppStore((state) => state.pullRequest)
+    const changeOf = (path: string) =>
+        diffs.find((d) => cleanEditorPath(d.filePath) === path) ?? null
+    /** only a diff of the machine can be taken back: the chat's edits are not all there is */
+    const hasMachineDiff = useAppStore((state) => Boolean(state.gitDiff))
+    const canUndo = (change: ParsedFileDiff) =>
+        hasMachineDiff &&
+        !change.binary &&
+        !change.omitted &&
+        !change.renamedFrom &&
+        // a link: its text is the place it points at
+        change.mode !== '120000' &&
+        (change.action === 'created' ||
+            (change.action === 'modified' && changeGroups(change).length > 0))
+    const isUndoOff = isGenerating || !isReady || undo.isBusy
+
+    /** the file on the git host. A changed file is there once December pushed its branch */
+    const hostOf = (path: string) => {
+        const repoUrl = session?.repoUrl
+        if (ignoredRowSet.has(path) || !fileLinks({ repoUrl, branch: 'main', path }))
+            return undefined
+        const pushed =
+            realPullRequestOf(storedPullRequest, session)?.branch ??
+            pushedBranchOf(storedPullRequest)
+        const branch = pushed ?? (changeOf(path) ? null : (session?.branch ?? 'HEAD'))
+        const isGitLab = session?.gitProvider === 'GITLAB' || repoUrl?.includes('gitlab')
+        return {
+            name: isGitLab ? ('GitLab' as const) : ('GitHub' as const),
+            url: fileLinks({ repoUrl, branch, path, line: firstChangeOf(path) })?.hostUrl ?? null,
+        }
+    }
+
+    const menuRowsOf = (path: string, isOpenFile: boolean): MenuRowSpec[] => {
+        const change = changeOf(path)
+        const isText = !isPictureFile(path) || isSvgFile(path)
+        return fileMenuRows({
+            onAsk: isText && change?.action !== 'deleted' ? () => askAboutFile(path) : undefined,
+            onShowChanges: change ? () => requestWorkspaceChanges(change.filePath) : undefined,
+            onUndo: change && canUndo(change) ? () => setUndoPath(path) : undefined,
+            isUndoOff: isUndoOff || editingPaths.has(path),
+            ...(isOpenFile && {
+                onEdit: isText ? () => startEdit(path) : undefined,
+                isEditOff: isLocked || isEditing,
+                wrap: isText ? { isOn: isWrapped, onToggle: toggleWrap } : undefined,
+                host: hostOf(path),
+            }),
+            onCopyPath: () => copyPath(path),
+        })
+    }
 
     // ---------- the screen ----------
 
@@ -1359,38 +1402,101 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
         ? ''
         : loadReasonText
     const showEditor = isLoaded && activeMode === 'text'
-    // a paused or starting computer covers the whole tab (P1-A), so only a file that can not be
-    // typed in says so
-    const readOnlyLabel = file?.binary || file?.truncated ? 'Read only' : null
-    const explorerProps = {
-        tree,
-        hasList: Boolean(listQuery.data),
-        isLoading: listQuery.isLoading,
-        error: listQuery.error,
-        isReady,
-        isStarting: machineStatus === 'starting',
-        activePath,
-        openFolders,
-        onOpenFolders: setOpenFolders,
-        markers,
-        foldersWithChanges,
-        ignored: ignoredRowSet,
-        onOpen: (path: string, preview: boolean) => openFile(path, { preview }),
-        onRefresh: () => void listQuery.refetch(),
-        onCreate: createFile,
-        onRename: renameFile,
-        onDelete: deleteFile,
-        onCreateFolder: createFolder,
-        onRenameFolder: renameFolder,
-        onDeleteFolder: deleteFolder,
-        onCopyPath: copyPath,
-        onAddToChat: onAddToChat ? (path: string) => onAddToChat(`Look at ${path}:`) : undefined,
-        createRequest,
+    const shownList = listView ?? (diffs.length > 0 ? 'changed' : 'all')
+    const workingPath = follow.step?.path ?? null
+    const listProps: Omit<EditorFileListProps, 'isPhone' | 'action'> = {
+        view: shownList,
+        onViewChange: setListView,
+        changed: diffs,
+        workingPath,
+        onOpenChanged: (change) => {
+            const path = cleanEditorPath(change.filePath)
+            // a deleted file and a folder of many files have no text to open
+            if (change.action === 'deleted' || change.omitted === 'folder') {
+                requestWorkspaceChanges(change.filePath)
+                return
+            }
+            const isOpen = tabs.some((tab) => tab.path === path)
+            follow.stop()
+            openFile(path, { preview: true, line: isOpen ? undefined : firstChangeOf(path) })
+        },
+        explorer: {
+            tree,
+            hasList: Boolean(listQuery.data),
+            isLoading: listQuery.isLoading,
+            error: listQuery.error,
+            isReady,
+            isStarting: machineStatus === 'starting',
+            activePath,
+            openFolders,
+            onOpenFolders: setOpenFolders,
+            markers,
+            foldersWithChanges,
+            ignored: ignoredRowSet,
+            onOpen: (path, preview) => {
+                follow.stop()
+                openFile(path, { preview })
+            },
+            onRefresh: () => void listQuery.refetch(),
+            menuRows: (path, isFolder) =>
+                isFolder
+                    ? fileMenuRows({ onCopyPath: () => copyPath(path) })
+                    : menuRowsOf(path, false),
+        },
     }
     const askName = ask ? nameOf(ask.path) : ''
 
+    const undoFile = undoPath ? changeOf(undoPath) : null
+    const errorLine = saveError ?? sendError ?? undo.error
+    const editActions: EditorBarAction[] = isDiscardAsked
+        ? [
+              { label: 'Keep editing', onClick: () => setIsDiscardAsked(false) },
+              { label: 'Discard', tone: 'danger', onClick: () => cancelEdit(true) },
+          ]
+        : [
+              { label: 'Cancel', onClick: () => cancelEdit(false), disabled: isSaving },
+              {
+                  label: isSaving ? 'Saving…' : 'Save',
+                  tone: 'primary',
+                  disabled: isSaving || isLocked,
+                  onClick: () => void save(),
+              },
+          ]
+
     const bars = (
         <>
+            {isEditing && isLoaded && !ask && (
+                <EditorBar
+                    text={
+                        isDiscardAsked
+                            ? 'Discard your edits?'
+                            : `Editing ${nameOf(activePath ?? '')}`
+                    }
+                    actions={editActions}
+                />
+            )}
+            {undoPath && undoFile && (
+                <EditorBar
+                    text={`Undo ${
+                        isWrittenByDecember(steps, undoPath) ? "December's" : 'the'
+                    } changes in ${nameOf(undoPath)}?${
+                        undoFile.action === 'created' ? ' This deletes the file.' : ''
+                    }`}
+                    actions={[
+                        { label: 'Cancel', onClick: () => setUndoPath(null) },
+                        {
+                            label: 'Undo',
+                            tone: 'danger',
+                            disabled: isUndoOff,
+                            onClick: () => {
+                                setUndoPath(null)
+                                setCard(null)
+                                void undo.undo(undoFile)
+                            },
+                        },
+                    ]}
+                />
+            )}
             {ask && (
                 <EditorBar
                     text={`${askName} has unsaved changes`}
@@ -1451,11 +1557,20 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
                     ]}
                 />
             )}
-            {isPhone && saveError && (
+            {errorLine && (
                 <EditorBar
                     tone="error"
-                    text={saveError}
-                    actions={[{ label: 'Close', onClick: () => setSaveError(null) }]}
+                    text={errorLine}
+                    actions={[
+                        {
+                            label: 'Close',
+                            onClick: () => {
+                                setSaveError(null)
+                                setSendError(null)
+                                undo.clearError()
+                            },
+                        },
+                    ]}
                 />
             )}
         </>
@@ -1524,40 +1639,159 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
                     key={loadedPath ?? ''}
                     getView={getView}
                     request={find}
-                    readOnly={isReadOnly}
                     onClose={closeFind}
                 />
             )}
         </div>
     )
 
-    const addToChatButton = picked && onAddToChat && activePath && showEditor && (
-        <button
-            type="button"
-            data-testid="editor-add-to-chat"
+    const askLinesButtonClass =
+        'px-2.5 py-1 rounded-[6px] hover:bg-white/[0.08] active:bg-white/[0.08] outline-none cursor-pointer focus-visible:bg-white/[0.08] max-md:py-2'
+    const askLines = picked && activePath && showEditor && !card && (
+        <div
+            data-testid="editor-ask-lines"
+            // the picked text stays picked
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => {
-                onAddToChat(lineReference(activePath, picked.from, picked.to))
-                setPicked(null)
-            }}
             style={{ top: picked.top, left: picked.left }}
-            className="absolute z-20 px-2.5 py-1 rounded-[7px] bg-[#262626] text-[12px] font-medium text-white shadow-[0_4px_14px_rgba(0,0,0,0.45)] hover:bg-[#2E2E2E] active:bg-[#2E2E2E] outline-none cursor-pointer"
+            className="absolute z-20 flex p-0.5 rounded-lg bg-[#262626] font-sans text-[12px] font-medium text-white whitespace-nowrap shadow-[0_4px_14px_rgba(0,0,0,0.45)]"
         >
-            Add to chat
-        </button>
+            <button
+                type="button"
+                className={askLinesButtonClass}
+                onClick={() => {
+                    setCardNotice(null)
+                    setCard({ kind: 'ask', from: picked.from, to: picked.to, line: picked.to })
+                    setPicked(null)
+                }}
+            >
+                Ask December
+            </button>
+            <button
+                type="button"
+                className={askLinesButtonClass}
+                onClick={() => {
+                    const place = lineReference(activePath, picked.from, picked.to)
+                    setSendError(sendToChat(`Explain ${place}`) ? null : SEND_FAILED)
+                    setPicked(null)
+                }}
+            >
+                Explain
+            </button>
+        </div>
     )
 
     const lineCount = viewRef.current?.state.doc.lines ?? 0
+    const cardPrompt = card?.kind === 'why' ? (prompts[card.index] ?? null) : null
+    /** the message of a change in the chat, counted from the last one the user sent */
+    const viewInChat = (id: string) => {
+        const own = useAppStore.getState().messages.filter((message) => message.role === 'user')
+        const at = own.findIndex((message) => message.id === id)
+        if (at === -1) return
+        if (isPhone) requestWorkspaceTab('chat')
+        showMessageInChat(own.length - 1 - at)
+    }
+    const codeCard =
+        card &&
+        activePath &&
+        isLoaded &&
+        createPortal(
+            <div className="font-sans whitespace-normal cursor-default py-1.5 pl-1 pr-3.5">
+                {card.kind === 'why' && cardGroup ? (
+                    <ChangeCard
+                        prompt={cardPrompt}
+                        oldLines={cardGroup.oldLines}
+                        onAsk={() => {
+                            // lines deleted at the end have no line after them
+                            const from = Math.min(cardGroup.from, Math.max(lineCount, 1))
+                            setCard({
+                                kind: 'ask',
+                                from,
+                                to: Math.max(from, cardGroup.to),
+                                line: cardLineOf(cardGroup, card.line),
+                            })
+                        }}
+                        onViewInChat={cardPrompt ? () => viewInChat(cardPrompt.id) : undefined}
+                        onUndo={
+                            activeChange && canUndo(activeChange)
+                                ? () => {
+                                      setCard(null)
+                                      // one change of a new file is the whole file: it asks
+                                      if (activeChange.action === 'created') setUndoPath(activePath)
+                                      else void undo.undo(activeChange, card.index)
+                                  }
+                                : undefined
+                        }
+                        isUndoOff={isUndoOff}
+                        onClose={closeCard}
+                    />
+                ) : card.kind !== 'why' ? (
+                    <CommentBox
+                        // a new place is a new question
+                        key={card.kind === 'ask' ? `${card.from}-${card.to}` : 'file'}
+                        className={codeCardClass}
+                        placeholder={
+                            card.kind === 'ask-file'
+                                ? 'Ask about this file'
+                                : card.from === card.to
+                                  ? `Ask about line ${card.from}`
+                                  : `Ask about lines ${card.from}-${card.to}`
+                        }
+                        submitLabel="Send"
+                        notice={cardNotice}
+                        onCancel={closeCard}
+                        onSubmit={(text) => {
+                            const place =
+                                card.kind === 'ask'
+                                    ? lineReference(activePath, card.from, card.to)
+                                    : activePath
+                            if (sendToChat(`${place} ${text}`)) closeCard()
+                            else setCardNotice(SEND_FAILED)
+                        }}
+                    />
+                ) : null}
+            </div>,
+            cardHost
+        )
+
+    const changeLine = !isEditing && (
+        <ChangeLine
+            onStep={stepChange}
+            working={
+                isGenerating && workingPath
+                    ? {
+                          name: workingPath === activePath ? null : nameOf(workingPath),
+                          isFollowing: follow.isFollowing,
+                          onFollow: follow.toggle,
+                      }
+                    : null
+            }
+            undone={
+                undone && {
+                    name: nameOf(undone.path),
+                    isBusy: undo.isBusy,
+                    onPutBack: () => void undo.putBack(),
+                }
+            }
+            file={
+                activeChange && activePath
+                    ? {
+                          byDecember: isWrittenByDecember(steps, activePath),
+                          isNew: activeChange.action === 'created',
+                          at: lastPromptOf(steps, activePath)?.at,
+                          additions: activeChange.additions,
+                          deletions: activeChange.deletions,
+                          count: isLoaded ? groups.length : 0,
+                          index: changeIndex,
+                      }
+                    : null
+            }
+        />
+    )
+
     const quickOpen = isQuickOpen && (
         <QuickOpen
             label={
-                mode === 'commands'
-                    ? 'Commands'
-                    : mode === 'symbols'
-                      ? 'Go to symbol'
-                      : mode === 'line'
-                        ? 'Go to line'
-                        : 'Go to file'
+                mode === 'symbols' ? 'Go to symbol' : mode === 'line' ? 'Go to line' : 'Go to file'
             }
             placeholder="Go to file"
             query={query}
@@ -1566,17 +1800,15 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
             pickedIndex={pickedIndex}
             onPickedIndexChange={setPickedIndex}
             emptyText={
-                mode === 'commands'
-                    ? 'No commands match'
-                    : mode === 'symbols'
-                      ? 'No symbols'
-                      : mode === 'line'
-                        ? `Line 1 to ${lineCount}`
-                        : !isReady && !typed
-                          ? 'Resume the computer to search files'
-                          : listQuery.isLoading
-                            ? 'Loading…'
-                            : 'No files match'
+                mode === 'symbols'
+                    ? 'No symbols'
+                    : mode === 'line'
+                      ? `Line 1 to ${lineCount}`
+                      : !isReady && !typed
+                        ? 'Resume the computer to search files'
+                        : listQuery.isLoading
+                          ? 'Loading…'
+                          : 'No files match'
             }
             onPick={pickQuickRow}
             onClose={() => setIsQuickOpen(false)}
@@ -1628,6 +1860,8 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
         return (
             <div
                 data-testid="editor-workspace"
+                onPointerDownCapture={stopFollowing}
+                onWheelCapture={stopFollowing}
                 className="flex-1 min-h-0 flex bg-[var(--ws-bg,#191919)] relative"
             >
                 {phoneFilesShown && (
@@ -1635,7 +1869,7 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
                         aria-label="Files"
                         className="w-[160px] shrink-0 border-r border-[#242323] overflow-y-auto overflow-x-hidden py-2 px-1.5 chat-scrollbar"
                     >
-                        <Explorer {...explorerProps} variant="phone" />
+                        <EditorFileList {...listProps} isPhone />
                     </aside>
                 )}
                 <div ref={mainRef} className="flex-1 min-w-0 flex flex-col relative">
@@ -1645,49 +1879,27 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
                         activePath={activePath}
                         isDirty={isDirty}
                         isSaving={isSaving}
-                        readOnlyLabel={readOnlyLabel}
                         onQuickOpen={() => openQuickOpen()}
                         actions={viewSwitch}
+                        menuRows={activePath ? menuRowsOf(activePath, true) : []}
                     />
                     {bars}
                     {editorArea}
-                    {addToChatButton}
+                    {changeLine}
+                    {askLines}
                 </div>
+                {codeCard}
                 {quickOpen}
                 {cover}
             </div>
         )
     }
 
-    const editorRows: MenuRowSpec[] = [
-        {
-            id: 'format',
-            label: 'Format document',
-            icon: <AlignLeft className={menuIconClass} />,
-            disabled: !hasEditor || !canEdit,
-            onClick: () => void format(),
-        },
-        {
-            id: 'wrap',
-            label: 'Word wrap',
-            icon: <WrapText className={menuIconClass} />,
-            checked: isWrapped,
-            disabled: !hasEditor,
-            onClick: toggleWrap,
-        },
-        {
-            id: 'auto-save',
-            label: 'Auto save',
-            icon: <Save className={menuIconClass} />,
-            switch: true,
-            checked: autoSave,
-            onClick: toggleAutoSave,
-        },
-    ]
-
     return (
         <div
             data-testid="editor-workspace"
+            onPointerDownCapture={stopFollowing}
+            onWheelCapture={stopFollowing}
             className="flex-1 min-h-0 flex bg-[var(--ws-bg,#191919)] relative"
         >
             {!layout.collapsed && (
@@ -1699,7 +1911,7 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
                         if (done) writeExplorerLayout(sessionId, next)
                     }}
                     onHide={() => setSidebarCollapsed(true)}
-                    explorer={explorerProps}
+                    list={listProps}
                 />
             )}
 
@@ -1708,12 +1920,15 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
                     tabs={tabs}
                     activePath={activePath}
                     dirtyPaths={dirtyPaths}
-                    onActivate={setActivePath}
+                    onActivate={(path) => {
+                        follow.stop()
+                        setActivePath(path)
+                    }}
                     onPin={(path) => setTabs((prev) => pinEditorTab(prev, path))}
                     onClose={requestClose}
                     onCloseOthers={closeOthers}
                     onCopyPath={copyPath}
-                    editorRows={editorRows}
+                    fileRows={activePath ? menuRowsOf(activePath, true) : []}
                     startActions={
                         layout.collapsed && (
                             <FilesToggle
@@ -1726,42 +1941,11 @@ const EditorSession: React.FC<EditorWorkspaceProps> = ({
                 />
                 {bars}
                 {editorArea}
-                {problemsShown && (
-                    <ProblemsPanel
-                        result={checkResult}
-                        isRunning={problems.isRunning}
-                        canCheck={isReady}
-                        height={problemsHeight}
-                        onHeightChange={(height, done) => {
-                            setProblemsHeight(height)
-                            if (done) writeProblemsHeight(height)
-                        }}
-                        onCheck={() => void runCheck()}
-                        onClose={() => setProblemsShown(false)}
-                        onOpenProblem={(problem: SessionCheckProblem) =>
-                            openFile(problem.path, { line: problem.line, column: problem.column })
-                        }
-                    />
-                )}
-                {activePath && (
-                    <StatusBar
-                        isPicture={isPicture}
-                        isPreview={activeMode === 'preview'}
-                        cursor={cursor}
-                        isDirty={isDirty}
-                        isSaving={isSaving}
-                        saveError={saveError}
-                        readOnlyLabel={readOnlyLabel}
-                        branch={listQuery.data?.branch ?? null}
-                        counts={counts}
-                        onToggleProblems={toggleProblems}
-                        onGoToLine={() => openQuickOpen(':')}
-                        isWrapped={isWrapped && !isPicture}
-                    />
-                )}
-                {addToChatButton}
+                {changeLine}
+                {askLines}
             </div>
 
+            {codeCard}
             {quickOpen}
             {cover}
         </div>

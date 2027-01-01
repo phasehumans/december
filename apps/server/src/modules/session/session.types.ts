@@ -638,6 +638,10 @@ export type GetSessionDiff = {
     sessionId: string
 }
 
+export type RequestDiffRefresh = {
+    sessionId: string
+}
+
 export type GetSessionFileContent = {
     userId: string
     sessionId: string
@@ -657,6 +661,8 @@ export type SaveSessionFile = {
     content: string
     /** a new file: refused when the path is taken */
     create?: boolean
+    /** the new file is a program */
+    executable?: boolean
 }
 
 /** the owner's session a file write goes to */

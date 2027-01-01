@@ -181,7 +181,8 @@ export const ChangesWorkspace: React.FC<{
             .getSessionDiff(activeProjectId)
             .then((res) => {
                 if (!isMounted) return
-                if (res?.gitDiff) setGitDiff(res.gitDiff)
+                // empty with a time: the worker read it, and there are no changes
+                if (res?.gitDiff || res?.updatedAt) setGitDiff(res.gitDiff)
                 if (res?.gitStatus) setGitStatus(res.gitStatus)
                 setReadState('done')
             })

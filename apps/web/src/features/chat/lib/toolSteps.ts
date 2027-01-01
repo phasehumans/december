@@ -207,7 +207,7 @@ const countLineChanges = (oldText: string, newText: string) => {
 }
 
 /** the old and new text pairs of an edit call: one edit or an `edits` list */
-const editPairs = (input: Record<string, any>) => {
+export const editPairs = (input: Record<string, any>) => {
     const one = (e: Record<string, any>) => ({
         oldText: String(e.targetContent ?? e.TargetContent ?? e.oldText ?? e.target ?? ''),
         newText: String(

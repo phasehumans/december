@@ -11,8 +11,8 @@ import { extractSessionFileDiffs, parseUnifiedGitDiff } from '@/features/preview
 let parsedGitDiff: { gitDiff: string; files: ParsedFileDiff[] } | null = null
 let extractedEdits: { messages: Message[]; files: ParsedFileDiff[] } | null = null
 
-const hasGitDiff = (gitDiff: string | null): gitDiff is string =>
-    Boolean(gitDiff && gitDiff.trim().length > 0)
+/** read from the sandbox. an empty one is true too: everything was undone */
+const hasGitDiff = (gitDiff: string | null): gitDiff is string => gitDiff !== null
 
 const filesOfGitDiff = (gitDiff: string): ParsedFileDiff[] => {
     if (parsedGitDiff?.gitDiff !== gitDiff) {

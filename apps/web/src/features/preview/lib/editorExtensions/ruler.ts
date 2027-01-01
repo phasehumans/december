@@ -1,4 +1,3 @@
-import { forEachDiagnostic } from '@codemirror/lint'
 import { getSearchQuery, searchPanelOpen } from '@codemirror/search'
 import { EditorSelection, type Extension } from '@codemirror/state'
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view'
@@ -20,10 +19,10 @@ const BAR_COLORS: Record<ChangeBarKind, string> = {
 export interface RulerMark {
     line: number
     color: string
-    kind: 'change' | 'hit' | 'problem' | 'flash'
+    kind: 'change' | 'hit' | 'flash'
 }
 
-/** every mark of the ruler: change bars, find hits, problems and December's flashed lines */
+/** every mark of the ruler: change bars, find hits and December's flashed lines */
 export const rulerMarks = (view: EditorView): RulerMark[] => {
     const { state } = view
     const marks: RulerMark[] = []
@@ -48,13 +47,6 @@ export const rulerMarks = (view: EditorView): RulerMark[] => {
             }
         }
     }
-    forEachDiagnostic(state, (diagnostic, from) => {
-        marks.push({
-            line: state.doc.lineAt(Math.min(from, state.doc.length)).number,
-            color: diagnostic.severity === 'error' ? '#F87171' : '#E2C08D',
-            kind: 'problem',
-        })
-    })
     for (const line of flashedLines(view)) marks.push({ line, color: '#87B2F4', kind: 'flash' })
     return marks
 }
@@ -79,7 +71,7 @@ const goToLine = (view: EditorView, line: number) => {
 
 /**
  * CA7-B: a 10px ruler at the right edge of the code in place of the scrollbar: a 2px thumb
- * (the look of .chat-scrollbar) for the part in sight, 3px marks for changes, find hits, problems and December's
+ * (the look of .chat-scrollbar) for the part in sight, 3px marks for changes, find hits and December's
  * flashed lines. A click on a mark goes to its line; a click or drag elsewhere scrolls.
  */
 export const rulerExtension = (): Extension => [
@@ -145,7 +137,7 @@ export const rulerExtension = (): Extension => [
 
             drawMarks() {
                 const marks = rulerMarks(this.view)
-                const order = { change: 0, hit: 1, flash: 2, problem: 3 }
+                const order = { change: 0, hit: 1, flash: 2 }
                 marks.sort((a, b) => order[a.kind] - order[b.kind])
                 const parts = document.createDocumentFragment()
                 for (const mark of marks) {

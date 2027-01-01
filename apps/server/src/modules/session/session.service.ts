@@ -7,6 +7,7 @@ import {
     DEFAULT_MAX_RUNNING_COMPUTERS,
     DEFAULT_SESSION_RUN_CONFIG,
     deriveTitleFromPrompt,
+    diffRefreshChannel,
     isValidBranchName,
     joinRepoFullName,
     readPushedBranch,
@@ -178,6 +179,7 @@ import type {
     SmartSearchSessions,
     SmartSearchFilters,
     GetSessionDiff,
+    RequestDiffRefresh,
     GetSessionFileContent,
     GetSessionFileLines,
     WorkspaceFileContent,
@@ -2172,6 +2174,8 @@ const getSessionDiff = async (data: GetSessionDiff) => {
                 return {
                     gitStatus: parsed.gitStatus ?? '',
                     gitDiff: parsed.gitDiff ?? '',
+                    // when the worker read it; an empty diff with a time has no changes
+                    updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : null,
                 }
             }
         }
@@ -2182,6 +2186,7 @@ const getSessionDiff = async (data: GetSessionDiff) => {
     return {
         gitStatus: '',
         gitDiff: '',
+        updatedAt: null,
     }
 }
 
@@ -2345,9 +2350,20 @@ const getSessionFileLines = async (data: GetSessionFileLines): Promise<Workspace
     return read
 }
 
+/** the workspace changed with no run: the worker reads the session's diff again */
+const requestDiffRefresh = async (data: RequestDiffRefresh): Promise<void> => {
+    const { sessionId } = data
+    try {
+        await getSessionRedis()?.publish(diffRefreshChannel(sessionId), '{}')
+    } catch (error) {
+        // the file is written; the diff is read again in the next run
+        console.warn('[Session] could not ask for a new diff', error)
+    }
+}
+
 /** saves the Editor tab's text over a file of the workspace in the session machine */
 const saveSessionFile = async (data: SaveSessionFile): Promise<SavedWorkspaceFile> => {
-    const { userId, sessionId, path, content, create } = data
+    const { userId, sessionId, path, content, create, executable } = data
     const session = await findWritableMachine({ userId, sessionId })
     const cleanPath = path.replace(/^\/+/, '')
 
@@ -2369,6 +2385,7 @@ const saveSessionFile = async (data: SaveSessionFile): Promise<SavedWorkspaceFil
                 FILE_PATH: cleanPath,
                 TMP: tmpPath,
                 ...(create ? { CREATE: '1' } : {}),
+                ...(create && executable ? { EXECUTABLE: '1' } : {}),
             },
             timeoutMs: env.WORKSPACE_FILE_READ_TIMEOUT_MS,
         }))
@@ -2382,6 +2399,7 @@ const saveSessionFile = async (data: SaveSessionFile): Promise<SavedWorkspaceFil
     if (!isWorkspaceFileSaved(stdout)) {
         throw new AppError('Could not save this path.', 400)
     }
+    await requestDiffRefresh({ sessionId })
     return { path: cleanPath, size }
 }
 
@@ -2407,6 +2425,7 @@ const deleteSessionFile = async (data: DeleteSessionFile): Promise<{ path: strin
     if (!hasWorkspaceScriptLine(stdout, 'deleted')) {
         throw new AppError('Could not delete this path.', 400)
     }
+    await requestDiffRefresh({ sessionId })
     return { path: cleanPath }
 }
 

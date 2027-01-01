@@ -782,6 +782,7 @@ describe('Session Service - Unit Tests', () => {
             expect(res).toEqual({
                 gitStatus: '',
                 gitDiff: '',
+                updatedAt: null,
             })
         })
     })

@@ -4,6 +4,7 @@ import {
     mkdtempSync,
     readFileSync,
     rmSync,
+    statSync,
     symlinkSync,
     writeFileSync,
 } from 'node:fs'
@@ -55,6 +56,23 @@ describe('Explorer file scripts in bash', () => {
 
     afterAll(() => {
         rmSync(dir, { recursive: true, force: true })
+    })
+
+    it('a new file that is a program can run; another one can not', () => {
+        const save = (filePath: string, extra: Record<string, string>) => {
+            const tmp = join(dir, `tmp-${n++}`)
+            writeFileSync(tmp, 'echo hi')
+            return run(WRITE_WORKSPACE_FILE_SCRIPT, {
+                FILE_PATH: filePath,
+                TMP: tmp,
+                CREATE: '1',
+                ...extra,
+            })
+        }
+        expect(save('src/run.sh', { EXECUTABLE: '1' })).toBe('saved')
+        expect(save('src/plain.sh', {})).toBe('saved')
+        expect(statSync(join(root, 'src/run.sh')).mode & 0o100).toBe(0o100)
+        expect(statSync(join(root, 'src/plain.sh')).mode & 0o100).toBe(0)
     })
 
     it('a new file: made empty, never over one that is there', () => {

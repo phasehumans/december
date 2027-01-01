@@ -1,17 +1,27 @@
 import React from 'react'
 
-import { barButtonClass } from './PhoneBar'
-
+import { primaryButtonClass } from '@/shared/components/ui/buttonStyles'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
 import { cn } from '@/shared/lib/utils'
 
+const barButtonClass =
+    'shrink-0 px-2 py-0.5 rounded-md text-[12px] font-medium text-[#D6D5D4] hover:text-white hover:bg-white/[0.06] active:bg-white/[0.06] transition-colors outline-none cursor-pointer focus-visible:bg-white/[0.06] disabled:opacity-50 disabled:cursor-default max-md:py-1.5'
+
+export interface EditorBarAction {
+    label: string
+    onClick: () => void
+    /** primary: the white button; danger: red words */
+    tone?: 'primary' | 'danger'
+    disabled?: boolean
+}
+
 /**
- * one line over the editor with its buttons: unsaved text that asks first, December
- * changed the file, or (phone) a save that failed
+ * one line over the editor with its buttons: a file that is edited (Cancel, Save), a
+ * question before text or changes are lost, December changed the file, or what failed
  */
 export const EditorBar: React.FC<{
     text: string
-    actions: { label: string; onClick: () => void }[]
+    actions: EditorBarAction[]
     tone?: 'plain' | 'error'
 }> = ({ text, actions, tone = 'plain' }) => (
     <div
@@ -26,7 +36,13 @@ export const EditorBar: React.FC<{
             <button
                 key={action.label}
                 type="button"
-                className={barButtonClass}
+                disabled={action.disabled}
+                className={cn(
+                    action.tone === 'primary'
+                        ? cn(primaryButtonClass, 'shrink-0 h-6 py-0 flex items-center max-md:h-8')
+                        : barButtonClass,
+                    action.tone === 'danger' && 'text-[#F87171] hover:text-[#FCA5A5]'
+                )}
                 onClick={action.onClick}
             >
                 {action.label}

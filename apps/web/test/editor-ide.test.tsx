@@ -176,9 +176,8 @@ describe('editor helpers', () => {
             'src/b.ts': 'A',
             'c.ts': 'D',
         })
-        expect(firstFileToOpen({ files: ['a.ts', 'Readme.MD'], changed: ['a.ts'] })).toBe(
-            'Readme.MD'
-        )
+        expect(firstFileToOpen({ files: ['a.ts', 'Readme.MD'], changed: ['a.ts'] })).toBe('a.ts')
+        expect(firstFileToOpen({ files: ['a.ts', 'Readme.MD'], changed: [] })).toBe('Readme.MD')
         expect(firstFileToOpen({ files: ['a.ts', 'b.ts'], changed: ['gone.ts', 'b.ts'] })).toBe(
             'b.ts'
         )
@@ -256,7 +255,11 @@ describe('Explorer', () => {
         files['src/new.ts'] = 'x'
         files['README.md'] = '# hi'
         renderEditor()
+        fireEvent.click(screen.getByRole('button', { name: 'All' }))
         await waitFor(() => expect(row('src')).toBeTruthy())
+        // the changed file opened by itself, and its folder with it
+        await openedText(/const a = 1/)
+        fireEvent.click(row('src'))
         expect(within(row('src')).getByTestId('folder-change-dot')).toBeTruthy()
         fireEvent.click(row('src'))
         expect(within(row('src/app.ts')).getByTestId('change-marker').textContent).toBe('M')
@@ -302,12 +305,13 @@ describe('tabs', () => {
         fireEvent.click(tabOf('package.json'))
         await openedText(/^\/\/ mine\n\{/)
         expect(within(tabOf('package.json')).getByTestId('editor-unsaved')).toBeTruthy()
-        expect(screen.getByTestId('editor-status-bar').textContent).toContain('Unsaved')
     })
 
     test('× closes a saved tab at once; an unsaved one asks first', async () => {
         renderEditor({ request: { path: 'src/app.ts', id: 1 } })
         await openedText(/const a = 1/)
+        fireEvent.click(screen.getByRole('button', { name: 'More for app.ts' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Edit file' }))
         act(() => {
             editorView().dispatch({ changes: { from: 0, insert: 'x' } })
         })
@@ -365,31 +369,11 @@ describe('tabs', () => {
         expect(tabNames()).toEqual(['src/app.ts', 'package.json'])
         expect(tabOf('package.json').getAttribute('aria-selected')).toBe('true')
     })
-
-    test('the status bar: line and column and saved; no indent or language (S2-B)', async () => {
-        renderEditor({ request: { path: 'package.json', id: 1 } })
-        await openedText(/"name"/)
-        const view = editorView()
-        act(() => {
-            view.dispatch({ selection: { anchor: view.state.doc.line(2).from + 4 } })
-        })
-        const bar = screen.getByTestId('editor-status-bar')
-        expect(bar.textContent).toContain('Ln 2, Col 5')
-        expect(bar.textContent).toContain('Saved')
-        expect(bar.textContent).not.toContain('Spaces')
-        expect(bar.textContent).not.toContain('JSON')
-    })
 })
 
 describe('first open (I8)', () => {
-    test('the README opens by itself when no tab is open', async () => {
+    test('the first changed file opens by itself, before the README', async () => {
         files['readme.md'] = '# Hello'
-        renderEditor()
-        await openedText(/# Hello/)
-        expect(tabNames()).toEqual(['readme.md'])
-    })
-
-    test('else the first changed file', async () => {
         useAppStore.setState({
             gitDiff:
                 'diff --git a/src/app.ts b/src/app.ts\n--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1,1 +1,1 @@\n-const a = 0\n+const a = 1\n',
@@ -397,6 +381,14 @@ describe('first open (I8)', () => {
         renderEditor()
         await openedText(/const a = 1/)
         expect(tabNames()).toEqual(['src/app.ts'])
+    })
+
+    test('the README when nothing changed', async () => {
+        files['readme.md'] = '# Hello'
+        useAppStore.setState({ gitDiff: '' })
+        renderEditor()
+        await openedText(/# Hello/)
+        expect(tabNames()).toEqual(['readme.md'])
     })
 
     test('never over a file a link asked for', async () => {
@@ -433,77 +425,15 @@ describe('Explorer menu', () => {
         return screen.getByRole('menu')
     }
 
-    test('New file makes it in that folder and opens it', async () => {
+    test('the same actions as the three dots; a folder has only its path (M-R, R5)', async () => {
         renderEditor()
-        await openMenu('src/app.ts')
-        fireEvent.click(screen.getByRole('menuitem', { name: 'New file' }))
-        const input = screen.getByRole('textbox', { name: 'File name' })
-        fireEvent.change(input, { target: { value: 'b.ts' } })
-        fireEvent.keyDown(input, { key: 'Enter' })
-        await waitFor(() => expect(calls.find((call) => call.name === 'create')).toBeTruthy())
-        expect(calls.find((call) => call.name === 'create')?.args).toEqual([
-            'session-1',
-            'src/b.ts',
-        ])
-        await waitFor(() => expect(tabNames()).toEqual(['src/b.ts']))
-    })
-
-    test('a taken name shows the error and keeps the box', async () => {
-        createError = new Error('A file with this name is already there.')
-        renderEditor()
-        await openMenu('src/app.ts')
-        fireEvent.click(screen.getByRole('menuitem', { name: 'New file' }))
-        const input = screen.getByRole('textbox', { name: 'File name' })
-        fireEvent.change(input, { target: { value: 'app.ts' } })
-        fireEvent.keyDown(input, { key: 'Enter' })
-        expect((await screen.findByRole('alert')).textContent).toBe(
-            'A file with this name is already there.'
-        )
-        expect(screen.getByRole('textbox', { name: 'File name' })).toBeTruthy()
-    })
-
-    test('Rename renames the file and its open tab', async () => {
-        renderEditor({ request: { path: 'src/app.ts', id: 1 } })
-        await openedText(/const a = 1/)
-        await openMenu('src/app.ts')
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
-        const input = screen.getByRole('textbox', { name: 'File name' })
-        expect((input as HTMLInputElement).value).toBe('app.ts')
-        fireEvent.change(input, { target: { value: 'main.ts' } })
-        fireEvent.keyDown(input, { key: 'Enter' })
-        await waitFor(() => expect(tabNames()).toEqual(['src/main.ts']))
-        expect(calls.find((call) => call.name === 'rename')?.args).toEqual([
-            'session-1',
-            'src/app.ts',
-            'src/main.ts',
-        ])
-        await openedText(/const a = 1/)
-    })
-
-    test('Delete asks, then deletes the file and closes its tab', async () => {
-        renderEditor({ request: { path: 'src/app.ts', id: 1 } })
-        await openedText(/const a = 1/)
-        await openMenu('src/app.ts')
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
-        expect(screen.getByText('Delete app.ts')).toBeTruthy()
-        expect(calls.find((call) => call.name === 'delete')).toBeUndefined()
-        fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
-        await waitFor(() => expect(tabNames()).toEqual([]))
-        expect(calls.find((call) => call.name === 'delete')?.args).toEqual([
-            'session-1',
-            'src/app.ts',
-        ])
-    })
-
-    test('Copy path and Add to chat', async () => {
-        const added: string[] = []
-        renderEditor({ onAddToChat: (text) => added.push(text) })
         await openMenu('package.json')
+        const items = () => screen.getAllByRole('menuitem').map((item) => item.textContent)
+        expect(items()).toEqual(['Ask about this file', 'Copy path'])
         fireEvent.click(screen.getByRole('menuitem', { name: 'Copy path' }))
         await waitFor(() => expect(copied).toEqual(['package.json']))
-        await openMenu('package.json')
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Add to chat' }))
-        expect(added).toEqual(['Look at package.json:'])
+        await openMenu('src')
+        expect(items()).toEqual(['Copy path'])
     })
 
     test('paused: the drawing and Resume cover the tab; the list under it is greyed', async () => {
@@ -519,6 +449,6 @@ describe('Explorer menu', () => {
         expect(tree().className).toContain('opacity-60')
         fireEvent.contextMenu(row('package.json'), { clientX: 30, clientY: 30 })
         const items = screen.getAllByRole('menuitem').map((item) => item.textContent)
-        expect(items).toEqual(['Copy path'])
+        expect(items).toEqual(['Ask about this file', 'Copy path'])
     })
 })

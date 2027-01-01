@@ -6,24 +6,12 @@ if (!globalThis.document) {
     GlobalRegistrator.register()
 }
 
-// the Editor round 1.1: find box, wrap, auto save, problems, format, pictures, markdown
-// preview, folders, search with regex and replace, the command list and go to symbol
+// the Editor: find box, wrap, pictures, markdown preview, go to symbol and the editor itself
 const files: Record<string, string> = {}
 /** the files .gitignore leaves out, as the list route names them */
 let ignoredFiles: string[] = []
 const calls: { name: string; args: unknown[] }[] = []
-let searchMatches: {
-    path: string
-    line: number
-    preview: string
-    matchStart: number
-    matchLength: number
-}[] = []
-let checkProblems: unknown[] = []
-let checkRan = ['typecheck']
-let formatResult: { content: string } | Error = { content: '' }
 let pictureError: Error | null = null
-let checkDelay = 0
 
 mock.module('../src/features/preview/api/sessionFiles', () => ({
     sessionFilesAPI: {
@@ -57,50 +45,10 @@ mock.module('../src/features/preview/api/sessionFiles', () => ({
             delete files[path]
             return { path }
         },
-        renameSessionFile: async (sessionId: string, from: string, to: string) => {
-            calls.push({ name: 'rename', args: [sessionId, from, to] })
-            for (const path of Object.keys(files)) {
-                if (path === from || path.startsWith(`${from}/`)) {
-                    files[`${to}${path.slice(from.length)}`] = files[path]
-                    delete files[path]
-                }
-            }
-            return { from, to }
-        },
-        searchSessionFiles: async (sessionId: string, query: string, options: unknown) => {
-            calls.push({ name: 'search', args: [sessionId, query, options] })
-            return { matches: searchMatches, truncated: false }
-        },
-        replaceInSessionFiles: async (sessionId: string, body: { replacement: string }) => {
-            calls.push({ name: 'replace', args: [sessionId, body] })
-            files['src/app.ts'] = files['src/app.ts'].replace(/\bb\b/g, body.replacement)
-            return { files: 1, replacements: 2, paths: ['src/app.ts'] }
-        },
         getSessionPicture: async (sessionId: string, path: string) => {
             calls.push({ name: 'picture', args: [sessionId, path] })
             if (pictureError) throw pictureError
             return { path, size: 2048, mime: 'image/png', base64: 'iVBORw0KGgo=' }
-        },
-        createSessionFolder: async (sessionId: string, path: string) => {
-            calls.push({ name: 'create-folder', args: [sessionId, path] })
-            return { path }
-        },
-        deleteSessionFolder: async (sessionId: string, path: string) => {
-            calls.push({ name: 'delete-folder', args: [sessionId, path] })
-            for (const file of Object.keys(files)) {
-                if (file.startsWith(`${path}/`)) delete files[file]
-            }
-            return { path }
-        },
-        checkSession: async (sessionId: string) => {
-            calls.push({ name: 'check', args: [sessionId] })
-            if (checkDelay) await new Promise((resolve) => setTimeout(resolve, checkDelay))
-            return { problems: checkProblems, ran: checkRan, truncated: false, durationMs: 5 }
-        },
-        formatSessionFile: async (sessionId: string, path: string, content: string) => {
-            calls.push({ name: 'format', args: [sessionId, path, content] })
-            if (formatResult instanceof Error) throw formatResult
-            return { path, content: formatResult.content, formatter: 'prettier' }
         },
     },
 }))
@@ -112,23 +60,18 @@ const { EditorView } = await import('@codemirror/view')
 const { EditorState } = await import('@codemirror/state')
 const { javascript } = await import('@codemirror/lang-javascript')
 const { getSearchQuery } = await import('@codemirror/search')
-const { forEachDiagnostic } = await import('@codemirror/lint')
 const { useAppStore } = await import('../src/app/store')
 const { sessionAPI } = await import('../src/features/sessions/api/session')
-const { EditorWorkspace, AUTO_SAVE_MS } =
-    await import('../src/features/preview/components/EditorWorkspace')
-const { CHECK_DELAY_MS } = await import('../src/features/preview/hooks/useEditorProblems')
+const { EditorWorkspace } = await import('../src/features/preview/components/EditorWorkspace')
 const { changeBarsOfDiff } = await import('../src/features/preview/lib/editorExtensions/changeBars')
 const { changedLineNumbers } = await import('../src/features/preview/lib/editorExtensions/flash')
 const { indentLevels } = await import('../src/features/preview/lib/editorExtensions/indentGuides')
-const { problemSource } = await import('../src/features/preview/lib/editorExtensions/problems')
 const { documentSymbols } = await import('../src/features/preview/lib/editorExtensions/symbols')
 const { enclosingOpenerLines } =
     await import('../src/features/preview/lib/editorExtensions/stickyHeader')
 const { openTabWords } = await import('../src/features/preview/lib/editorExtensions/words')
-const { groupProblems, parseLineQuery, languageName, buildEditorTree, movedPath } =
+const { parseLineQuery, languageName, buildEditorTree, quickOpenMode } =
     await import('../src/features/preview/lib/editorFiles')
-const { filterCommands, quickOpenMode } = await import('../src/features/preview/lib/editorCommands')
 const { languageFor } = await import('../src/features/preview/lib/editorSetup')
 
 const diffReads: number[] = []
@@ -155,11 +98,6 @@ beforeEach(() => {
     calls.length = 0
     ignoredFiles = []
     diffReads.length = 0
-    searchMatches = []
-    checkProblems = []
-    checkRan = ['typecheck']
-    checkDelay = 0
-    formatResult = { content: '' }
     pictureError = null
     useAppStore.setState({ gitDiff: null, messages: [] })
 })
@@ -216,7 +154,6 @@ const openApp = async () => {
 
 /** CA10: the content wraps (EditorView.lineWrapping is on) */
 const isWrapped = () => editorView().contentDOM.classList.contains('cm-lineWrapping')
-const statusBar = () => screen.getByTestId('editor-status-bar')
 const tree = () => screen.getByRole('tree', { name: 'Files' })
 const row = (path: string) => within(tree()).getByTitle(path)
 const tabNames = () =>
@@ -231,36 +168,6 @@ const openMoreMenu = () => {
     fireEvent.click(within(bar).getByRole('button', { name: /^More for / }))
     return screen.getByRole('menu')
 }
-
-const PROBLEMS = [
-    {
-        path: 'src/app.ts',
-        line: 2,
-        column: 7,
-        severity: 'error',
-        message: "Type 'number' is not assignable to type 'string'.",
-        source: 'tsc',
-        code: 'TS2322',
-    },
-    {
-        path: 'src/lib/util.ts',
-        line: 1,
-        column: 14,
-        severity: 'warning',
-        message: 'Unexpected any.',
-        source: 'eslint',
-        code: 'no-explicit-any',
-    },
-    {
-        path: 'src/app.ts',
-        line: 1,
-        column: 7,
-        severity: 'warning',
-        message: "'a' is never reassigned.",
-        source: 'eslint',
-        code: 'prefer-const',
-    },
-]
 
 describe('helpers', () => {
     test('change bars from diff lines: added, changed, deleted', () => {
@@ -293,19 +200,10 @@ describe('helpers', () => {
         expect(indentLevels({ lines: ['\tx', '\t\ty'], unit: 4, tabSize: 4 })).toEqual([1, 2])
     })
 
-    test('problem source, groups, line query, modes, languages, moved paths', () => {
-        expect(problemSource({ source: 'tsc', code: 'TS2322' })).toBe('ts(2322)')
-        expect(problemSource({ source: 'eslint', code: 'no-explicit-any' })).toBe(
-            'eslint(no-explicit-any)'
-        )
-        expect(problemSource({ source: 'go vet', code: null })).toBe('go vet')
-        const groups = groupProblems(PROBLEMS as never)
-        expect(groups.map((group) => group.path)).toEqual(['src/app.ts', 'src/lib/util.ts'])
-        expect(groups[0].problems.map((problem) => problem.line)).toEqual([1, 2])
+    test('line query, modes, languages', () => {
         expect(parseLineQuery('12')).toEqual({ line: 12, column: 1 })
         expect(parseLineQuery(':12:4')).toEqual({ line: 12, column: 4 })
         expect(parseLineQuery('x')).toBeNull()
-        expect(quickOpenMode('>fo')).toBe('commands')
         expect(quickOpenMode('@to')).toBe('symbols')
         expect(quickOpenMode(':4')).toBe('line')
         expect(quickOpenMode('app')).toBe('files')
@@ -318,27 +216,11 @@ describe('helpers', () => {
         for (const path of ['A.java', 'a.cpp', 'a.c', 'a.php', 'a.rb']) {
             expect(languageFor(path)).not.toEqual([])
         }
-        expect(movedPath('src/a/b.ts', 'src/a', 'src/c')).toBe('src/c/b.ts')
-        expect(movedPath('src/ab.ts', 'src/a', 'src/c')).toBe('src/ab.ts')
         const built = buildEditorTree(['src/a.ts'], ['src/empty'])
         expect(built[0].children.map((node) => [node.name, node.isFolder])).toEqual([
             ['empty', true],
             ['a.ts', false],
         ])
-    })
-
-    test('commands filter by a few letters', () => {
-        const run = () => undefined
-        const list = [
-            { id: 'format', label: 'Format document', run, enabled: true },
-            { id: 'fold-all', label: 'Fold all', run, enabled: true },
-            { id: 'save', label: 'Save', run, enabled: true },
-        ]
-        expect(filterCommands(list, 'fo').map((command) => command.id)).toEqual([
-            'fold-all',
-            'format',
-        ])
-        expect(filterCommands(list, '')).toHaveLength(3)
     })
 
     test('go to symbol: consts, arrow functions, classes, interfaces, types', () => {
@@ -407,7 +289,7 @@ describe('helpers', () => {
 })
 
 describe('find box (CA9)', () => {
-    test('⌘F opens it with the picked word; it counts, moves and replaces', async () => {
+    test('⌘F opens it with the picked word; it counts and moves', async () => {
         await openApp()
         const view = editorView()
         act(() => {
@@ -446,235 +328,26 @@ describe('find box (CA9)', () => {
         )
         fireEvent.change(input, { target: { value: 'b' } })
 
-        // replace all
-        const box = within(screen.getByTestId('editor-find'))
-        fireEvent.click(box.getByRole('button', { name: 'Show replace' }))
-        fireEvent.change(box.getByRole('textbox', { name: 'Replace' }), {
-            target: { value: 'beta' },
-        })
-        fireEvent.click(box.getByRole('button', { name: 'Replace all' }))
-        await waitFor(() =>
-            expect(view.state.doc.toString()).toBe(
-                'const a = 1\nconst beta = 2\nexport { a, beta }'
-            )
-        )
-
         // Esc closes it
         fireEvent.keyDown(screen.getByRole('textbox', { name: 'Find' }), { key: 'Escape' })
         await waitFor(() => expect(screen.queryByTestId('editor-find')).toBeNull())
     })
-
-    test('⌘⌥F opens it with the Replace row', async () => {
-        await openApp()
-        fireEvent.keyDown(editorView().contentDOM, { key: 'f', keyCode: 70, altKey: true, ...mod })
-        const box = within(await screen.findByTestId('editor-find'))
-        expect(box.getByRole('textbox', { name: 'Replace' })).toBeTruthy()
-    })
 })
 
-describe('word wrap (CA10) and auto save (FL6)', () => {
-    test('⌥Z toggles wrap per tab; Wrap shows in the status bar; markdown wraps at first', async () => {
-        await openApp()
+describe('word wrap', () => {
+    test('G-A: long lines wrap; ⌥Z and the menu row turn it off for every file, and it is kept', async () => {
+        const first = await openApp()
         const view = editorView()
-        expect(isWrapped()).toBe(false)
-        expect(statusBar().textContent).not.toContain('Wrap')
-        fireEvent.keyDown(view.contentDOM, { key: 'z', keyCode: 90, altKey: true })
-        await waitFor(() => expect(isWrapped()).toBe(true))
-        expect(screen.getByTestId('editor-wrap')).toBeTruthy()
-
-        // the ⋯ menu row turns it off again
-        const menu = openMoreMenu()
-        fireEvent.click(within(menu).getByRole('menuitemcheckbox', { name: /Word wrap/ }))
-        await waitFor(() => expect(isWrapped()).toBe(false))
-
-        fireEvent.keyDown(window, { key: 'p', metaKey: true })
-        const input = screen.getByPlaceholderText('Go to file')
-        fireEvent.change(input, { target: { value: 'README' } })
-        fireEvent.keyDown(input, { key: 'Enter' })
-        await openedText(/# Title/)
         expect(isWrapped()).toBe(true)
-        expect(screen.getByTestId('editor-wrap')).toBeTruthy()
-    })
+        fireEvent.keyDown(view.contentDOM, { key: 'z', keyCode: 90, altKey: true })
+        await waitFor(() => expect(isWrapped()).toBe(false))
+        first.unmount()
 
-    test('auto save: off at first; on, it saves 1 s after the typing stops', async () => {
         await openApp()
-        act(() => {
-            editorView().dispatch({ changes: { from: 0, insert: '// x\n' } })
-        })
-        await sleep(AUTO_SAVE_MS + 200)
-        expect(callsOf('save')).toHaveLength(0)
-
+        expect(isWrapped()).toBe(false)
         const menu = openMoreMenu()
-        const autoSave = within(menu).getByRole('menuitemcheckbox', { name: /Auto save/ })
-        expect(autoSave.getAttribute('aria-checked')).toBe('false')
-        fireEvent.click(autoSave)
-        expect(window.localStorage.getItem('december:editor-auto-save')).toBe('1')
-
-        act(() => {
-            editorView().dispatch({ changes: { from: 0, insert: 'a' } })
-        })
-        await sleep(AUTO_SAVE_MS / 2)
-        act(() => {
-            editorView().dispatch({ changes: { from: 0, insert: 'b' } })
-        })
-        await sleep(AUTO_SAVE_MS / 2 + 100)
-        // the second edit moved the save on
-        expect(callsOf('save')).toHaveLength(0)
-        await waitFor(() => expect(callsOf('save')).toHaveLength(1), { timeout: 2000 })
-        expect(callsOf('save')[0].args[2]).toBe('ba// x\nconst a = 1\nconst b = 2\nexport { a, b }')
-        await waitFor(() => expect(statusBar().textContent).toContain('Saved'))
-    }, 20000)
-
-    test('auto save never saves a paused, read only file', async () => {
-        window.localStorage.setItem('december:editor-auto-save', '1')
-        const { rerenderWith } = await openApp()
-        rerenderWith({ machineStatus: 'paused' })
-        await waitFor(() => expect(editorView().state.readOnly).toBe(true))
-        act(() => {
-            editorView().dispatch({ changes: { from: 0, insert: 'x' } })
-        })
-        await sleep(AUTO_SAVE_MS + 200)
-        expect(callsOf('save')).toHaveLength(0)
-    }, 20000)
-})
-
-describe('problems (LS2, LY1, LY5)', () => {
-    test('a save asks for a check 1.5 s later, once for saves close together', async () => {
-        checkProblems = PROBLEMS
-        await openApp()
-        const view = editorView()
-        act(() => {
-            view.dispatch({ changes: { from: 0, insert: '1' } })
-        })
-        fireEvent.keyDown(view.contentDOM, saveKey)
-        await waitFor(() => expect(callsOf('save')).toHaveLength(1))
-        await sleep(CHECK_DELAY_MS / 2)
-        act(() => {
-            view.dispatch({ changes: { from: 0, insert: '2' } })
-        })
-        fireEvent.keyDown(view.contentDOM, saveKey)
-        await waitFor(() => expect(callsOf('save')).toHaveLength(2))
-        await sleep(CHECK_DELAY_MS / 2 + 100)
-        expect(callsOf('check')).toHaveLength(0)
-        await waitFor(() => expect(callsOf('check')).toHaveLength(1), { timeout: 2500 })
-        // the change bars follow: the diff is read again after a save
-        await waitFor(() => expect(diffReads.length).toBeGreaterThan(0))
-
-        // errors open the panel by itself; rows grouped by file, the counts in the status bar
-        const panel = await screen.findByTestId('problems-panel')
-        const groups = within(panel).getAllByTestId('problems-file')
-        expect(groups.map((group) => group.textContent)).toEqual([
-            expect.stringContaining('app.ts'),
-            expect.stringContaining('util.ts'),
-        ])
-        expect(groups[0].textContent).toContain('2')
-        const rows = within(panel).getAllByTestId('problem-row')
-        expect(rows[0].textContent).toContain('eslint(prefer-const) [1, 7]')
-        expect(rows[1].textContent).toContain('ts(2322) [2, 7]')
-        expect(screen.getByTestId('editor-problem-counts').getAttribute('aria-label')).toBe(
-            '1 errors, 2 warnings'
-        )
-        expect(screen.getByTestId('editor-branch').textContent).toBe('feature/editor')
-
-        // the open file's problems are in the editor
-        const found: string[] = []
-        forEachDiagnostic(editorView().state, (diagnostic) => found.push(diagnostic.severity))
-        expect(found.sort()).toEqual(['error', 'warning'])
-
-        // a click opens the file there
-        fireEvent.click(rows[2])
-        await openedText(/export const util = true/)
-        const util = editorView()
-        const head = util.state.selection.main.head
-        expect(util.state.doc.lineAt(head).number).toBe(1)
-        expect(head - util.state.doc.lineAt(head).from + 1).toBe(14)
-
-        // the counts toggle the panel, ⌘⇧M too
-        fireEvent.click(screen.getByTestId('editor-problem-counts'))
-        expect(screen.queryByTestId('problems-panel')).toBeNull()
-        fireEvent.keyDown(window, { key: 'm', metaKey: true, shiftKey: true })
-        expect(screen.getByTestId('problems-panel')).toBeTruthy()
-    }, 20000)
-
-    test('a check asked for during a check runs once after it', async () => {
-        checkDelay = 600
-        await openApp()
-        fireEvent.keyDown(window, { key: 'm', metaKey: true, shiftKey: true })
-        fireEvent.click(screen.getByRole('button', { name: 'Check' }))
-        await sleep(100)
-        expect(callsOf('check')).toHaveLength(1)
-        expect(screen.getByText('Checking…')).toBeTruthy()
-        expect((screen.getByRole('button', { name: 'Check' }) as HTMLButtonElement).disabled).toBe(
-            true
-        )
-        // the command list asks twice more: one more run after this one, not two
-        for (let i = 0; i < 2; i += 1) {
-            fireEvent.keyDown(window, { key: 'p', metaKey: true, shiftKey: true })
-            const input = screen.getByRole('textbox', { name: 'Commands' })
-            fireEvent.change(input, { target: { value: '>run check' } })
-            fireEvent.keyDown(input, { key: 'Enter' })
-        }
-        expect(callsOf('check')).toHaveLength(1)
-        // plain sleeps here: a waitFor that ends just as the second run starts hangs happy-dom
-        await sleep(800)
-        expect(callsOf('check')).toHaveLength(2)
-        await sleep(900)
-        expect(screen.queryByText('Checking…')).toBeNull()
-        expect(screen.getByText('No problems')).toBeTruthy()
-        expect(callsOf('check')).toHaveLength(2)
-    }, 20000)
-
-    test('no checks in the project: one grey line; warnings only do not open the panel', async () => {
-        checkRan = []
-        await openApp()
-        fireEvent.keyDown(window, { key: 'm', metaKey: true, shiftKey: true })
-        fireEvent.click(screen.getByRole('button', { name: 'Check' }))
-        expect(await screen.findByText('No typecheck or lint found')).toBeTruthy()
-    })
-})
-
-describe('format (LS4)', () => {
-    test('⇧⌥F puts the formatted text in, undoable; a refusal shows in the status bar', async () => {
-        await openApp()
-        formatResult = { content: 'const a = 1;\nconst b = 2;\nexport { a, b };\n' }
-        const view = editorView()
-        fireEvent.keyDown(view.contentDOM, {
-            key: 'F',
-            keyCode: 70,
-            altKey: true,
-            shiftKey: true,
-        })
-        await waitFor(() =>
-            expect(editorView().state.doc.toString()).toBe(
-                'const a = 1;\nconst b = 2;\nexport { a, b };\n'
-            )
-        )
-        expect(callsOf('format')[0].args).toEqual([
-            'session-1',
-            'src/app.ts',
-            'const a = 1\nconst b = 2\nexport { a, b }',
-        ])
-        expect(statusBar().textContent).toContain('Unsaved')
-
-        formatResult = new Error('No formatter for this file')
-        const menu = openMoreMenu()
-        fireEvent.click(within(menu).getByRole('menuitem', { name: /Format document/ }))
-        await waitFor(() =>
-            expect(within(statusBar()).getByRole('alert').textContent).toBe(
-                'No formatter for this file'
-            )
-        )
-    })
-
-    test('paused: the row is greyed', async () => {
-        const { rerenderWith } = await openApp()
-        rerenderWith({ machineStatus: 'paused' })
-        await waitFor(() => expect(editorView().state.readOnly).toBe(true))
-        const menu = openMoreMenu()
-        expect(
-            (within(menu).getByRole('menuitem', { name: /Format document/ }) as HTMLButtonElement)
-                .disabled
-        ).toBe(true)
+        fireEvent.click(within(menu).getByRole('menuitemcheckbox', { name: 'Wrap long lines' }))
+        await waitFor(() => expect(isWrapped()).toBe(true))
     })
 })
 
@@ -686,7 +359,6 @@ describe('pictures (FL1) and markdown preview (FL2)', () => {
         expect(img.src).toBe('data:image/png;base64,iVBORw0KGgo=')
         expect(screen.getByTestId('editor-image-size').textContent).toContain('2 KB')
         expect(callsOf('picture')[0].args).toEqual(['session-1', 'public/logo.png'])
-        expect(statusBar().textContent).not.toContain('Ln ')
     })
 
     test('a picture that can not be read says so', async () => {
@@ -720,110 +392,7 @@ describe('pictures (FL1) and markdown preview (FL2)', () => {
     })
 })
 
-describe('folders (FL3)', () => {
-    const openMenu = async (path: string) => {
-        await waitFor(() => expect(row('src')).toBeTruthy())
-        fireEvent.contextMenu(row(path), { clientX: 30, clientY: 30 })
-        return screen.getByRole('menu')
-    }
-
-    test('New folder makes it, shows it empty, and a file can go in it', async () => {
-        renderEditor()
-        await openMenu('src')
-        fireEvent.click(screen.getByRole('menuitem', { name: 'New folder' }))
-        const input = screen.getByRole('textbox', { name: 'Folder name' })
-        fireEvent.change(input, { target: { value: 'parts' } })
-        fireEvent.keyDown(input, { key: 'Enter' })
-        await waitFor(() =>
-            expect(callsOf('create-folder')[0]?.args).toEqual(['session-1', 'src/parts'])
-        )
-        await waitFor(() => expect(row('src/parts')).toBeTruthy())
-        expect(row('src/parts').getAttribute('aria-expanded')).toBe('true')
-    })
-
-    test('the Explorer header is the Files heading and its hide icon: no other buttons, no Search', async () => {
-        renderEditor()
-        await waitFor(() => expect(row('src')).toBeTruthy())
-        const sidebar = screen.getByTestId('editor-sidebar')
-        expect(within(sidebar).getByText('Files')).toBeTruthy()
-        for (const name of ['New file', 'New folder', 'Refresh', 'Collapse all', 'Search']) {
-            expect(within(sidebar).queryByRole('button', { name })).toBeNull()
-        }
-        expect(screen.queryByTestId('editor-sidebar-switch')).toBeNull()
-        expect(screen.queryByTestId('explorer-actions')).toBeNull()
-        // ⌘⇧F no longer opens a search
-        fireEvent.keyDown(window, { key: 'f', metaKey: true, shiftKey: true })
-        expect(screen.queryByRole('textbox', { name: 'Search in files' })).toBeNull()
-    })
-    test('Rename moves the folder and its open tabs', async () => {
-        renderEditor({ request: { path: 'src/lib/util.ts', id: 1 } })
-        await openedText(/export const util/)
-        await openMenu('src/lib')
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
-        const input = screen.getByRole('textbox', { name: 'Folder name' })
-        fireEvent.change(input, { target: { value: 'shared' } })
-        fireEvent.keyDown(input, { key: 'Enter' })
-        await waitFor(() => expect(tabNames()).toEqual(['src/shared/util.ts']))
-        expect(callsOf('rename')[0].args).toEqual(['session-1', 'src/lib', 'src/shared'])
-        await openedText(/export const util/)
-    })
-
-    test('Delete asks (everything in it goes), then deletes it and closes its tabs', async () => {
-        renderEditor({ request: { path: 'src/lib/util.ts', id: 1 } })
-        await openedText(/export const util/)
-        await openMenu('src/lib')
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
-        expect(screen.getByText('Delete lib')).toBeTruthy()
-        expect(screen.getByText(/everything in it/)).toBeTruthy()
-        expect(callsOf('delete-folder')).toHaveLength(0)
-        fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
-        await waitFor(() => expect(tabNames()).toEqual([]))
-        expect(callsOf('delete-folder')[0].args).toEqual(['session-1', 'src/lib'])
-    })
-
-    test('Delete closes every open tab in the folder, and shows a tab that stays', async () => {
-        files['src/lib/more.ts'] = 'export const more = 1\n'
-        const { rerenderWith } = renderEditor({ request: { path: 'src/lib/util.ts', id: 1 } })
-        await openedText(/export const util/)
-        rerenderWith({ request: { path: 'src/app.ts', id: 2 } })
-        await openedText(/const a = 1/)
-        rerenderWith({ request: { path: 'src/lib/more.ts', id: 3 } })
-        await openedText(/export const more/)
-        await waitFor(() => expect(tabNames()).toHaveLength(3))
-        await openMenu('src/lib')
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
-        fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
-        await waitFor(() => expect(tabNames()).toEqual(['src/app.ts']))
-        await openedText(/const a = 1/)
-    })
-})
-
 describe('command list (LY3), go to symbol (LS3), go to line (LY5)', () => {
-    test('⌘⇧P lists commands without keys (K3-A, S4-B); Enter runs one', async () => {
-        await openApp()
-        fireEvent.keyDown(window, { key: 'p', metaKey: true, shiftKey: true })
-        const input = screen.getByRole('textbox', { name: 'Commands' }) as HTMLInputElement
-        expect(input.value).toBe('>')
-        expect(screen.getByText('Format document')).toBeTruthy()
-        expect(screen.queryByText('⇧⌥F')).toBeNull()
-        expect(screen.queryByText('Fold all')).toBeNull()
-        expect(screen.queryByText('Add cursor above')).toBeNull()
-        fireEvent.change(input, { target: { value: '>word wrap' } })
-        fireEvent.keyDown(input, { key: 'Enter' })
-        await waitFor(() => expect(isWrapped()).toBe(true))
-        expect(screen.queryByRole('dialog')).toBeNull()
-    })
-
-    test('typing > in ⌘P shows the commands', async () => {
-        await openApp()
-        fireEvent.keyDown(window, { key: 'p', metaKey: true })
-        const input = screen.getByPlaceholderText('Go to file')
-        fireEvent.change(input, { target: { value: '>problems' } })
-        expect(screen.getByRole('dialog', { name: 'Commands' })).toBeTruthy()
-        fireEvent.keyDown(input, { key: 'Enter' })
-        expect(screen.getByTestId('problems-panel')).toBeTruthy()
-    })
-
     test('⌘⇧O lists the symbols; Enter goes there', async () => {
         files['src/git.ts'] = [
             "const API = 'x'",
@@ -846,16 +415,6 @@ describe('command list (LY3), go to symbol (LS3), go to line (LY5)', () => {
             expect(view.state.doc.lineAt(view.state.selection.main.head).number).toBe(3)
         )
     })
-
-    test('the Ln, Col button opens Go to line; line:col goes there', async () => {
-        await openApp()
-        fireEvent.click(screen.getByRole('button', { name: /^Ln 1, Col 1/ }))
-        const input = screen.getByRole('textbox', { name: 'Go to line' })
-        fireEvent.change(input, { target: { value: ':3:10' } })
-        expect(screen.getByText('Go to line 3, column 10')).toBeTruthy()
-        fireEvent.keyDown(input, { key: 'Enter' })
-        await waitFor(() => expect(statusBar().textContent).toContain('Ln 3, Col 10'))
-    })
 })
 
 describe('the editor itself', () => {
@@ -867,7 +426,8 @@ describe('the editor itself', () => {
         expect(dom.querySelector('.cm-change-gutter')).toBeTruthy()
         expect(dom.querySelector('.cm-foldGutter')).toBeTruthy()
         expect(dom.querySelector('[data-testid="editor-ruler"]')).toBeTruthy()
-        // a typed ( closes itself
+        // a typed ( closes itself, once the file is edited
+        fireEvent.click(within(openMoreMenu()).getByRole('menuitem', { name: 'Edit file' }))
         act(() => {
             view.dispatch({ selection: { anchor: view.state.doc.length } })
         })
@@ -921,7 +481,6 @@ describe('the editor itself', () => {
         await waitFor(() =>
             expect(editorView().dom.querySelectorAll('.cm-december-flash').length).toBe(1)
         )
-        expect(statusBar().textContent).toContain('Saved')
     })
 })
 
@@ -965,45 +524,6 @@ describe('the look (round 2: U2-U10)', () => {
         )
         await waitFor(() => expect(callsOf('check').length).toBeGreaterThan(0))
     }
-
-    test('U8: a count of 0 is hidden, and nothing shows when both are 0', async () => {
-        checkProblems = PROBLEMS.filter((problem) => problem.severity === 'warning')
-        await openApp()
-        await runCheck()
-        const counts = await screen.findByTestId('editor-problem-counts')
-        expect(counts.getAttribute('aria-label')).toBe('0 errors, 2 warnings')
-        expect(within(counts).queryByTestId('editor-error-count')).toBeNull()
-        expect(within(counts).getByTestId('editor-warning-count').textContent).toContain('2')
-
-        checkProblems = []
-        fireEvent.click(
-            within(screen.getByTestId('problems-panel')).getByRole('button', { name: 'Check' })
-        )
-        await waitFor(() => expect(screen.getByText('No problems')).toBeTruthy())
-        expect(screen.queryByTestId('editor-problem-counts')).toBeNull()
-    })
-
-    test('U8: the right side runs Ln/Col, then save; a preview has no cursor', async () => {
-        await openApp()
-        const text = statusBar().textContent ?? ''
-        expect(text).not.toContain('Spaces')
-        expect(text).not.toContain('TypeScript')
-        const order = ['Ln 1, Col 1', 'Saved'].map((part) => text.indexOf(part))
-        expect(order.every((at) => at >= 0)).toBe(true)
-        expect([...order].sort((a, b) => a - b)).toEqual(order)
-        expect(screen.getByTestId('editor-branch').textContent).toBe('feature/editor')
-        expect(text.indexOf('feature/editor')).toBeLessThan(order[0])
-
-        fireEvent.keyDown(window, { key: 'p', metaKey: true })
-        const input = screen.getByPlaceholderText('Go to file')
-        fireEvent.change(input, { target: { value: 'README' } })
-        fireEvent.keyDown(input, { key: 'Enter' })
-        await openedText(/# Title/)
-        fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
-        await screen.findByTestId('editor-markdown-preview')
-        expect(statusBar().textContent).not.toContain('Ln ')
-        expect(statusBar().textContent).not.toContain('Markdown')
-    })
 
     test('S1-B: no path row, the tab holds the path', async () => {
         await openApp()
@@ -1063,17 +583,6 @@ describe('the look (round 2: U2-U10)', () => {
 })
 
 describe('round 3: simpler, no key labels, paused drawing (K, P, S, L)', () => {
-    test('K1-A: no ⌘P pill; K2-A + S3-B: ⋯ has four rows with no keys', async () => {
-        await openApp()
-        expect(screen.queryByText('⌘P')).toBeNull()
-        const menu = openMoreMenu()
-        const items = Array.from(menu.querySelectorAll('[role^="menuitem"]')).map((item) =>
-            item.textContent?.trim()
-        )
-        expect(items).toEqual(['Format document', 'Word wrap', 'Auto save', 'Copy path'])
-        expect(menu.textContent).not.toContain('⌥')
-    })
-
     test('S3-B: a right-click on a tab still has Close and Close others', async () => {
         await openApp()
         fireEvent.contextMenu(screen.getByRole('tab', { name: /app\.ts/ }), {
@@ -1159,6 +668,9 @@ describe('the Editor follows the machine (files not shown, 2026-12-14)', () => {
         await waitFor(() => expect(row('src')).toBeTruthy())
         files['src/new.ts'] = 'export const made = true\n'
         act(() => useAppStore.setState({ gitDiff: newFileDiff }))
+        // the list turned to the changed files, with this one first
+        expect(screen.getByRole('button', { name: 'Changed 1' })).toBeTruthy()
+        fireEvent.click(screen.getByRole('button', { name: 'All' }))
         await waitFor(() => expect(within(tree()).queryByTitle('src/new.ts')).toBeTruthy(), {
             timeout: 3000,
         })

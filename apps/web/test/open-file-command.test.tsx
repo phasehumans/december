@@ -30,6 +30,7 @@ const { render, screen, cleanup, fireEvent, waitFor, act } = await import('@test
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
 const { EditorView } = await import('@codemirror/view')
 const { useAppStore } = await import('../src/app/store')
+const { onPromptSendRequest } = await import('../src/features/chat/lib/promptRequest')
 const { EditorWorkspace } = await import('../src/features/preview/components/EditorWorkspace')
 const {
     clearWorkspaceTabRequest,
@@ -170,9 +171,16 @@ describe('Editor tab', () => {
         expect(screen.queryByRole('navigation', { name: 'Path' })).toBeNull()
     })
 
+    /** a file is for reading until "Edit file" (T-A) */
+    const edit = () => {
+        fireEvent.click(screen.getByRole('button', { name: /^More for / }))
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Edit file' }))
+    }
+
     test('typing shows the unsaved dot; ⌘S saves to the sandbox and clears it', async () => {
         renderEditor({ request: { path: 'src/app.ts', id: 1 } })
         await openedText(/const a = 1/)
+        edit()
         const view = editorView()
         act(() => {
             view.dispatch({ changes: { from: 0, insert: '// top\n' } })
@@ -194,6 +202,7 @@ describe('Editor tab', () => {
         saveError = new Error('This file is too big to save here.')
         renderEditor({ request: { path: 'src/app.ts', id: 1 } })
         await openedText(/const a = 1/)
+        edit()
         const view = editorView()
         act(() => {
             view.dispatch({ changes: { from: 0, insert: 'x' } })
@@ -309,21 +318,40 @@ describe('Editor tab', () => {
         await openedText(/^const a = 3$/)
     })
 
-    test('picked lines go to the chat as path:from-to', async () => {
-        const added: string[] = []
-        renderEditor({
-            request: { path: 'src/app.ts', id: 1 },
-            onAddToChat: (text) => added.push(text),
-        })
+    test('picked lines: Ask December opens a box that sends, Explain sends at once (A-A)', async () => {
+        const sent: string[] = []
+        const stop = onPromptSendRequest('session-1', (text) => sent.push(text))
+        renderEditor({ request: { path: 'src/app.ts', id: 1 } })
         await openedText(/const a = 1/)
         const view = editorView()
-        act(() => {
-            view.dispatch({ selection: { anchor: 0, head: view.state.doc.line(2).to } })
-        })
-        // happy-dom has no layout: the place of the button is made up
+        // happy-dom has no layout: the place of the buttons is made up
         view.coordsAtPos = () => ({ top: 10, bottom: 20, left: 30, right: 40 })
-        fireEvent.mouseUp(screen.getByTestId('editor-host'))
-        fireEvent.click(await screen.findByTestId('editor-add-to-chat'))
-        expect(added).toEqual(['src/app.ts:1-2'])
+        const pick = () => {
+            act(() => {
+                view.dispatch({ selection: { anchor: 0, head: view.state.doc.line(2).to } })
+            })
+            fireEvent.mouseUp(screen.getByTestId('editor-host'))
+        }
+        pick()
+        fireEvent.click(await screen.findByRole('button', { name: 'Explain' }))
+        expect(sent).toEqual(['Explain src/app.ts:1-2'])
+        expect(screen.queryByTestId('editor-ask-lines')).toBeNull()
+
+        pick()
+        fireEvent.click(await screen.findByRole('button', { name: 'Ask December' }))
+        const box = await screen.findByPlaceholderText('Ask about lines 1-2')
+        fireEvent.change(box, { target: { value: 'use let' } })
+        fireEvent.keyDown(box, { key: 'Enter' })
+        expect(sent[1]).toBe('src/app.ts:1-2 use let')
+        await waitFor(() => expect(screen.queryByTestId('comment-box')).toBeNull())
+        stop()
+
+        // no chat took it: the text stays, with the reason
+        pick()
+        fireEvent.click(await screen.findByRole('button', { name: 'Ask December' }))
+        const again = await screen.findByPlaceholderText('Ask about lines 1-2')
+        fireEvent.change(again, { target: { value: 'use let' } })
+        fireEvent.keyDown(again, { key: 'Enter' })
+        expect(screen.getByText('Could not send. Open the chat and try again.')).toBeTruthy()
     })
 })

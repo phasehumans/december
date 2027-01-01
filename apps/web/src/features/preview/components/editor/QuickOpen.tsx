@@ -6,20 +6,20 @@ import { cn } from '@/shared/lib/utils'
 export const editorPopoverClass =
     'bg-[#1E1E1E] border border-[#2E2D2C] rounded-xl shadow-2xl font-sans'
 
-/** one row of the ⌘P box: a file, a command, a symbol or a line */
+/** one row of the ⌘P box: a file, a symbol or a line */
 export interface QuickOpenRow {
     id: string
     label: string
     /** grey text after the label: a file's folder, a symbol's kind */
     detail?: string
-    /** grey text at the right end: a command's keys, a symbol's line */
+    /** grey text at the right end: a symbol's line */
     keys?: string
     disabled?: boolean
 }
 
 /**
- * ⌘P: one box for files (by a few letters of the path), commands (`>`, LY3-A), the
- * symbols of the open file (`@`, LS3-A) and a line (`:`, LY5-A)
+ * ⌘P: one box for files (by a few letters of the path), the symbols of the open file (`@`,
+ * LS3-A) and a line (`:`, LY5-A)
  */
 export const QuickOpen: React.FC<{
     label: string

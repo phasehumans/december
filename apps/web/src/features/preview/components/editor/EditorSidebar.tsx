@@ -1,6 +1,6 @@
 import React from 'react'
 
-import { Explorer, type ExplorerProps } from './Explorer'
+import { EditorFileList, type EditorFileListProps } from './EditorFileList'
 import { FilesToggle } from './FilesToggle'
 
 import { clampExplorerWidth, EXPLORER_DEFAULT_WIDTH } from '@/features/preview/lib/editorTabs'
@@ -8,16 +8,16 @@ import { toCssPx } from '@/shared/lib/pageZoom'
 import { cn } from '@/shared/lib/utils'
 
 /**
- * The left side of the Editor (I1): the Explorer under a plain "Files" heading (the Search
- * view was removed, 2026-12-14), with the icon that hides it. Its right edge drags to set the width (140-360 px).
+ * The left side of the Editor: the changed files or all of them (L-A), with the icon that
+ * hides it. Its right edge drags to set the width (140-360 px).
  */
 export const EditorSidebar: React.FC<{
     width: number
     /** while dragging; `done` once the drag ends, so the width is kept */
     onWidthChange: (width: number, done: boolean) => void
     onHide: () => void
-    explorer: Omit<ExplorerProps, 'variant' | 'heading'>
-}> = ({ width, onWidthChange, onHide, explorer }) => {
+    list: Omit<EditorFileListProps, 'isPhone' | 'action'>
+}> = ({ width, onWidthChange, onHide, list }) => {
     const [isDragging, setIsDragging] = React.useState(false)
 
     const startDrag = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -48,18 +48,7 @@ export const EditorSidebar: React.FC<{
             style={{ width }}
             className="relative shrink-0 flex flex-col border-r border-[#1F1F1F] min-h-0"
         >
-            <Explorer
-                {...explorer}
-                variant="desktop"
-                heading={
-                    <>
-                        <span className="flex-1 min-w-0 px-1 text-[12px] font-medium text-[#8E8D8C] select-none">
-                            Files
-                        </span>
-                        <FilesToggle shown onToggle={onHide} />
-                    </>
-                }
-            />
+            <EditorFileList {...list} action={<FilesToggle shown onToggle={onHide} />} />
             <div
                 role="separator"
                 aria-orientation="vertical"

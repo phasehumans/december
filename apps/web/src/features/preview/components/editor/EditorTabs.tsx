@@ -1,7 +1,13 @@
 import { Copy, MoreHorizontal, X, XCircle } from 'lucide-react'
 import React from 'react'
 
-import { EditorMenu, menuPointAt, type EditorMenuPoint } from './EditorMenu'
+import {
+    COPY_PATH_ROW,
+    EDITOR_MENU_WIDTH,
+    EditorMenu,
+    menuPointAt,
+    type EditorMenuPoint,
+} from './EditorMenu'
 import { FileIcon } from './FileIcon'
 
 import type { MenuRowSpec } from '@/features/sessions/components/SessionMenu'
@@ -17,8 +23,8 @@ const iconButtonClass =
 /**
  * The open files above the editor (I3): a single click opened a preview (italic name), a
  * double click or an edit keeps it. The dot is unsaved text; × closes, and so does a
- * middle click. Right-click: Close, Close others, Copy path. ⋯ (S3-B): the open file's rows
- * and Copy path; Close stays on × and the right-click menu.
+ * middle click. ⋯ has the open file's actions (M-A); a right-click also has Close and Close
+ * others.
  */
 export const EditorTabs: React.FC<{
     tabs: EditorTab[]
@@ -29,8 +35,8 @@ export const EditorTabs: React.FC<{
     onClose: (path: string) => void
     onCloseOthers: (path: string) => void
     onCopyPath: (path: string) => void
-    /** the open file's rows of the ⋯ menu: Format document, Word wrap, Auto save */
-    editorRows?: MenuRowSpec[]
+    /** the rows of the ⋯ menu of the open file, Copy path too */
+    fileRows?: MenuRowSpec[]
     /** before the first tab: the icon that shows the hidden file list */
     startActions?: React.ReactNode
     /** buttons at the strip's end: Preview (FL2), Text / Picture (FL1) */
@@ -44,7 +50,7 @@ export const EditorTabs: React.FC<{
     onClose,
     onCloseOthers,
     onCopyPath,
-    editorRows = [],
+    fileRows = [],
     startActions,
     endActions,
 }) => {
@@ -102,7 +108,16 @@ export const EditorTabs: React.FC<{
     }
 
     const menuGroups = (path: string, fromMore: boolean): MenuRowSpec[][] => [
-        path === activePath ? editorRows : [],
+        path === activePath
+            ? fileRows
+            : [
+                  {
+                      id: COPY_PATH_ROW,
+                      label: 'Copy path',
+                      icon: <Copy className={menuIconClass} />,
+                      onClick: () => onCopyPath(path),
+                  },
+              ],
         fromMore
             ? []
             : [
@@ -119,14 +134,6 @@ export const EditorTabs: React.FC<{
                       onClick: () => onCloseOthers(path),
                   },
               ],
-        [
-            {
-                id: 'copy-path',
-                label: 'Copy path',
-                icon: <Copy className={menuIconClass} />,
-                onClick: () => onCopyPath(path),
-            },
-        ],
     ]
 
     return (
@@ -236,7 +243,12 @@ export const EditorTabs: React.FC<{
                         aria-expanded={menu !== null}
                         onClick={(event) => {
                             const box = event.currentTarget.getBoundingClientRect()
-                            openMenuAt(activePath, box.right - 215, box.bottom + 4, true)
+                            openMenuAt(
+                                activePath,
+                                box.right - EDITOR_MENU_WIDTH,
+                                box.bottom + 4,
+                                true
+                            )
                         }}
                         className={iconButtonClass}
                     >
@@ -246,6 +258,7 @@ export const EditorTabs: React.FC<{
             </div>
             {menu && (
                 <EditorMenu
+                    key={menu.path}
                     label={nameOf(menu.path)}
                     point={menu.point}
                     groups={menuGroups(menu.path, menu.fromMore)}

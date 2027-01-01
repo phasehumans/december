@@ -843,6 +843,7 @@ export const WRITE_WORKSPACE_FILE_SCRIPT = [
     '    [ -f "$f" ] || { echo missing; exit 0; }',
     'fi',
     'cat -- "$TMP" > "$f" 2>/dev/null || { echo missing; exit 0; }',
+    '[ "$EXECUTABLE" = 1 ] && chmod +x -- "$f"',
     'echo saved',
 ].join('\n')
 

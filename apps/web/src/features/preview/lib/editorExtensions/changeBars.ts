@@ -1,5 +1,5 @@
 import { RangeSet, StateEffect, StateField, type Extension, type Text } from '@codemirror/state'
-import { GutterMarker, gutter } from '@codemirror/view'
+import { GutterMarker, gutter, lineNumbers, type EditorView } from '@codemirror/view'
 
 /** one line's change bar: added (green), changed (amber), or lines deleted above it (red) */
 export type ChangeBarKind = 'added' | 'modified' | 'deleted'
@@ -141,11 +141,34 @@ export const changeBarLines = (
     return result
 }
 
-/** CA3: the bars in a thin gutter left of the line numbers */
-export const changeBarsExtension = (): Extension => [
-    changeBarsField,
-    gutter({
-        class: 'cm-change-gutter',
-        markers: (view) => view.state.field(changeBarsField),
-    }),
-]
+/** whether a line has a bar */
+export const hasChangeBar = (view: EditorView, lineFrom: number): boolean => {
+    let found = false
+    view.state.field(changeBarsField, false)?.between(lineFrom, lineFrom, () => {
+        found = true
+        return false
+    })
+    return found
+}
+
+/**
+ * CA3: the bars in a thin gutter left of the line numbers. A click on a bar, or on the
+ * number beside it, asks why the line changed (W-A)
+ */
+export const changeBarsExtension = (onBar?: (line: number) => void): Extension => {
+    const mousedown = (view: EditorView, block: { from: number }, event: Event) => {
+        if ((event as MouseEvent).button !== 0 || !hasChangeBar(view, block.from)) return false
+        event.preventDefault()
+        onBar?.(view.state.doc.lineAt(block.from).number)
+        return true
+    }
+    return [
+        changeBarsField,
+        gutter({
+            class: 'cm-change-gutter',
+            markers: (view) => view.state.field(changeBarsField),
+            domEventHandlers: { mousedown },
+        }),
+        lineNumbers({ domEventHandlers: { mousedown } }),
+    ]
+}

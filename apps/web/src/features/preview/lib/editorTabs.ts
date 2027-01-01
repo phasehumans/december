@@ -58,10 +58,6 @@ export const tabAfterClosing = (
     return after?.path ?? before?.path ?? null
 }
 
-/** a renamed file keeps its tab, at the same place */
-export const renameEditorTab = (tabs: EditorTab[], from: string, to: string): EditorTab[] =>
-    tabs.map((tab) => (tab.path === from ? { ...tab, path: to } : tab))
-
 /** the tab names: a name that two tabs share gets its folder after it */
 export const tabFolderHints = (tabs: EditorTab[]): Map<string, string> => {
     const byName = new Map<string, number>()
@@ -188,52 +184,28 @@ export const writePhoneFilesShown = (sessionId: string | undefined, shown: boole
 
 // ---------- kept for every session (this browser) ----------
 
-const problemsHeightKey = 'december:editor-problems-height'
-const autoSaveKey = 'december:editor-auto-save'
+const wrapKey = 'december:editor-wrap'
 
-export const PROBLEMS_MIN_HEIGHT = 100
-export const PROBLEMS_MAX_HEIGHT = 400
-export const PROBLEMS_DEFAULT_HEIGHT = 160
-
-export const clampProblemsHeight = (height: number) =>
-    Math.round(Math.min(Math.max(height, PROBLEMS_MIN_HEIGHT), PROBLEMS_MAX_HEIGHT))
-
-/** the Problems panel's height (LY1-B), 100-400 px, 160 at first */
-export const readProblemsHeight = () => {
+/** G-A: long lines wrap until turned off */
+export const readWrapLines = () => {
     try {
-        const raw = Number(window.localStorage.getItem(problemsHeightKey))
-        return raw ? clampProblemsHeight(raw) : PROBLEMS_DEFAULT_HEIGHT
+        return window.localStorage.getItem(wrapKey) !== '0'
     } catch (error) {
-        console.warn('[Editor] could not read the Problems height', error)
-        return PROBLEMS_DEFAULT_HEIGHT
+        console.warn('[Editor] could not read the Wrap long lines setting', error)
+        return true
     }
 }
 
-export const writeProblemsHeight = (height: number) => {
+export const writeWrapLines = (on: boolean) => {
     try {
-        window.localStorage.setItem(problemsHeightKey, String(clampProblemsHeight(height)))
+        window.localStorage.setItem(wrapKey, on ? '1' : '0')
     } catch (error) {
-        console.warn('[Editor] could not keep the Problems height', error)
+        console.warn('[Editor] could not keep the Wrap long lines setting', error)
     }
 }
 
-/** Auto save (FL6-A): off until turned on */
-export const readAutoSave = () => {
-    try {
-        return window.localStorage.getItem(autoSaveKey) === '1'
-    } catch (error) {
-        console.warn('[Editor] could not read the Auto save setting', error)
-        return false
-    }
-}
-
-export const writeAutoSave = (on: boolean) => {
-    try {
-        window.localStorage.setItem(autoSaveKey, on ? '1' : '0')
-    } catch (error) {
-        console.warn('[Editor] could not keep the Auto save setting', error)
-    }
-}
+/** L-A: the files the list shows */
+export type FileListView = 'changed' | 'all'
 
 /** how a tab shows its file: as text, as a picture (FL1) or rendered markdown (FL2) */
 export type TabMode = 'text' | 'picture' | 'preview'

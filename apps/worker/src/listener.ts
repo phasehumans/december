@@ -24,6 +24,7 @@ import {
 } from '@december/shared/git'
 import Redis from 'ioredis'
 
+import { startDiffRefresh } from './diff-refresh'
 import { detectSandboxListeningPorts, pickWebPreviewPort } from './dynamic-port-detector'
 import { E2BSandboxService } from './e2b-sandbox.service'
 import { FREE_PLAN_USED_CODE } from './free-plan'
@@ -851,6 +852,13 @@ redisSub.on('pmessage', (pattern, channel, message) => {
     } catch {
         // Intentionally swallowed: message parse error fallback
     }
+})
+
+// a file saved or undone in the Editor: the diff is read again with no run
+startDiffRefresh({
+    redis: redisSub,
+    getSandbox: (sessionId) => E2BSandboxService.getSessionSandbox({ sessionId }),
+    readDiff: updateSandboxGitDiff,
 })
 
 interface AccumulatedTurn {

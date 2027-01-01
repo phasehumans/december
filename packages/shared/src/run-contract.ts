@@ -66,6 +66,12 @@ export const e2bEnvTag = (): string => {
 export const runMarkKey = (sessionId: string) => `${RUN_MARK_PREFIX}${sessionId}`
 export const steeringListKey = (sessionId: string) => `${STEERING_LIST_PREFIX}${sessionId}`
 export const interruptChannel = (sessionId: string) => `${INTERRUPT_CHANNEL_PREFIX}${sessionId}`
+
+/** the server asks the worker to read a session's diff again, outside a run */
+export const DIFF_REFRESH_CHANNEL_PREFIX = 'session_diff_refresh:'
+
+export const diffRefreshChannel = (sessionId: string) =>
+    `${DIFF_REFRESH_CHANNEL_PREFIX}${sessionId}`
 export const stopRequestKey = (sessionId: string) => `${STOP_REQUEST_PREFIX}${sessionId}`
 export const sessionStatusChannel = (sessionId: string) => `${SESSION_STATUS_PREFIX}${sessionId}`
 

@@ -257,6 +257,7 @@ interface SheetRowProps {
     label: React.ReactNode
     trailing?: React.ReactNode
     onClick?: () => void
+    disabled?: boolean
     active?: boolean
     danger?: boolean
     /** red background, used for the "tap again to ..." confirm state */
@@ -268,6 +269,7 @@ export const SheetRow: React.FC<SheetRowProps> = ({
     label,
     trailing,
     onClick,
+    disabled,
     active,
     danger,
     confirm,
@@ -275,10 +277,12 @@ export const SheetRow: React.FC<SheetRowProps> = ({
     <button
         type="button"
         onClick={onClick}
+        disabled={disabled}
         className={cn(
             // W7-4: a long press on a row selects no text and opens no callout of the phone
             'w-full flex items-center gap-2.5 h-10 px-2.5 rounded-[10px] text-left text-[14px] font-medium transition-colors outline-none cursor-pointer select-none [-webkit-touch-callout:none]',
-            active ? 'bg-[#262626]' : 'active:bg-[#242424]',
+            active ? 'bg-[#262626]' : !disabled && 'active:bg-[#242424]',
+            disabled && 'opacity-50 cursor-default',
             danger || confirm ? 'text-[#E57373]' : 'text-[#D6D5D4]',
             confirm && 'bg-[#E57373]/[0.08]'
         )}
