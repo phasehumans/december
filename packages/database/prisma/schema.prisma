@@ -51,9 +51,6 @@ model User {
   defaultPlanFirst       Boolean       @default(false)
   // tool calls the agent may never make in cloud sessions (/permissions, #632)
   toolDenyRules          String[]      @default([])
-  // the old "Let December save memories" switch. saving is always on now, so nothing reads it.
-  // drop the column one deploy after this one: migrations run while the old server is still live
-  memoryEnabled          Boolean       @default(true) @ignore
   // web preferences kept across devices (#636): sendKey, soundOnFinish, messageWhileWorking
   preferences            Json?
   // the code of this user's invite link (#638). empty until the user first reads the link
