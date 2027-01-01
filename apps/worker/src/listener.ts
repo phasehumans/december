@@ -1469,6 +1469,7 @@ export async function chargeRunUsage(
             inputTokens: plainInputTokens,
             outputTokens: completionTokens,
             cacheWriteTokens,
+            cacheWrite1hTokens,
             cacheReadTokens,
             webSearches,
         } = readUsageTokens(event)
@@ -1485,12 +1486,14 @@ export async function chargeRunUsage(
             inputTokens: plainInputTokens,
             outputTokens: completionTokens,
             cacheWriteTokens,
+            cacheWrite1hTokens,
             cacheReadTokens,
             webSearches,
         })
         const metadata = usageEventMetadata({
             event,
             cacheWriteTokens,
+            cacheWrite1hTokens,
             cacheReadTokens,
             webSearches,
         })

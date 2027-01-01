@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 
+import { CONTEXT_PICTURES_LIVE_1H_MS } from '../../src/context-pictures'
+import { usesLongPromptCache } from '../../src/llm-source'
 import {
     loadSavedConversation,
     loadSavedEnvironment,
@@ -175,5 +177,71 @@ describe('the saved conversation of a cloud session', () => {
         expect(
             await loadSavedEnvironment({ store, sessionId: 'other', contextStartSequence: 0 })
         ).toBeNull()
+    })
+})
+
+describe('screenshots come back for as long as the prompt cache lives', () => {
+    const savedAt = new Date('2027-01-01T10:00:00Z')
+    const load = async (data: { minutesLater: number; picturesLiveMs?: number }) => {
+        const { minutesLater, picturesLiveMs } = data
+        const key = 'sessions/s1/context/a.png'
+        const store: SavedConversationStore = {
+            pictures: {
+                put: async () => {},
+                load: async () => new Uint8Array([1, 2, 3]),
+                remove: async () => {},
+            },
+            find: async () => ({
+                sessionId: 's1',
+                messages: [
+                    {
+                        role: 'tool',
+                        toolCallId: 't1',
+                        content: 'screen',
+                        savedPictures: [{ mediaType: 'image/png', key }],
+                    },
+                ],
+                contextStartSequence: 0,
+                throughSequence: 4,
+                updatedAt: savedAt,
+            }),
+            hasUserMessage: async () => true,
+            save: async () => {},
+        }
+        const heard: Date[] = []
+        const messages = await loadSavedConversation({
+            store,
+            sessionId: 's1',
+            contextStartSequence: 0,
+            userMessageSequence: 6,
+            now: savedAt.getTime() + minutesLater * 60_000,
+            ...(picturesLiveMs ? { picturesLiveMs } : {}),
+            onSavedAt: (at) => heard.push(at),
+        })
+        return { hasImage: Boolean(messages?.[0]?.images?.length), heard }
+    }
+
+    it('5-minute cache: gone after 10 minutes', async () => {
+        expect((await load({ minutesLater: 3 })).hasImage).toBe(true)
+        expect((await load({ minutesLater: 10 })).hasImage).toBe(false)
+    })
+
+    it('1-hour cache: still there after 40 minutes, gone after an hour', async () => {
+        const picturesLiveMs = CONTEXT_PICTURES_LIVE_1H_MS
+        const later = await load({ minutesLater: 40, picturesLiveMs })
+        expect(later.hasImage).toBe(true)
+        expect(later.heard).toEqual([savedAt])
+        expect((await load({ minutesLater: 60, picturesLiveMs })).hasImage).toBe(false)
+    })
+})
+
+describe('usesLongPromptCache', () => {
+    const chat = { source: 'CREDITS' as const, freePlan: false, githubRun: false }
+
+    it('only a chat on December credits keeps its prompt cache for 1 hour', () => {
+        expect(usesLongPromptCache(chat)).toBe(true)
+        expect(usesLongPromptCache({ ...chat, source: 'OWN_KEY' })).toBe(false)
+        expect(usesLongPromptCache({ ...chat, freePlan: true })).toBe(false)
+        expect(usesLongPromptCache({ ...chat, githubRun: true })).toBe(false)
     })
 })

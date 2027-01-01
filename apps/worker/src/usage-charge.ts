@@ -41,10 +41,12 @@ export const chargeOnce = async (
 export const usageEventMetadata = (data: {
     event: Record<string, unknown>
     cacheWriteTokens: number
+    /** the part of cacheWriteTokens charged at the 1-hour price */
+    cacheWrite1hTokens?: number
     cacheReadTokens: number
     webSearches: number
 }): Record<string, string | number | boolean> | null => {
-    const { event, cacheWriteTokens, cacheReadTokens, webSearches } = data
+    const { event, cacheWriteTokens, cacheWrite1hTokens, cacheReadTokens, webSearches } = data
     const kind = typeof event.kind === 'string' && event.kind !== 'agent' ? event.kind : undefined
     const subagentId =
         typeof event.subagentId === 'string' && event.subagentId ? event.subagentId : undefined
@@ -54,6 +56,7 @@ export const usageEventMetadata = (data: {
         ...(event.estimated === true ? { estimated: true } : {}),
         ...(webSearches ? { webSearches } : {}),
         ...(cacheWriteTokens || cacheReadTokens ? { cacheWriteTokens, cacheReadTokens } : {}),
+        ...(cacheWrite1hTokens ? { cacheWrite1hTokens } : {}),
     }
     return Object.keys(metadata).length > 0 ? metadata : null
 }

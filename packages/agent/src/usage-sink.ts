@@ -5,6 +5,7 @@ export interface UsageChunk {
     promptTokens?: number
     completionTokens?: number
     cacheCreationInputTokens?: number
+    cacheCreation1hInputTokens?: number
     cacheReadInputTokens?: number
     promptTokensExcludeCache?: boolean
     /** 'search': web search tokens that came with an answer */
@@ -27,6 +28,9 @@ export const toUsageEvent = (data: {
         promptTokens: chunk.promptTokens || 0,
         completionTokens: chunk.completionTokens || 0,
         cacheCreationInputTokens: chunk.cacheCreationInputTokens,
+        ...(chunk.cacheCreation1hInputTokens
+            ? { cacheCreation1hInputTokens: chunk.cacheCreation1hInputTokens }
+            : {}),
         cacheReadInputTokens: chunk.cacheReadInputTokens,
         promptTokensExcludeCache: chunk.promptTokensExcludeCache,
         model: chunk.model || model,

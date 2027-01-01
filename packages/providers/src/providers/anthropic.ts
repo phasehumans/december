@@ -101,6 +101,16 @@ export function buildAnthropicRequestOptions(modelOptions?: Record<string, any>)
     }
 }
 
+/**
+ * How long the prompt cache keeps what a request writes: 5 minutes, or 1 hour when the
+ * caller asks with `cacheTtl`. All marks of a request use one length, because a longer one
+ * may not come after a shorter one. A read starts the time again on both.
+ */
+export const promptCacheControl = (
+    modelOptions?: Record<string, any>
+): { type: 'ephemeral'; ttl?: '1h' } =>
+    modelOptions?.cacheTtl === '1h' ? { type: 'ephemeral', ttl: '1h' } : { type: 'ephemeral' }
+
 /** lets a request say what to do with a thinking block whose earlier history changed */
 export const THINKING_BINDING_BETA = 'thinking-binding-controls-2026-08-01'
 
@@ -242,6 +252,7 @@ export function anthropicProvider(
                 systemPrompt || (messages[0]?.role === 'system' ? messages[0].content : undefined)
             const request = buildAnthropicRequestOptions(modelOptions)
             const resolvedModel = request.model
+            const cacheControl = promptCacheControl(modelOptions)
 
             // Cross-provider message normalization
             const antMessages = normalizeForAnthropic(messages, {
@@ -261,13 +272,13 @@ export function anthropicProvider(
                             {
                                 type: 'text',
                                 text: targetMsg.content,
-                                cache_control: { type: 'ephemeral' },
+                                cache_control: cacheControl,
                             },
                         ]
                     } else if (Array.isArray(targetMsg.content) && targetMsg.content.length > 0) {
                         const lastBlock = targetMsg.content[targetMsg.content.length - 1]
                         if (lastBlock && typeof lastBlock === 'object') {
-                            ;(lastBlock as any).cache_control = { type: 'ephemeral' }
+                            ;(lastBlock as any).cache_control = cacheControl
                         }
                     }
                 }
@@ -280,13 +291,13 @@ export function anthropicProvider(
                         {
                             type: 'text',
                             text: lastMsg.content,
-                            cache_control: { type: 'ephemeral' },
+                            cache_control: cacheControl,
                         },
                     ]
                 } else if (Array.isArray(lastMsg.content) && lastMsg.content.length > 0) {
                     const lastBlock = lastMsg.content[lastMsg.content.length - 1]
                     if (lastBlock && typeof lastBlock === 'object') {
-                        ;(lastBlock as any).cache_control = { type: 'ephemeral' }
+                        ;(lastBlock as any).cache_control = cacheControl
                     }
                 }
             }
@@ -302,7 +313,7 @@ export function anthropicProvider(
                               ...(streamsToolInput ? { eager_input_streaming: true } : {}),
                           }
                           if (idx === tools.length - 1) {
-                              ;(toolDef as any).cache_control = { type: 'ephemeral' }
+                              ;(toolDef as any).cache_control = cacheControl
                           }
                           return toolDef
                       })
@@ -314,7 +325,7 @@ export function anthropicProvider(
                       {
                           type: 'text',
                           text: resolvedSystemPrompt,
-                          cache_control: { type: 'ephemeral' },
+                          cache_control: cacheControl,
                       },
                   ]
                 : undefined
@@ -359,6 +370,7 @@ export function anthropicProvider(
             let promptTokens = 0
             let completionTokens = 0
             let cacheCreationInputTokens = 0
+            let cacheCreation1hInputTokens = 0
             let cacheReadInputTokens = 0
             let stopReason: string | undefined
             // the answer as content blocks, by index, for an exact replay on the next call
@@ -392,6 +404,8 @@ export function anthropicProvider(
                     if (rawUsage.cache_creation_input_tokens) {
                         cacheCreationInputTokens += rawUsage.cache_creation_input_tokens
                     }
+                    cacheCreation1hInputTokens +=
+                        rawUsage.cache_creation?.ephemeral_1h_input_tokens || 0
                     if (rawUsage.cache_read_input_tokens) {
                         cacheReadInputTokens += rawUsage.cache_read_input_tokens
                     }
@@ -448,6 +462,7 @@ export function anthropicProvider(
                     promptTokens,
                     completionTokens,
                     cacheCreationInputTokens: cacheCreationInputTokens || undefined,
+                    ...(cacheCreation1hInputTokens ? { cacheCreation1hInputTokens } : {}),
                     cacheReadInputTokens: cacheReadInputTokens || undefined,
                     promptTokensExcludeCache: true,
                 }

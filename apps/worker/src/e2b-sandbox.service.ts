@@ -1,4 +1,4 @@
-import { runAgentLoop, AgentHarness } from '@december/agent'
+import { runAgentLoop, AgentHarness, CREDITS_COMPACT_RATIO } from '@december/agent'
 import { prisma } from '@december/database'
 import { modelReadsImages } from '@december/providers'
 import { e2bEnvTag, isGithubRun, sessionStatusChannel } from '@december/shared'
@@ -40,6 +40,7 @@ import {
     loadUserConnections,
     pickTurnSkills,
 } from './connections'
+import { CONTEXT_PICTURES_LIVE_1H_MS } from './context-pictures'
 import { envInt } from './env-number'
 import {
     finishFreeRun,
@@ -57,7 +58,7 @@ import {
     withGitToken,
 } from './git-remote'
 import { getGithubRunToken, prepareGithubWorkspace } from './github-run'
-import { runModelConfig } from './llm-source'
+import { runModelConfig, usesLongPromptCache } from './llm-source'
 import { waitForMachineStart } from './machine-start'
 import { createModelAlivePulse } from './model-alive'
 import { clearPendingQuestion } from './pending-question'
@@ -2198,6 +2199,7 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
                         gitProvider: true,
                         repoUrl: true,
                         githubRepoUrl: true,
+                        githubRun: true,
                     },
                 })
                 .catch(() => null),
@@ -2401,6 +2403,15 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
     const agent = harness.getAgent()
     // F6: searches through bash run together. nobody is asked for permission in a cloud run
     agent.parallelReads = true
+    // what the run costs on December credits: a conversation that stays in the prompt cache
+    // while the user reads, and a summary before it gets long and dear to read each step
+    const longCache = usesLongPromptCache({
+        source: billingSource,
+        freePlan: Boolean(freePlan),
+        githubRun: isGithubRun(contextRow?.githubRun),
+    })
+    if (longCache) agent.promptCacheTtl = '1h'
+    if (billingSource === 'CREDITS') agent.compactAtRatio = CREDITS_COMPACT_RATIO
     // a long silent thought: the chat hears that the model works, so its live line does
     // not say that the provider gives no response
     agent.onModelAlive = createModelAlivePulse({
@@ -2536,6 +2547,10 @@ const runAgentSession = async (data: RunAgentSessionInput) => {
               sessionId,
               contextStartSequence: contextStart,
               userMessageSequence: userMessageSequence as number,
+              ...(longCache ? { picturesLiveMs: CONTEXT_PICTURES_LIVE_1H_MS } : {}),
+              onSavedAt: (savedAt) => {
+                  agent.promptCache = { at: savedAt.getTime() }
+              },
           }).catch((error: unknown) => {
               console.warn(`[AGENT EXECUTION] saved conversation unread for '${sessionId}':`, error)
               return null

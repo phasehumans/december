@@ -108,6 +108,23 @@ export const loadOwnKeyProvider = async (data: {
     return { llm: client, defaultModel: credential.defaultModel }
 }
 
+/**
+ * True when the run keeps its conversation in Anthropic's prompt cache for 1 hour, not 5
+ * minutes, so a user who reads the result and answers later does not pay for the whole
+ * conversation again. Only a session a person writes in, on December credits: a free plan
+ * run is one run, and a GitHub run is answered hours later. LONG_PROMPT_CACHE=off turns it
+ * off.
+ */
+export const usesLongPromptCache = (data: {
+    source?: BillingSource
+    freePlan: boolean
+    githubRun: boolean
+}): boolean =>
+    data.source === 'CREDITS' &&
+    !data.freePlan &&
+    !data.githubRun &&
+    process.env.LONG_PROMPT_CACHE?.trim().toLowerCase() !== 'off'
+
 export class WalletUnavailableError extends Error {
     constructor(message: string) {
         super(message)

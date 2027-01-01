@@ -17,6 +17,8 @@ import type { AgentMessage, ToolImage } from '@december/shared'
  * is written again in any case, so old screenshots would only add tokens.
  */
 export const CONTEXT_PICTURES_LIVE_MS = 4.5 * 60_000
+/** the same for a run whose prompt cache lives 1 hour */
+export const CONTEXT_PICTURES_LIVE_1H_MS = 55 * 60_000
 
 /** a file store that does not answer must not hold a run */
 const PICTURE_TIMEOUT_MS = 5_000

@@ -78,7 +78,7 @@ Summarizes the conversation now, so it uses less of the context window. December
 
 To tell December what to keep, add it after the command: `/compact keep the auth refactor details`.
 
-The conversation shows a line where the compaction happened, with the token count before and after. December also compacts on its own when the context window is 80% full. You cannot run `/compact` while December works on a turn.
+The conversation shows a line where the compaction happened, with the token count before and after. December also compacts on its own when the context window is 80% full. On December credits, it compacts when the context window is 20% full, because a long conversation costs more on each step. You cannot run `/compact` while December works on a turn.
 
 ### `/skills`
 

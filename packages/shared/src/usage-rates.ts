@@ -573,6 +573,8 @@ export function calculateGenerationCost(data: {
     outputTokens: number
     /** tokens written to the prompt cache (anthropic): 1.25x the input price */
     cacheWriteTokens?: number
+    /** the part of cacheWriteTokens that the cache keeps for 1 hour: 2x the input price */
+    cacheWrite1hTokens?: number
     /** tokens read from the prompt cache (anthropic): the model cache price, else 0.1x input */
     cacheReadTokens?: number
     /** web searches: $10 per 1,000 on Claude models */
@@ -589,7 +591,8 @@ export const pricedModelName = (modelName: string) =>
 
 /**
  * The cost of one model call in cents, at the price of its model. Cache writes cost 1.25x
- * the input price and cache reads the model's cache price (0.1x input when it has none).
+ * the input price (2x when the cache keeps them for 1 hour) and cache reads the model's
+ * cache price (0.1x input when it has none).
  * A prompt over the model's long prompt size is priced at the long prompt rates.
  */
 export function costOfTokens(
@@ -599,6 +602,8 @@ export function costOfTokens(
         inputTokens: number
         outputTokens: number
         cacheWriteTokens?: number
+        /** the part of cacheWriteTokens that the cache keeps for 1 hour */
+        cacheWrite1hTokens?: number
         cacheReadTokens?: number
         /** web searches the provider ran: each costs the model's search fee */
         webSearches?: number
@@ -608,9 +613,11 @@ export function costOfTokens(
         inputTokens,
         outputTokens,
         cacheWriteTokens = 0,
+        cacheWrite1hTokens = 0,
         cacheReadTokens = 0,
         webSearches = 0,
     } = tokens
+    const longWrites = Math.min(Math.max(0, cacheWrite1hTokens), cacheWriteTokens)
     const promptTokens = inputTokens + cacheWriteTokens + cacheReadTokens
     const searchCents = Math.max(0, webSearches) * webSearchCentsOf(rate)
     if (promptTokens === 0 && outputTokens === 0) return searchCents
@@ -624,7 +631,8 @@ export function costOfTokens(
     const rawCost =
         (inputTokens * inputRate +
             outputTokens * outputRate +
-            cacheWriteTokens * inputRate * 1.25 +
+            (cacheWriteTokens - longWrites) * inputRate * 1.25 +
+            longWrites * inputRate * 2 +
             cacheReadTokens * cacheReadRate) /
         10_000
 
@@ -644,6 +652,7 @@ export function readUsageTokens(usage: {
     promptTokens?: number
     completionTokens?: number
     cacheCreationInputTokens?: number
+    cacheCreation1hInputTokens?: number
     cacheReadInputTokens?: number
     promptTokensExcludeCache?: boolean
     webSearches?: number
@@ -651,6 +660,8 @@ export function readUsageTokens(usage: {
     inputTokens: number
     outputTokens: number
     cacheWriteTokens: number
+    /** the part of cacheWriteTokens the cache keeps for 1 hour; left out when there is none */
+    cacheWrite1hTokens?: number
     cacheReadTokens: number
     webSearches: number
 } {
@@ -659,10 +670,16 @@ export function readUsageTokens(usage: {
     const webSearches = Math.max(0, Number(usage.webSearches) || 0)
     const outputTokens = Number(usage.completionTokens) || 0
     if (usage.promptTokensExcludeCache === true) {
+        const cacheWriteTokens = Math.max(0, Number(usage.cacheCreationInputTokens) || 0)
+        const cacheWrite1hTokens = Math.min(
+            Math.max(0, Number(usage.cacheCreation1hInputTokens) || 0),
+            cacheWriteTokens
+        )
         return {
             inputTokens: prompt,
             outputTokens,
-            cacheWriteTokens: Math.max(0, Number(usage.cacheCreationInputTokens) || 0),
+            cacheWriteTokens,
+            ...(cacheWrite1hTokens > 0 ? { cacheWrite1hTokens } : {}),
             cacheReadTokens: cacheRead,
             webSearches,
         }

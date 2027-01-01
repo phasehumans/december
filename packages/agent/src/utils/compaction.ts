@@ -2,7 +2,7 @@ import { DEFAULT_CONTEXT_WINDOW, resolveContextWindow } from '@december/provider
 import { readToolPaths } from '@december/shared'
 
 import type { UsageChunk } from '../usage-sink'
-import type { LLMProvider } from '@december/providers'
+import type { LLMProvider, ProviderTool } from '@december/providers'
 import type { Message, AgentMessage } from '@december/shared'
 
 /** context window assumed when the model is unknown */
@@ -11,6 +11,15 @@ export const DEFAULT_MAX_TOKENS = DEFAULT_CONTEXT_WINDOW
 export const PRUNE_THRESHOLD_RATIO = 0.6
 /** the summary compaction runs once the context is this full */
 export const COMPACT_THRESHOLD_RATIO = 0.8
+/**
+ * December credits summarize when the window is this full (200k tokens of a 1M window):
+ * every step reads the whole conversation again, so a longer one costs more on each step
+ */
+export const CREDITS_COMPACT_RATIO = 0.2
+/** an early summary waits for this size, so a small window is not summarized again and again */
+export const MIN_EARLY_COMPACT_TOKENS = 100_000
+/** when the summary comes early, the newest messages kept as they are stay under this */
+export const PROTECTED_TAIL_TOKENS = 40_000
 export const DEFAULT_MAX_TURNS_THRESHOLD = 15
 export const PRUNE_PROTECT_TOKENS = 40_000
 export const PRUNE_MINIMUM_SAVINGS = 15_000
@@ -27,6 +36,13 @@ export function resolveContextLimit(
     const known =
         typeof modelName === 'string' ? resolveContextWindow({ model: modelName }) : undefined
     return known ?? DEFAULT_MAX_TOKENS
+}
+
+/** the context size that starts the summary: 80% of the window, or a smaller share of it */
+export const resolveCompactThreshold = (limit: number, compactAtRatio?: number): number => {
+    const full = limit * COMPACT_THRESHOLD_RATIO
+    if (!compactAtRatio) return full
+    return Math.min(full, Math.max(limit * compactAtRatio, MIN_EARLY_COMPACT_TOKENS))
 }
 
 export interface PruneOptions {
@@ -314,10 +330,98 @@ export interface CompactionOptions {
     currentTokens?: number
     /** the summary call's usage, so it is charged like any model call */
     onUsage?: (usage: UsageChunk) => void
+    /** compact when this share of the window is full, in place of 80% */
+    compactAtRatio?: number
+    /**
+     * The agent's next request with an instruction added at its end. Set only while the
+     * provider still has the conversation in its prompt cache: the summary call then reads
+     * it from there, at a small part of the price of sending it as a new prompt.
+     */
+    cachedRequest?: (instruction: string) => CachedRequest
+}
+
+export type ProviderMessages = Parameters<LLMProvider['stream']>[0]
+
+/** the parts of a model call */
+export interface CachedRequest {
+    messages: ProviderMessages
+    tools: ProviderTool[]
+    systemPrompt?: string
+    modelOptions?: Record<string, any>
 }
 
 /** messages kept as-is after a forced compaction (about two turns) */
 export const FORCED_PROTECTED_TAIL = 4
+
+/**
+ * How many of the newest messages to keep: up to `maxCount`, as long as they stay under
+ * `maxTokens`. Without this, 20 long tool results would fill most of the new context and
+ * the next summary would come right after.
+ */
+function tailWithin(messages: Message[], maxCount: number, maxTokens: number): number {
+    let count = 0
+    let tokens = 0
+    while (count < maxCount && count < messages.length) {
+        tokens += estimateTokens([messages[messages.length - 1 - count]!])
+        if (tokens > maxTokens && count >= FORCED_PROTECTED_TAIL) break
+        count++
+    }
+    return count
+}
+
+/** the words before the summary format when the whole conversation is already in the request */
+const CACHED_SUMMARY_INTRO = `Stop the work here. This message is from December, not from the user: the conversation is getting long, and your summary will take the place of the older messages.
+
+Do NOT call any tool. Do NOT continue the task or answer a question. Write ONLY the summary, as plain text. If the conversation has an earlier [COMPACTED HISTORY SUMMARY], keep all of its information that is still true.`
+
+/** the text of a summary call, and whether the model called a tool in place of writing it */
+async function readSummary(data: {
+    stream: ReturnType<LLMProvider['stream']>
+    signal?: AbortSignal
+    onUsage?: (usage: UsageChunk) => void
+}): Promise<{ text: string; calledTool: boolean }> {
+    const { stream, signal, onUsage } = data
+    let text = ''
+    let calledTool = false
+    for await (const chunk of stream) {
+        if (signal?.aborted) throw new Error('Aborted')
+        if (chunk.type === 'text') {
+            text += chunk.text
+        } else if (chunk.type === 'tool_call' || chunk.type === 'tool_call_delta') {
+            calledTool = true
+        } else if (chunk.type === 'usage') {
+            onUsage?.(chunk)
+        }
+    }
+    return { text: text.trim(), calledTool }
+}
+
+/**
+ * The summary written as the next answer of the conversation itself. An empty string when
+ * the model called a tool or the call failed: the caller then sends the history as a new
+ * prompt, as it does when nothing is cached.
+ */
+async function summarizeFromCache(data: {
+    llm: LLMProvider
+    request: CachedRequest
+    signal?: AbortSignal
+    onUsage?: (usage: UsageChunk) => void
+}): Promise<string> {
+    const { llm, request, signal, onUsage } = data
+    const { messages, tools, systemPrompt, modelOptions } = request
+    try {
+        const answer = await readSummary({
+            stream: llm.stream(messages, tools, systemPrompt, modelOptions, signal),
+            signal,
+            onUsage,
+        })
+        return answer.calledTool ? '' : answer.text
+    } catch (error) {
+        if (signal?.aborted) throw error
+        console.warn('[compaction] the cached summary failed:', (error as Error)?.message)
+        return ''
+    }
+}
 
 export async function compactContextIfNeeded(
     messages: Message[],
@@ -336,7 +440,8 @@ export async function compactContextIfNeeded(
     const exceedsTurnThreshold =
         typeof maxTurns === 'number' && userTurnCount > maxTurns && currentTokens >= minTokens
     const exceedsTokenThreshold =
-        currentTokens >= limit * COMPACT_THRESHOLD_RATIO && currentTokens >= minTokens
+        currentTokens >= resolveCompactThreshold(limit, options?.compactAtRatio) &&
+        currentTokens >= minTokens
 
     const force = options?.force === true
 
@@ -350,11 +455,13 @@ export async function compactContextIfNeeded(
     const PROTECTED_TAIL = 20
     const protectedCount = force
         ? FORCED_PROTECTED_TAIL
-        : messages.length > PROTECTED_TAIL + 1
-          ? PROTECTED_TAIL
-          : exceedsTurnThreshold
-            ? Math.max(2, Math.floor(messages.length / 2))
-            : PROTECTED_TAIL
+        : options?.compactAtRatio
+          ? tailWithin(messages, PROTECTED_TAIL, PROTECTED_TAIL_TOKENS)
+          : messages.length > PROTECTED_TAIL + 1
+            ? PROTECTED_TAIL
+            : exceedsTurnThreshold
+              ? Math.max(2, Math.floor(messages.length / 2))
+              : PROTECTED_TAIL
 
     if (messages.length <= protectedCount + 1) {
         return messages // not enough messages to compact
@@ -497,24 +604,39 @@ Keep each section concise. You MUST preserve exact file paths, function names, l
         : ''
     const userPrompt = `${historyText}\n\n${hasPreviousSummary ? UPDATE_SUMMARY_PROMPT : INITIAL_SUMMARY_PROMPT}${focusPrompt}`
 
-    const compactionMessages: Message[] = [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: userPrompt },
-    ]
-    let summary = ''
-
     options?.onStatus?.('Compacting memory...')
-    const stream = llm.stream(compactionMessages as any, undefined, undefined, modelOptions, signal)
-    for await (const chunk of stream) {
-        if (signal?.aborted) throw new Error('Aborted')
-        if (chunk.type === 'text') {
-            summary += chunk.text
-        } else if (chunk.type === 'usage') {
-            options?.onUsage?.(chunk)
-        }
-    }
 
-    let finalSummary = summary.trim()
+    let finalSummary = ''
+    if (options?.cachedRequest) {
+        finalSummary = await summarizeFromCache({
+            llm,
+            request: options.cachedRequest(
+                `${CACHED_SUMMARY_INTRO}\n\n${INITIAL_SUMMARY_PROMPT}${focusPrompt}`
+            ),
+            signal,
+            onUsage: options.onUsage,
+        })
+    }
+    if (!finalSummary) {
+        const answer = await readSummary({
+            stream: llm.stream(
+                [
+                    { role: 'system', content: SYSTEM_PROMPT },
+                    { role: 'user', content: userPrompt },
+                ] as any,
+                undefined,
+                undefined,
+                modelOptions,
+                signal
+            ),
+            signal,
+            onUsage: options?.onUsage,
+        })
+        finalSummary = answer.text
+    }
+    // the summary takes the place of the conversation: with no words it would erase it
+    if (!finalSummary) throw new Error('The summary of the conversation came back empty.')
+
     const xmlManifests = formatFileManifestsXml(fileManifests)
     if (xmlManifests) {
         if (!finalSummary.includes('<read-files>') && fileManifests.readFiles.length > 0) {

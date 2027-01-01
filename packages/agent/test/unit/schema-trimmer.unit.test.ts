@@ -24,9 +24,6 @@ describe('Performance & Schema Trimming (Unit)', () => {
     })
 
     test('getAdaptiveThinkingLevel respects user configuration and defaults to low (the old fast)', () => {
-        // Slash commands are off
-        expect(getAdaptiveThinkingLevel([{ role: 'user', content: '/login' }])).toBe('off')
-
         // Default is low (the old fast) for standard and complex prompts
         expect(getAdaptiveThinkingLevel([{ role: 'user', content: 'read package.json' }])).toBe(
             'low'

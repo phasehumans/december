@@ -226,6 +226,8 @@ const envSchema = z
         REPO_SNAPSHOTS: z.preprocess(emptyToUndefined, z.enum(['on', 'off']).default('on')),
         // 'on': a computer is made ready while a prompt with a repository is typed
         WARM_COMPUTERS: z.preprocess(emptyToUndefined, z.enum(['on', 'off']).default('on')),
+        // the worker reads it. 'on': a chat on credits stays in the prompt cache for 1 hour
+        LONG_PROMPT_CACHE: z.preprocess(emptyToUndefined, z.enum(['on', 'off']).default('on')),
         // E2B pauses a sandbox this long after its timeout was last set
         E2B_SANDBOX_TIMEOUT_MINUTES: intOrDefault(30, 1),
         // the E2B template a new sandbox starts from

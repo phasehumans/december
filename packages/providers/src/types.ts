@@ -65,6 +65,8 @@ export type ProviderStreamChunk =
           promptTokens: number
           completionTokens: number
           cacheCreationInputTokens?: number
+          /** the part of cacheCreationInputTokens the cache keeps for 1 hour (anthropic) */
+          cacheCreation1hInputTokens?: number
           cacheReadInputTokens?: number
           /**
            * true when promptTokens does not include the cache read and cache write

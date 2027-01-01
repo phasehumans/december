@@ -293,6 +293,7 @@ export async function executeDynamicSubagent(
     })
     childAgent.networkWaitMs = parentAgent.networkWaitMs
     childAgent.parallelReads = parentAgent.parallelReads
+    childAgent.compactAtRatio = parentAgent.compactAtRatio
     // the same guard: what a subagent changes is December's own change
     childAgent.fileGuard = parentAgent.fileGuard
     // the user is asked one question at a time, whoever asks

@@ -109,6 +109,27 @@ describe('the price of the Claude models December credits run', () => {
         ).toBe(2920)
     })
 
+    test('a cache write kept for 1 hour costs 2x the input price, the rest 1.25x', () => {
+        // 1M writes, 600K of them for 1 hour: 400K * $5 + 600K * $8 = $2 + $4.80
+        expect(
+            calculateGenerationCost({
+                modelName: 'claude-opus-5-5',
+                inputTokens: 0,
+                outputTokens: 0,
+                cacheWriteTokens: 1_000_000,
+                cacheWrite1hTokens: 600_000,
+            })
+        ).toBeCloseTo(680, 6)
+        expect(
+            readUsageTokens({
+                promptTokens: 5,
+                cacheCreationInputTokens: 100,
+                cacheCreation1hInputTokens: 60,
+                promptTokensExcludeCache: true,
+            })
+        ).toMatchObject({ cacheWriteTokens: 100, cacheWrite1hTokens: 60 })
+    })
+
     test('Claude Sonnet 5.5: $2 in, $10 out, $2.50 cache write, $0.10 cache read', () => {
         // 1M each: 200 + 1000 + 250 + 10 = 1460 cents
         expect(

@@ -164,11 +164,11 @@ const fromSavedMessages = async (data: {
     row: SavedConversationRow
     store: SavedConversationStore
     now: number
+    picturesLiveMs: number
 }): Promise<AgentMessage[]> => {
-    const { row, store, now } = data
+    const { row, store, now, picturesLiveMs } = data
     const { pictures } = store
-    const isFresh =
-        row.updatedAt !== undefined && now - row.updatedAt.getTime() < CONTEXT_PICTURES_LIVE_MS
+    const isFresh = row.updatedAt !== undefined && now - row.updatedAt.getTime() < picturesLiveMs
     const messages = await Promise.all(
         row.messages.map(async (saved): Promise<AgentMessage> => {
             const { savedBlocks, savedPictures, ...rest } = saved
@@ -215,8 +215,20 @@ export const loadSavedConversation = async (data: {
     userMessageSequence: number
     /** tests pass their own time */
     now?: number
+    /** how long after the last save the screenshots come back: as long as the cache lives */
+    picturesLiveMs?: number
+    /** hears when the conversation was last saved: about when the prompt cache was last read */
+    onSavedAt?: (savedAt: Date) => void
 }): Promise<AgentMessage[] | null> => {
-    const { store, sessionId, contextStartSequence, userMessageSequence, now = Date.now() } = data
+    const {
+        store,
+        sessionId,
+        contextStartSequence,
+        userMessageSequence,
+        now = Date.now(),
+        picturesLiveMs = CONTEXT_PICTURES_LIVE_MS,
+        onSavedAt,
+    } = data
     const row = await store.find(sessionId)
     if (!row || row.messages.length === 0) return null
     if (row.contextStartSequence !== contextStartSequence) return null
@@ -232,8 +244,10 @@ export const loadSavedConversation = async (data: {
                   return [] as string[]
               })
         : []
+    const messages = await fromSavedMessages({ row, store, now, picturesLiveMs })
+    if (row.updatedAt) onSavedAt?.(row.updatedAt)
     return [
-        ...withoutSystemPrompt(await fromSavedMessages({ row, store, now })),
+        ...withoutSystemPrompt(messages),
         ...notices.map((content): AgentMessage => ({ role: 'system', content })),
     ]
 }

@@ -48,10 +48,10 @@ describe('getAdaptiveThinkingLevel: the level of a turn', () => {
         expect(getAdaptiveThinkingLevel(prompt, 'off')).toBe('off')
     })
 
-    it('runs a slash command at off, whatever level was picked', () => {
-        for (const level of ['low', 'max', 'deep']) {
-            expect(getAdaptiveThinkingLevel([{ role: 'user', content: '/help' }], level)).toBe(
-                'off'
+    it('runs a message that starts with "/" at the level the user picked', () => {
+        for (const level of ['low', 'high', 'max'] as const) {
+            expect(getAdaptiveThinkingLevel([{ role: 'user', content: '/review' }], level)).toBe(
+                level
             )
         }
     })

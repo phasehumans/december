@@ -29,11 +29,13 @@ describe('Adaptive Thinking Level Classifier (Unit)', () => {
         expect(getAdaptiveThinkingLevel(messages)).toBe('low')
     })
 
-    it('returns off for slash commands', () => {
-        expect(getAdaptiveThinkingLevel([{ role: 'user', content: '/help' }])).toBe('off')
-        expect(getAdaptiveThinkingLevel([{ role: 'user', content: '/commit' }])).toBe('off')
-        expect(getAdaptiveThinkingLevel([{ role: 'user', content: '/settings' }])).toBe('off')
-        expect(getAdaptiveThinkingLevel([{ role: 'user', content: '/model gpt-4' }])).toBe('off')
+    it('keeps the picked level for a message that starts with "/" (W5)', () => {
+        for (const content of ['/review the code', '/home/user/app/a.ts is broken']) {
+            const messages: AgentMessage[] = [{ role: 'user', content }]
+            expect(getAdaptiveThinkingLevel(messages, 'high', 'claude-opus-5-5')).toBe('high')
+            expect(getAdaptiveThinkingLevel(messages, undefined, 'claude-opus-5-5')).toBe('medium')
+            expect(getAdaptiveThinkingLevel(messages, 'off', 'claude-opus-5-5')).toBe('off')
+        }
     })
 
     it('defaults to low (the old fast) for prompts without auto-escalating on refactor, debug, or length keywords', () => {
@@ -91,10 +93,6 @@ describe('Adaptive Thinking Level Classifier (Unit)', () => {
         expect(getAdaptiveThinkingLevel(messages, 'deep', 'claude-opus-5-5')).toBe('high')
         expect(getAdaptiveThinkingLevel(messages, 'off', 'claude-opus-5-5')).toBe('off')
         expect(getAdaptiveThinkingLevel(messages, 'max', 'claude-opus-5-5')).toBe('max')
-        // a slash command still needs no reasoning
-        expect(
-            getAdaptiveThinkingLevel([{ role: 'user', content: '/help' }], undefined, 'gpt-5.5')
-        ).toBe('off')
     })
 
     it('identifies simple conversational greetings for dynamic tool masking', () => {
@@ -160,9 +158,9 @@ describe('Thinking level within one user turn (Unit)', () => {
                     name: 'note',
                     description: 'note',
                     inputSchema: {},
-                    // A steering message that alone would turn thinking off
+                    // A steering message that alone would turn thinking off: it has no text
                     execute: async () => {
-                        agent.steer({ role: 'user', content: '/status' })
+                        agent.steer({ role: 'user', content: ' ' })
                         return 'ok'
                     },
                 },

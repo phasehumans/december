@@ -17,6 +17,8 @@ import {
 } from './session-title'
 import { createAgentTracer } from './telemetry/tracer.factory'
 import { toUsageEvent, UsageSink } from './usage-sink'
+import { CREDITS_COMPACT_RATIO } from './utils/compaction'
+import { cachedSummaryRequest } from './utils/model-request'
 import { hasInternet } from './utils/network-wait'
 import { RepeatGuard } from './utils/repeat-guard'
 
@@ -206,6 +208,15 @@ export class Agent {
     public networkWaitMs = 2 * 60_000
     /** the model said that it works, with nothing to show: a long silent thought (#705) */
     public onModelAlive?: () => void
+    /** how long the provider keeps this conversation in its prompt cache; 5 minutes when unset */
+    public promptCacheTtl?: '1h'
+    /**
+     * When the last request that the prompt cache holds began, and what it was sent with.
+     * The cloud sets the time of the run before; no key then, as it is not known
+     */
+    public promptCache?: { at: number; key?: string }
+    /** the share of the window the host compacts at; unset: 80%, or the share for credits */
+    public compactAtRatio?: number
     /** whether this computer has internet, asked when a model call loses its connection */
     public hasInternet = hasInternet
     private titleUpgradeAttempted = new Set<string>()
@@ -506,6 +517,13 @@ export class Agent {
         )
     }
 
+    /** December credits pay for each token read again, so they summarize a long chat earlier */
+    public getCompactAtRatio(): number | undefined {
+        return (
+            this.compactAtRatio ?? (this.llm?.id === 'december' ? CREDITS_COMPACT_RATIO : undefined)
+        )
+    }
+
     /**
      * Compacts the conversation now (/compact), without waiting for the context threshold.
      * `focus` is added to the summary instructions. The result is saved to the session.
@@ -526,6 +544,7 @@ export class Agent {
                 {
                     force: true,
                     focus: options?.focus,
+                    cachedRequest: cachedSummaryRequest(this),
                     onStatus: options?.onStatus,
                     onUsage: (chunk) =>
                         this.usage.report(

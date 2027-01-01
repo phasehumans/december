@@ -62,6 +62,58 @@ describe('Anthropic Provider Adapter (Unit)', () => {
         expect(lastContentBlock.cache_control).toEqual({ type: 'ephemeral' })
     })
 
+    it('marks every breakpoint for 1 hour when asked, and reports the 1-hour writes', async () => {
+        let payload: any = null
+        const mockClient: any = {
+            messages: {
+                create: async (sent: any) => {
+                    payload = sent
+                    return (async function* () {
+                        yield {
+                            type: 'message_start',
+                            message: {
+                                usage: {
+                                    input_tokens: 3,
+                                    cache_creation_input_tokens: 100,
+                                    cache_read_input_tokens: 50,
+                                    cache_creation: {
+                                        ephemeral_5m_input_tokens: 10,
+                                        ephemeral_1h_input_tokens: 90,
+                                    },
+                                },
+                            },
+                        }
+                    })()
+                },
+            },
+        }
+        const chunks: any[] = []
+        for await (const chunk of anthropicProvider(undefined, undefined, mockClient).stream(
+            [
+                { role: 'user', content: 'one' },
+                { role: 'assistant', content: 'two' },
+                { role: 'user', content: 'three' },
+                { role: 'assistant', content: 'four' },
+                { role: 'user', content: 'five' },
+            ],
+            [{ name: 'read_file', description: 'Read a file', inputSchema: {} }],
+            'System prompt content',
+            { model: 'claude-opus-5-5', cacheTtl: '1h' }
+        )) {
+            chunks.push(chunk)
+        }
+
+        const marks = JSON.stringify(payload).match(/"cache_control":\{[^}]*\}/g) ?? []
+        expect(marks).toHaveLength(4)
+        expect(new Set(marks)).toEqual(new Set(['"cache_control":{"type":"ephemeral","ttl":"1h"}']))
+        expect(payload.cacheTtl).toBeUndefined()
+        expect(chunks.find((chunk) => chunk.type === 'usage')).toMatchObject({
+            cacheCreationInputTokens: 100,
+            cacheCreation1hInputTokens: 90,
+            cacheReadInputTokens: 50,
+        })
+    })
+
     it('calculates thinking budget tokens correctly for thinking levels', async () => {
         const testCases = [
             { thinkingLevel: 'fast', expectedBudget: 2048, expectedMaxTokens: 8192 },

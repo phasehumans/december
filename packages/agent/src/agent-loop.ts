@@ -8,19 +8,14 @@ import {
     readFailure,
     rememberContextWindow,
     isNonThinkingModel,
-    supportsModelThinking,
 } from '@december/providers'
 import {
     cleanToolImages,
-    defaultReasoningLevelFor,
     describeFailure,
     failureCode,
-    fitReasoningLevel,
     isModelFailure,
     isToolErrorText,
     isToolOutput,
-    normalizeReasoningLevel,
-    readReasoningLevels,
     isInvalidToolInput,
     parseToolInput,
     safeParseJson,
@@ -31,10 +26,19 @@ import pRetry, { AbortError, type Options as RetryOptions } from 'p-retry'
 import { Agent, TOOL_NOT_RUN_TEXT } from './agent'
 import { NoopTracer } from './telemetry/noop-tracer'
 import { estimateStoppedUsage, toUsageEvent, type UsageChunk } from './usage-sink'
+import {
+    buildModelRequest,
+    cachedSummaryRequest,
+    getAdaptiveThinkingLevel,
+    PROMPT_CACHE_PROVIDERS,
+    promptCacheKey,
+    READ_ONLY_TOOLS,
+    resolveThinkingLevel,
+    statedReasoningLevels,
+    type ThinkingLevel,
+} from './utils/model-request'
 import { withNetworkWait } from './utils/network-wait'
 import { isReadOnlyBashCall } from './utils/read-only-command'
-import { trimToolSchema } from './utils/schema-trimmer'
-import { toolImagesForModel } from './utils/tool-images'
 import { isStopCheckMessage } from './utils/verify-stop-check'
 
 import type { GuardTurn } from './utils/file-guard'
@@ -44,60 +48,17 @@ import type {
     AgentStatusEvent,
     FailureSource,
     FailureSurface,
-    PickableReasoningLevel,
-    ReasoningLevel,
     ToolCall,
     ToolImage,
     ToolResult,
 } from '@december/shared'
 
-type ThinkingLevel = ReasoningLevel
+// the tests and the hosts read them from here
+export { getAdaptiveThinkingLevel, READ_ONLY_TOOLS }
 
 /** The tracer records generations; skip building its payload when it is the no-op tracer */
 function isTracing(agent: Agent): boolean {
     return Boolean(agent.tracer) && !(agent.tracer instanceof NoopTracer)
-}
-
-/** the reasoning levels the provider lists for the model of the session, when it lists any */
-function statedReasoningLevels(agent: Agent): PickableReasoningLevel[] | undefined {
-    return readReasoningLevels(
-        (agent.modelOptions as { reasoningLevels?: unknown } | undefined)?.reasoningLevels
-    )
-}
-
-/** Applies the per-call limits (model support, thinking turned off) to the turn's level */
-function resolveThinkingLevel(agent: Agent, turnLevel: ThinkingLevel): ThinkingLevel {
-    if (agent.thinkingLevel === 'off' || turnLevel === 'off') return 'off'
-    // the provider's own list of levels wins over the name of the model: the level the
-    // user picked goes out as it is, or as the nearest level the model has
-    const stated = statedReasoningLevels(agent)
-    if (stated) return fitReasoningLevel(stated, turnLevel) ?? 'off'
-    const modelName = (agent.modelOptions as any)?.model
-    const modelSupportsThinking = modelName ? supportsModelThinking(modelName) : true
-    return modelSupportsThinking ? turnLevel : 'off'
-}
-
-export function getAdaptiveThinkingLevel(
-    messages: AgentMessage[],
-    configuredLevel?: string,
-    model?: string,
-    /** the levels the provider lists for the model, when it lists any */
-    levels?: readonly string[] | null
-): ThinkingLevel {
-    const userMsgs = messages.filter((m) => m.role === 'user' && !m.isUI)
-    if (userMsgs.length === 0) return 'off'
-    const lastUserMsg = userMsgs[userMsgs.length - 1]
-    if (!lastUserMsg || typeof lastUserMsg.content !== 'string') return 'off'
-
-    const text = lastUserMsg.content.trim()
-    if (!text) return 'off'
-
-    // Slash commands do not require reasoning
-    if (text.startsWith('/')) return 'off'
-
-    // the level the user picked; the old cli speeds read as levels (fast is low, deep
-    // is high). no level runs at the default of the model (medium where it has levels)
-    return normalizeReasoningLevel(configuredLevel) ?? defaultReasoningLevelFor(model, levels)
 }
 
 /** a level that reasons more than the lightest one: the status reads "Thinking..." */
@@ -351,23 +312,6 @@ export interface AgentLoopOptions {
     /** fewer turns than MAX_TURNS_PER_RUN for this run (a free plan run) */
     maxTurns?: number
 }
-
-export const READ_ONLY_TOOLS = new Set([
-    // Only updates the checklist shown to the user, so it needs no snapshot and works in /plan
-    'update_plan',
-    'read_file',
-    'read',
-    'ls',
-    'list_dir',
-    'find_files',
-    'grep_search',
-    'web_search',
-    'web_fetch',
-    'browser',
-    'ask_question',
-    // shows an image file of the sandbox to the model (cloud runs, U1-A)
-    'view_image',
-])
 
 export async function* runAgentLoop(
     agent: Agent,
@@ -1013,6 +957,14 @@ async function streamAssistantResponse(
                 const compactionResult = await compactOrKeepContext(agent, eventQueue, signal, {
                     minTokens: 4000,
                     force: forceCompact || undefined,
+                    compactAtRatio: agent.getCompactAtRatio(),
+                    // a request that was too long stays too long with a summary added to it
+                    cachedRequest: forceCompact
+                        ? undefined
+                        : cachedSummaryRequest(agent, {
+                              readOnly: options?.readOnly,
+                              turnThinkingLevel: options?.turnThinkingLevel,
+                          }),
                     onStatus: (status) => {
                         eventQueue.push({ type: 'AgentStatus', message: status })
                     },
@@ -1030,75 +982,15 @@ async function streamAssistantResponse(
                         tokensAfter: compactionResult.tokensAfter,
                     })
                 }
-                // In read-only mode, restrict to read-only tools. Otherwise provide all tools.
-                const activeTools = options?.readOnly
-                    ? Array.from(agent.tools.values()).filter((t) => READ_ONLY_TOOLS.has(t.name))
-                    : Array.from(agent.tools.values())
-
-                // Breakpoint 2: Tools definition array (last tool marked for caching)
-                const toolsArray = activeTools.map((t, idx) => ({
-                    name: t.name,
-                    description: t.description ? t.description.replace(/\s+/g, ' ').trim() : '',
-                    inputSchema: trimToolSchema(t.inputSchema),
-                    ...(idx === activeTools.length - 1
-                        ? { cache_control: { type: 'ephemeral' } }
-                        : {}),
-                }))
-
-                // a model without image input reads a note in place of each screenshot
-                const providerMessages = toolImagesForModel(
-                    agent.convertToLlm(agent.messages),
-                    agent.modelOptions?.model,
-                    agent.llm?.id
-                ) as any
-
-                // Strip redundant root system message from dialogue history when agent.systemPrompt is passed explicitly
-                const dialogueMessages =
-                    agent.systemPrompt &&
-                    Array.isArray(providerMessages) &&
-                    providerMessages[0]?.role === 'system' &&
-                    providerMessages[0]?.content === agent.systemPrompt
-                        ? providerMessages.slice(1)
-                        : providerMessages
-
-                // Breakpoint 3: Last user message in conversation history marked for caching
-                if (Array.isArray(dialogueMessages)) {
-                    let lastUserIdx = -1
-                    for (let i = dialogueMessages.length - 1; i >= 0; i--) {
-                        if (dialogueMessages[i]?.role === 'user') {
-                            lastUserIdx = i
-                            break
-                        }
-                    }
-                    if (lastUserIdx !== -1 && dialogueMessages[lastUserIdx]) {
-                        ;(dialogueMessages[lastUserIdx] as any).cache_control = {
-                            type: 'ephemeral',
-                        }
-                    }
-                }
-
-                const effectiveThinkingLevel = resolveThinkingLevel(
-                    agent,
-                    options?.turnThinkingLevel ??
-                        getAdaptiveThinkingLevel(
-                            agent.messages,
-                            agent.thinkingLevel,
-                            (agent.modelOptions as { model?: string } | undefined)?.model,
-                            statedReasoningLevels(agent)
-                        )
-                )
-
-                const providerModelOptions = {
-                    ...agent.modelOptions,
-                    thinkingLevel: effectiveThinkingLevel,
-                    // OpenAI's Responses API takes it as the prompt cache key, so the steps
-                    // of one session reach the same cache. 'default' is no session
-                    ...(agent.sessionId && agent.sessionId !== 'default'
-                        ? { sessionId: agent.sessionId }
-                        : {}),
-                    // December credits group a terminal session's usage under its title (G4-A)
-                    ...(agent.sessionTitle ? { sessionTitle: agent.sessionTitle } : {}),
-                }
+                const {
+                    messages: dialogueMessages,
+                    tools: toolsArray,
+                    modelOptions: providerModelOptions,
+                    level: effectiveThinkingLevel,
+                } = buildModelRequest(agent, {
+                    readOnly: options?.readOnly,
+                    turnThinkingLevel: options?.turnThinkingLevel,
+                })
 
                 loggedMessages = dialogueMessages
                 loggedModel = (providerModelOptions as any).model || agent.modelOptions?.model
@@ -1120,6 +1012,11 @@ async function streamAssistantResponse(
                     })
                 }
 
+                const requestStartedAt = Date.now()
+                const cacheKey = promptCacheKey(agent, {
+                    readOnly: options?.readOnly,
+                    turnThinkingLevel: options?.turnThinkingLevel,
+                })
                 // each try has its own signal: a timeout stops this request, not the turn
                 const tryController = new AbortController()
                 const generator = agent.llm.stream(
@@ -1261,6 +1158,13 @@ async function streamAssistantResponse(
                         if (chunk.kind !== 'search') {
                             usageSeen = true
                             lastCallUsage.set(agent, chunk)
+                            if (
+                                PROMPT_CACHE_PROVIDERS.has(agent.llm?.id) ||
+                                chunk.cacheReadInputTokens ||
+                                chunk.cacheCreationInputTokens
+                            ) {
+                                agent.promptCache = { at: requestStartedAt, key: cacheKey }
+                            }
                         }
                         eventQueue.push(toUsageEvent({ chunk, model: loggedModel }))
                     }

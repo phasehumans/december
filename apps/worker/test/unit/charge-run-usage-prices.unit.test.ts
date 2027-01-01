@@ -149,6 +149,24 @@ describe('chargeRunUsage: the price of a Claude call', () => {
         expect(event.totalTokens).toBe(2_015)
     })
 
+    it('charges cache writes kept for 1 hour at 2x the input price, and saves their count', async () => {
+        const { event } = await charge({
+            model: 'claude-opus-5-5',
+            promptTokens: 0,
+            completionTokens: 0,
+            cacheCreationInputTokens: 1_000_000,
+            cacheCreation1hInputTokens: 1_000_000,
+            promptTokensExcludeCache: true,
+        })
+        // 1M * $8
+        expect(event.costInCents).toBeCloseTo(800, 6)
+        expect(event.metadata).toEqual({
+            cacheWriteTokens: 1_000_000,
+            cacheReadTokens: 0,
+            cacheWrite1hTokens: 1_000_000,
+        })
+    })
+
     it('saves no metadata when the call has no cache tokens', async () => {
         const { event } = await charge({
             model: 'claude-sonnet-5-5',

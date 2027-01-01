@@ -11,6 +11,7 @@ import {
     compactContextIfNeeded,
     estimateTokens,
     pruneToolResults,
+    resolveCompactThreshold,
     resolveContextLimit,
     PRUNE_THRESHOLD_RATIO,
     type CompactionOptions,
@@ -274,8 +275,15 @@ export class ConversationManager {
         // Tier 1: Zero-LLM Tool Result Pruning, only once the context is getting full.
         // Below that the model keeps every tool result as it was: clearing one would change
         // the cached prompt prefix and make the model read the same file again.
-        const pruneResult =
-            options?.force || tokensBefore >= limit * PRUNE_THRESHOLD_RATIO
+        // A summary that reads the prompt cache needs the messages as they were sent, so the
+        // clearing waits and runs only when no summary came out of it.
+        const shouldPrune = options?.force || tokensBefore >= limit * PRUNE_THRESHOLD_RATIO
+        const summaryReadsCache =
+            Boolean(options?.cachedRequest) &&
+            (options?.force === true ||
+                tokensBefore >= resolveCompactThreshold(limit, options?.compactAtRatio))
+        let pruneResult =
+            shouldPrune && !summaryReadsCache
                 ? pruneToolResults(this._messages)
                 : { pruned: false, tokensSaved: 0 }
 
@@ -290,6 +298,8 @@ export class ConversationManager {
             onUsage: options?.onUsage,
             force: options?.force,
             focus: options?.focus,
+            compactAtRatio: options?.compactAtRatio,
+            cachedRequest: options?.cachedRequest,
             // a prune only makes the context smaller, so the lower of the old count and a
             // fresh estimate is the best guess of its size now
             currentTokens: pruneResult.pruned
@@ -306,6 +316,9 @@ export class ConversationManager {
             effectiveOptions
         )) as AgentMessage[]
 
+        if (shouldPrune && summaryReadsCache && newMessages.length >= originalLength) {
+            pruneResult = pruneToolResults(this._messages)
+        }
         if (pruneResult.pruned) this.lastUsage = undefined
 
         if (newMessages.length < originalLength) {
