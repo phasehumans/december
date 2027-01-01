@@ -115,7 +115,7 @@ export const SETTINGS_PAGES: { id: string; label: string; path: string; keywords
     {
         id: 'connections',
         label: 'Connections',
-        path: '/settings/connections',
+        path: '/settings/connections/plugins',
         keywords: ['plugins', 'skills', 'mcp', 'memory', 'rules', 'tools'],
     },
     {

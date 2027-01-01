@@ -1,5 +1,5 @@
-import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, ChevronLeft } from 'lucide-react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { ChevronLeft } from 'lucide-react'
 import React from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
@@ -12,12 +12,12 @@ import { ProfileFeedbackModal } from './ProfileFeedbackModal'
 import { ProfileMembersSettings } from './ProfileMembersSettings'
 import { ProfileModelKeysSettings } from './ProfileModelKeysSettings'
 import { ProfileNameModal } from './ProfileNameModal'
-import { PULL_REQUEST_SETTINGS_KEY, ProfilePullRequestSettings } from './ProfilePullRequestSettings'
+import { ProfilePullRequestSettings } from './ProfilePullRequestSettings'
 import { ProfileRepositoriesSettings } from './ProfileRepositoriesSettings'
-import { ProfileSandboxSettings, SANDBOX_SETTINGS_KEY } from './ProfileSandboxSettings'
+import { ProfileSandboxSettings } from './ProfileSandboxSettings'
 import { ProfileSecretsSettings } from './ProfileSecretsSettings'
 import { ProfileSettingsContent } from './ProfileSettingsContent'
-import { ProfileSettingsSkeleton } from './ProfileSettingsSkeleton'
+import { ProfileRepositoriesPageSkeleton } from './ProfileSettingsSkeleton'
 import { ProfileSignOutAllSessionsModal } from './ProfileSignOutAllSessionsModal'
 import { ProfileUsageSettings } from './ProfileUsageSettings'
 import { SETTINGS_ICONS, settingsIconClass } from './settingsIcons'
@@ -26,20 +26,17 @@ import type { ProfileSettingsProps } from '@/features/profile/types'
 
 import { useAppStore } from '@/app/store'
 import { getProfileTabFromSlug, getSlugForProfileTab, type ProfileTab } from '@/app/types'
-import { billingAPI } from '@/features/billing/api/billing'
-import { billingQueryKeys } from '@/features/billing/hooks/useBillingData'
 import { ConnectionsPage } from '@/features/connections/components/ConnectionsPage'
 import { CONNECTIONS_BASE_PATH } from '@/features/connections/lib/paths'
 import { PanelErrorBoundary } from '@/features/errors/components/PanelErrorBoundary'
 import { MobileBackButton, MobileTopBar } from '@/features/navigation/components/MobileTopBar'
 import { profileAPI } from '@/features/profile/api/profile'
-import { sandboxAPI } from '@/features/profile/api/sandbox'
-import { SECRETS_LIST_KEY, secretsAPI } from '@/features/profile/api/secrets'
-import { TEAM_QUERY_KEY, teamAPI } from '@/features/profile/api/team'
 import { useBackToSettings } from '@/features/profile/hooks/useBackToSettings'
+import { prefetchSettings, prefetchSettingsTab } from '@/features/profile/lib/prefetchSettings'
 import { isTeamsEnabled } from '@/features/profile/lib/teams'
 import { ApiError } from '@/shared/api/client'
 import { ErrorAlert } from '@/shared/components/ui/ErrorAlert'
+import { LinkArrow } from '@/shared/components/ui/LinkArrow'
 import { getWebUrl } from '@/shared/config/env'
 import { isSkeletonPreviewActive } from '@/shared/lib/skeletonPreview'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
@@ -68,43 +65,6 @@ interface SettingsNavItem {
 
 // the settings list: one flat list, in one order on desktop and phones. a new page joins
 // here, and SETTINGS_ROWS in MobileSettingsLevel for phones
-/**
- * P5: a settings page's main read starts when the pointer rests on its menu item, so the page
- * opens with its rows (a fresh copy is not read again)
- */
-const TAB_PREFETCH: Partial<Record<ProfileTab, (queryClient: QueryClient) => Promise<void>>> = {
-    PullRequests: (queryClient) =>
-        queryClient.prefetchQuery({
-            queryKey: PULL_REQUEST_SETTINGS_KEY,
-            queryFn: profileAPI.getPullRequestSettings,
-            staleTime: 30_000,
-        }),
-    Sandbox: (queryClient) =>
-        queryClient.prefetchQuery({
-            queryKey: SANDBOX_SETTINGS_KEY,
-            queryFn: sandboxAPI.getSettings,
-            staleTime: 30_000,
-        }),
-    Secrets: (queryClient) =>
-        queryClient.prefetchQuery({
-            queryKey: SECRETS_LIST_KEY,
-            queryFn: secretsAPI.getSecrets,
-            staleTime: 30_000,
-        }),
-    Members: (queryClient) =>
-        queryClient.prefetchQuery({
-            queryKey: TEAM_QUERY_KEY,
-            queryFn: teamAPI.getTeam,
-            staleTime: 30_000,
-        }),
-    Billing: (queryClient) =>
-        queryClient.prefetchQuery({
-            queryKey: billingQueryKeys.overview,
-            queryFn: billingAPI.getOverview,
-            staleTime: 30_000,
-        }),
-}
-
 const NAV_ITEMS: SettingsNavItem[] = [
     {
         label: 'Account',
@@ -114,7 +74,8 @@ const NAV_ITEMS: SettingsNavItem[] = [
     },
     {
         label: 'Connections',
-        to: CONNECTIONS_BASE_PATH,
+        // the first tab, not the address without one: that one redirects, an empty frame (S3)
+        to: `${CONNECTIONS_BASE_PATH}/plugins`,
         tabs: ['Connections'],
         icon: SETTINGS_ICONS.connections,
     },
@@ -237,6 +198,11 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ onSignOut, onB
         }
     }, [isAuthRestored, isAuthenticated, isPublicTab, navigate])
 
+    // S1: every page is read when Settings opens, so a click shows it finished
+    React.useEffect(() => {
+        if (isAuthRestored && isAuthenticated) prefetchSettings(queryClient)
+    }, [isAuthRestored, isAuthenticated, queryClient])
+
     const isMobileRoot =
         !activeTabSlug &&
         !location.pathname.startsWith('/integrations') &&
@@ -319,38 +285,17 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ onSignOut, onB
             )
         }
 
-        if (isProfileLoading && !profile) {
-            return <ProfileSettingsSkeleton activeTab={activeTab} />
-        }
-
-        if (isSkeletonPreviewActive()) {
-            switch (activeTab) {
-                case 'Repositories':
-                    return (
-                        <ProfileRepositoriesSettings
-                            isGithubConnected={isGithubConnected}
-                            onConnectGithub={connectGithub}
-                        />
-                    )
-                case 'Secrets':
-                    return <ProfileSecretsSettings />
-                case 'Models':
-                    return <ProfileModelKeysSettings />
-                case 'Billing':
-                    return <ProfileBillingSettings profile={profile} />
-                case 'Usage':
-                case 'Analytics':
-                    return <ProfileUsageSettings />
-                default:
-                    return <ProfileSettingsSkeleton activeTab={activeTab} />
-            }
-        }
+        const isLoading = (isProfileLoading && !profile) || isSkeletonPreviewActive()
+        // the other pages below load their own data too. Repositories waits: the profile says if
+        // GitHub is connected
+        if (isLoading && activeTab === 'Repositories') return <ProfileRepositoriesPageSkeleton />
 
         switch (activeTab) {
             case 'Account':
                 return (
                     <ProfileSettingsContent
                         profile={profile}
+                        isLoading={isLoading}
                         resolvedName={resolvedName}
                         onOpenNameModal={openNameModal}
                         onNotificationChange={handleNotificationChange}
@@ -390,7 +335,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ onSignOut, onB
 
     return (
         <>
-            <div className="flex w-full h-full bg-[#141414] md:bg-[#100E12] overflow-hidden p-0 md:p-[8px] no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none]">
+            <div className="settings-pages flex w-full h-full bg-[#141414] md:bg-[#100E12] overflow-hidden p-0 md:p-[8px] no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none]">
                 <div className="flex flex-col md:flex-row w-full h-full bg-[#141414] rounded-none md:rounded-lg border-0 md:border md:border-[#242323] overflow-hidden no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none]">
                     {/* Desktop sidebar: visible only on md: and up */}
                     <div className="hidden md:flex w-[200px] shrink-0 border-r border-[#242323] flex-col py-4 no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none]">
@@ -413,7 +358,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ onSignOut, onB
                                     onClick={() => navigate(item.to)}
                                     onPointerEnter={() => {
                                         for (const tab of item.tabs) {
-                                            void TAB_PREFETCH[tab]?.(queryClient)
+                                            prefetchSettingsTab(queryClient, tab)
                                         }
                                     }}
                                     className={navItemClass(item.tabs.includes(activeTab))}
@@ -445,10 +390,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ onSignOut, onB
                                         {link.icon}
                                         {link.label}
                                     </span>
-                                    <ArrowUpRight
-                                        className="w-[14px] h-[14px] text-[#7B7A79]"
-                                        strokeWidth={1.5}
-                                    />
+                                    <LinkArrow className="text-[#7B7A79]" />
                                 </a>
                             ))}
                             <button

@@ -4,11 +4,6 @@ export type UserRef = {
     userId: string
 }
 
-export type SetMemoryEnabled = {
-    userId: string
-    enabled: boolean
-}
-
 export type AddMemory = {
     userId: string
     content: string

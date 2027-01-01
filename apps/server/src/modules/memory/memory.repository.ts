@@ -59,22 +59,6 @@ const deleteAllMemories = async (userId: string) => {
     return prisma.userMemory.deleteMany({ where: { userId } })
 }
 
-const findMemoryEnabled = async (userId: string) => {
-    const user = await prisma.user.findUnique({
-        where: { id: userId },
-        select: { memoryEnabled: true },
-    })
-    return user?.memoryEnabled ?? false
-}
-
-const setMemoryEnabled = async (userId: string, enabled: boolean) => {
-    return prisma.user.update({
-        where: { id: userId },
-        data: { memoryEnabled: enabled },
-        select: { memoryEnabled: true },
-    })
-}
-
 export const memoryRepository = {
     findMemories,
     countMemories,
@@ -86,6 +70,4 @@ export const memoryRepository = {
     updateMemory,
     deleteMemory,
     deleteAllMemories,
-    findMemoryEnabled,
-    setMemoryEnabled,
 }

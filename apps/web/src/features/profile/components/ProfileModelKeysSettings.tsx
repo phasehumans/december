@@ -23,7 +23,6 @@ import {
     ModalActions,
     MoreMenu,
     SearchInput,
-    ToolbarSkeleton,
     matchesQuery,
 } from '@/features/connections/components/ConnectionsUi'
 import { useByokList, useByokMutations } from '@/features/profile/hooks/useByokData'
@@ -34,6 +33,7 @@ import { ProviderLogo } from '@/shared/components/ui/ProviderLogo'
 import { Spinner } from '@/shared/components/ui/Spinner'
 import { errorText } from '@/shared/lib/apiErrorMessage'
 import { formatListDate } from '@/shared/lib/format'
+import { useRememberedCount } from '@/shared/lib/rememberedCount'
 import { cn } from '@/shared/lib/utils'
 
 const modelCount = (credential: ByokCredential) =>
@@ -66,6 +66,7 @@ export const ProfileModelKeysSettings: React.FC = () => {
 
     const providers = useMemo(() => data?.providers ?? [], [data])
     const credentials = useMemo(() => data?.credentials ?? [], [data])
+    const expectedKeys = useRememberedCount('api-keys', data?.credentials.length, 0)
     const nameOf = (id: string) => providers.find((p) => p.id === id)?.name || id
     const shownCredentials = credentials.filter((c) =>
         matchesQuery(searchQuery, c.provider, nameOf(c.provider))
@@ -121,8 +122,7 @@ export const ProfileModelKeysSettings: React.FC = () => {
                 <div className="flex flex-col gap-4">
                     {/* the same toolbar as Secrets: search on the left, Add key beside it. an
                         empty list has its own Add button and nothing to search, like Skills (R4) */}
-                    {isLoading && <ToolbarSkeleton />}
-                    {!isLoading && credentials.length > 0 && (
+                    {(isLoading ? expectedKeys : credentials.length) > 0 && (
                         <div className="flex items-center justify-between gap-3">
                             <SearchInput
                                 value={searchQuery}

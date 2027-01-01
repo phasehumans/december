@@ -52,7 +52,6 @@ describe('Connections: memory notes of a terminal session', () => {
     beforeEach(async () => {
         const userId = { in: [ownerId, otherId] }
         await prisma.userMemory.deleteMany({ where: { userId } })
-        await prisma.user.updateMany({ where: { id: userId }, data: { memoryEnabled: true } })
     })
 
     afterAll(async () => {
@@ -137,24 +136,6 @@ describe('Connections: memory notes of a terminal session', () => {
         expect(await prisma.userMemory.count({ where: { userId: ownerId } })).toBe(
             MEMORIES_PER_USER_MAX
         )
-    })
-
-    it('follows the memory switch of the account', async () => {
-        const owner = as(ownerToken)
-        const note = await owner.post('/notes', { content: 'likes short answers' })
-        const id = note.body.data.memory.id
-        await prisma.user.update({ where: { id: ownerId }, data: { memoryEnabled: false } })
-
-        expect((await owner.post('/notes', { content: 'new' })).status).toBe(403)
-        expect((await owner.patch(`/notes/${id}`, { content: 'changed' })).status).toBe(403)
-        expect((await owner.delete(`/notes/${id}`)).status).toBe(403)
-        const rows = await prisma.userMemory.findMany({ where: { userId: ownerId } })
-        expect(rows.map((row) => row.content)).toEqual(['likes short answers'])
-
-        await prisma.user.update({ where: { id: ownerId }, data: { memoryEnabled: true } })
-        expect((await owner.patch(`/notes/${id}`, { content: 'changed' })).status).toBe(200)
-        expect((await owner.delete(`/notes/${id}`)).status).toBe(200)
-        expect(await prisma.userMemory.count({ where: { userId: ownerId } })).toBe(0)
     })
 
     it('changes only the notes of December, never a memory from the user', async () => {

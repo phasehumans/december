@@ -149,18 +149,16 @@ describe('memoryService.updateMemory', () => {
 })
 
 describe('memoryService.listMemories', () => {
-    it('reads the switch as off for a user that is gone', async () => {
+    it('always says that saving is on, for the terminal versions that ask', async () => {
         memoryRepository.findMemories = (async () => []) as any
-        memoryRepository.findMemoryEnabled = (async () => false) as any
-        expect(await memoryService.listMemories({ userId: 'gone' })).toEqual({
-            enabled: false,
+        expect(await memoryService.listMemories({ userId: 'u1' })).toEqual({
+            enabled: true,
             memories: [],
         })
     })
 
     it('never returns the user id', async () => {
         memoryRepository.findMemories = (async () => [row('x')]) as any
-        memoryRepository.findMemoryEnabled = (async () => true) as any
         const { memories } = await memoryService.listMemories({ userId: 'u1' })
         expect(Object.keys(memories[0] ?? {}).sort()).toEqual([
             'content',

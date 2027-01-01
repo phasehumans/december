@@ -6,7 +6,6 @@ import {
     SettingsInput,
     SettingsRow,
     SettingsSection,
-    SkeletonWords,
     outlineButtonClass,
 } from './SettingsUi'
 
@@ -27,11 +26,11 @@ const LIMITS_SAVE_KEY = ['billing-limits-save'] as const
 const LIMITS_TITLE = 'Limits'
 const LIMITS_DESCRIPTION = 'Get a warning or a pause before credits run out.'
 
-/** E5: the Limits section while it loads: three grey rows of the final height */
+/** E5: the Limits section while it loads: the names, and grey controls of the final height */
 export const BillingLimitsSkeleton: React.FC = () => (
     <SettingsSection title={LIMITS_TITLE} description={LIMITS_DESCRIPTION}>
         {LIMIT_ROWS.map((row) => (
-            <SettingsRow key={row.field} label={<SkeletonWords>{row.label}</SkeletonWords>}>
+            <SettingsRow key={row.field} label={row.label}>
                 <Skeleton className="h-[33.5px] w-[76px] rounded-lg bg-white/[0.03]" />
                 <Skeleton className="h-5 w-9 rounded-full bg-white/[0.03]" />
             </SettingsRow>
@@ -43,23 +42,10 @@ const referralLabel = (amount: string, minTopUp: string) =>
     `Invite a friend. You both get ${amount} when they first add ${minTopUp} or more.`
 
 const ReferralRowSkeleton: React.FC = () => (
-    <SettingsRow label={<SkeletonWords>{referralLabel('$5', '$5')}</SkeletonWords>}>
+    <SettingsRow label={referralLabel('$5', '$5')}>
         <Skeleton className="h-3.5 w-[165px] max-w-[38vw] rounded bg-white/[0.03]" />
         <ButtonSkeleton className="w-[91px] md:w-[82px]" />
     </SettingsRow>
-)
-
-const FREE_CREDITS_TITLE = 'Free credits'
-const FREE_CREDITS_DESCRIPTION = 'Credits to try December, and to share.'
-
-/** E5: the Free credits section while it loads: its two rows in grey, at the final height */
-export const BillingFreeCreditsSkeleton: React.FC<{ amount?: string }> = ({ amount = '$5' }) => (
-    <SettingsSection title={FREE_CREDITS_TITLE} description={FREE_CREDITS_DESCRIPTION}>
-        <SettingsRow label={<SkeletonWords>{`${amount} in credits, once`}</SkeletonWords>}>
-            <ButtonSkeleton className="w-[112px] md:w-[95px]" />
-        </SettingsRow>
-        <ReferralRowSkeleton />
-    </SettingsSection>
 )
 
 // the server takes $1 to $1000 for each amount

@@ -19,7 +19,10 @@ import type { ApiCatalogSecret, ApiMarketplacePlugin } from '../api/plugins'
 
 import { SettingsSectionHeading } from '@/features/profile/components/SettingsPageHeader'
 import { listEmptyClass } from '@/features/profile/components/settingsStyles'
+import { SkeletonWords } from '@/features/profile/components/SettingsUi'
+import { LinkArrow } from '@/shared/components/ui/LinkArrow'
 import { Modal } from '@/shared/components/ui/Modal'
+import { Skeleton } from '@/shared/components/ui/Skeleton'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
@@ -111,6 +114,25 @@ export const FlatGrid: React.FC<{ children: React.ReactNode; oneColumn?: boolean
     <div className={cn('grid grid-cols-1 gap-y-0.5', !oneColumn && 'lg:grid-cols-2 lg:gap-x-6')}>
         {children}
     </div>
+)
+
+/** grey flat rows while a list loads, each as tall as a real one */
+export const FlatGridSkeleton: React.FC<{ count: number }> = ({ count }) => (
+    <FlatGrid>
+        {Array.from({ length: count }, (_, i) => (
+            <div key={i} className="flex items-center gap-3 py-2 min-w-0">
+                <Skeleton className="w-9 h-9 rounded-[10px] shrink-0" />
+                <span className="flex flex-col min-w-0">
+                    <span className="truncate text-[13.5px] font-medium">
+                        <SkeletonWords>Plugin name</SkeletonWords>
+                    </span>
+                    <span className="truncate text-[12.5px]">
+                        <SkeletonWords>What the plugin does</SkeletonWords>
+                    </span>
+                </span>
+            </div>
+        ))}
+    </FlatGrid>
 )
 
 /** what a search matches: the names, the line, the category (P1-B) and the skills */
@@ -394,9 +416,10 @@ export const PluginModal: React.FC<{
                                                 href={shown.keyUrl}
                                                 target="_blank"
                                                 rel="noopener noreferrer"
-                                                className="text-[12.5px] text-[#87B2F4] hover:underline whitespace-nowrap"
+                                                className="inline-flex items-center gap-1 text-[12.5px] text-[#87B2F4] hover:underline whitespace-nowrap"
                                             >
-                                                Get a key ↗
+                                                Get a key
+                                                <LinkArrow />
                                             </a>
                                         ) : optional.includes(secret) ? (
                                             <span className="text-[12.5px] text-[#7B7A79]">
@@ -430,9 +453,10 @@ export const PluginModal: React.FC<{
                                     href={shown.docs}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="text-[12.5px] font-medium text-[#87B2F4] hover:underline"
+                                    className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[#87B2F4] hover:underline"
                                 >
-                                    Docs ↗
+                                    Docs
+                                    <LinkArrow />
                                 </a>
                             ) : undefined
                         }

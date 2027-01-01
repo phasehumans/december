@@ -1,7 +1,7 @@
-import { ArrowUpRight } from 'lucide-react'
 import React from 'react'
 
 import { Icons } from '@/shared/components/ui/Icons'
+import { LinkArrow } from '@/shared/components/ui/LinkArrow'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
 
 interface HomeHeaderProps {
@@ -23,7 +23,7 @@ export const HomeHeader: React.FC<HomeHeaderProps> = () => {
                     className="hidden md:flex items-center gap-1 h-7 px-2.5 rounded-full bg-[#1F1F1F] hover:bg-[#252525] active:bg-[#252525] text-[12px] transition-colors font-medium text-[#8F8E8D] hover:text-[#E8E8E8]"
                 >
                     <span>Docs</span>
-                    <ArrowUpRight className="w-3.5 h-3.5" />
+                    <LinkArrow />
                 </a>
             </div>
 

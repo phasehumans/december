@@ -35,6 +35,7 @@ import {
 } from './ConnectionsUi'
 import {
     FlatGrid,
+    FlatGridSkeleton,
     FlatRow,
     MarketplaceSection,
     PluginModal,
@@ -55,6 +56,7 @@ import { SettingsLoadErrorRow } from '@/features/profile/components/SettingsUi'
 import { Modal } from '@/shared/components/ui/Modal'
 import { apiErrorMessage } from '@/shared/lib/apiErrorMessage'
 import { formatSize } from '@/shared/lib/format'
+import { useRememberedCount } from '@/shared/lib/rememberedCount'
 import { cn } from '@/shared/lib/utils'
 
 // plugins in the cli's format (plugin.json, skills/, mcp.json), from the built-in
@@ -151,6 +153,11 @@ const PluginsList: React.FC = () => {
         update,
         signIn,
     } = usePlugins({ withMarketplace: true })
+    const expectedPlugins = useRememberedCount(
+        'plugins',
+        isLoading || loadFailed ? undefined : plugins.length,
+        0
+    )
     const { ready: secretsReady, missingFor } = usePluginSecrets()
     const stillMissing = (names: string[]) => (secretsReady ? missingFor(names) : names)
     const [query, setQuery] = React.useState('')
@@ -301,16 +308,15 @@ const PluginsList: React.FC = () => {
 
             {/* L3: 28px between sections, 16px only under the toolbar */}
             <div className={cn('flex flex-col', sectionGapClass)}>
-                {/* G3: no empty box. the installed list shows once there is a plugin. A17: a
+                {/* G3: no empty box. the installed list shows once there is a plugin, and while
+                    it loads only if there was one last time, so Marketplace stays (S3). A17: a
                     search that matches no installed plugin shows no Installed list: the
                     Marketplace list under it has the rows, or the "No plugins match" drawing */}
-                {(isLoading || loadFailed || filtered.length > 0) && (
+                {(isLoading ? expectedPlugins > 0 : loadFailed || filtered.length > 0) && (
                     <section className="flex flex-col" aria-label="Installed">
                         <SettingsSectionHeading title="Installed" />
                         {isLoading ? (
-                            <ListBox>
-                                <ListSkeleton />
-                            </ListBox>
+                            <FlatGridSkeleton count={expectedPlugins} />
                         ) : loadFailed ? (
                             // E7: a part of a page: one grey row with Try again
                             <ListBox>
@@ -374,16 +380,16 @@ const PluginsList: React.FC = () => {
                             title="Marketplace"
                             description="Picked by December."
                         />
-                        <ListBox>
-                            {marketplaceLoading ? (
-                                <ListSkeleton />
-                            ) : (
+                        {marketplaceLoading ? (
+                            <FlatGridSkeleton count={6} />
+                        ) : (
+                            <ListBox>
                                 <SettingsLoadErrorRow
                                     text="Could not load the marketplace"
                                     onRetry={() => void retryMarketplace()}
                                 />
-                            )}
-                        </ListBox>
+                            </ListBox>
+                        )}
                     </section>
                 ) : (
                     <MarketplaceSection

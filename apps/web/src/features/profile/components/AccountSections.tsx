@@ -13,11 +13,11 @@ import {
 } from './SettingsUi'
 
 import { profileAPI } from '@/features/profile/api/profile'
+import { SIGNED_IN_SESSIONS_KEY } from '@/features/profile/lib/queryKeys'
 import { sessionAPI } from '@/features/sessions/api/session'
 import { ApiError } from '@/shared/api/client'
 import { formatRelativeTime } from '@/shared/lib/relativeTime'
-
-const sessionsQueryKey = ['auth', 'sessions'] as const
+import { useRememberedCount } from '@/shared/lib/rememberedCount'
 
 // the words of the error, but a failure inside the server (5xx) gives the fallback:
 // "Internal server error" is not for a person
@@ -48,12 +48,13 @@ export const AccountSections: React.FC<AccountSectionsProps> = ({
         isError: isSessionsError,
         refetch: refetchSessions,
     } = useQuery({
-        queryKey: sessionsQueryKey,
+        queryKey: SIGNED_IN_SESSIONS_KEY,
         queryFn: profileAPI.listSignedInSessions,
     })
+    const deviceCount = useRememberedCount('devices', sessions?.length, 1)
     const revoke = useMutation({
         mutationFn: profileAPI.revokeSignedInSession,
-        onSettled: () => queryClient.invalidateQueries({ queryKey: sessionsQueryKey }),
+        onSettled: () => queryClient.invalidateQueries({ queryKey: SIGNED_IN_SESSIONS_KEY }),
     })
     // the device whose sign out failed shows the error under its name
     const failedRevokeId = revoke.isError ? revoke.variables : undefined
@@ -85,16 +86,18 @@ export const AccountSections: React.FC<AccountSectionsProps> = ({
                     </button>
                 }
             >
-                {/* E5: one grey row (this device is always in the list) while the list loads,
-                    so the box is not empty and does not grow */}
-                {isSessionsLoading && (
-                    <SettingsRow
-                        label={<SkeletonWords>Chrome on Windows</SkeletonWords>}
-                        hint={<SkeletonWords>This device</SkeletonWords>}
-                    >
-                        <ButtonSkeleton className="w-[91px] md:w-[74px]" />
-                    </SettingsRow>
-                )}
+                {/* E5: grey rows while the list loads, as many as last time (this device is
+                    always in the list), so the box does not grow */}
+                {isSessionsLoading &&
+                    Array.from({ length: Math.max(deviceCount, 1) }, (_, i) => (
+                        <SettingsRow
+                            key={i}
+                            label={<SkeletonWords>Chrome on Windows</SkeletonWords>}
+                            hint={<SkeletonWords>This device</SkeletonWords>}
+                        >
+                            <ButtonSkeleton className="w-[91px] md:w-[74px]" />
+                        </SettingsRow>
+                    ))}
                 {isSessionsError && !sessions && (
                     <SettingsLoadErrorRow
                         flush

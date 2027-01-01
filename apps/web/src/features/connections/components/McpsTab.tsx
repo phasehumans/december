@@ -31,7 +31,6 @@ import {
     SearchInput,
     SecondaryButton,
     Switch,
-    ToolbarSkeleton,
     type PillTone,
 } from './ConnectionsUi'
 import { ImportSetupModal } from './ImportSetupModal'
@@ -50,6 +49,7 @@ import {
 } from '@/features/profile/components/settingsStyles'
 import { CloseButton } from '@/shared/components/ui/CloseButton'
 import { Modal } from '@/shared/components/ui/Modal'
+import { useRememberedCount } from '@/shared/lib/rememberedCount'
 import { cn } from '@/shared/lib/utils'
 
 // the same rule as the server: an imported server can have capitals and underscores
@@ -147,6 +147,11 @@ const McpsList: React.FC<{ onImport: () => void }> = ({ onImport }) => {
         matchesQuery(query, row.name, row.pluginName, row.pluginTitle)
     )
     const hasAny = mcps.length > 0 || fromPlugins.length > 0
+    const expectedMcps = useRememberedCount(
+        'mcps',
+        isLoading || loadFailed ? undefined : mcps.length + fromPlugins.length,
+        0
+    )
     // desktop only. beside the search box it is as tall as the box; in the empty list it is
     // the small button, the same as the one next to it
     const importButton = (inToolbar: boolean) => (
@@ -275,17 +280,13 @@ const McpsList: React.FC<{ onImport: () => void }> = ({ onImport }) => {
 
     return (
         <div className="flex flex-col gap-4">
-            {isLoading ? (
-                <ToolbarSkeleton />
-            ) : (
-                hasAny && (
-                    <div className="flex items-center gap-2">
-                        <SearchInput value={query} onChange={setQuery} placeholder="Search MCPs" />
-                        <span className="hidden md:block flex-1" />
-                        {importButton(true)}
-                        {addMenu}
-                    </div>
-                )
+            {(isLoading ? expectedMcps > 0 : hasAny) && (
+                <div className="flex items-center gap-2">
+                    <SearchInput value={query} onChange={setQuery} placeholder="Search MCPs" />
+                    <span className="hidden md:block flex-1" />
+                    {importButton(true)}
+                    {addMenu}
+                </div>
             )}
             <FormError>{actionError}</FormError>
             {isLoading || loadFailed || !hasAny || noResults ? (

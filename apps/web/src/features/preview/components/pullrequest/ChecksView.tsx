@@ -1,4 +1,3 @@
-import { ExternalLink } from 'lucide-react'
 import React from 'react'
 
 import { FailMark, FixButton, MutedMark, OkMark, RunningMark, cardClass } from './PullRequestParts'
@@ -12,6 +11,7 @@ import {
 } from '@/features/preview/lib/pullRequestReview'
 import { webLinkOrNull } from '@/features/pullrequests/lib/pullRequests'
 import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
+import { LinkArrow } from '@/shared/components/ui/LinkArrow'
 import { cn } from '@/shared/lib/utils'
 
 const MARKS = {
@@ -106,7 +106,7 @@ export const ChecksView: React.FC<{
                                         'w-6 h-6 shrink-0 text-[#8E8D8C] hover:text-white'
                                     )}
                                 >
-                                    <ExternalLink className="h-3.5 w-3.5" />
+                                    <LinkArrow />
                                 </a>
                             )}
                         </div>

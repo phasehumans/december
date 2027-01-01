@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useQueryClient } from '@tanstack/react-query'
 import {
-    ArrowUpRight,
     CheckCheck,
     Inbox,
     Mail,
@@ -65,6 +64,7 @@ import {
     useBottomSheet,
 } from '@/shared/components/ui/BottomSheet'
 import { Icons } from '@/shared/components/ui/Icons'
+import { LinkArrow } from '@/shared/components/ui/LinkArrow'
 import { openInstallPrompt, useInstallWay } from '@/shared/lib/installApp'
 import { unreadRefetchInterval } from '@/shared/lib/liveSocket'
 import { formatRelativeTime } from '@/shared/lib/relativeTime'
@@ -774,7 +774,7 @@ const NoteDetail: React.FC<{ note: Notification }> = ({ note }) => {
                     className="btn-press mt-4 h-10 w-full rounded-[10px] bg-[#E8E8E8] text-[#141414] text-[13px] font-medium flex items-center justify-center gap-1 outline-none cursor-pointer active:bg-white"
                 >
                     {openLabelForLink(note.link)}
-                    {!note.link.startsWith('/') && <ArrowUpRight className="w-3.5 h-3.5" />}
+                    {!note.link.startsWith('/') && <LinkArrow />}
                 </button>
             )}
         </div>

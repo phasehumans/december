@@ -15,8 +15,15 @@ import { UsageSummary, UsageSummarySkeleton } from './UsageSummary'
 import type { UsageEvent } from '@/features/billing/api/billing'
 
 import { useCreditsHistory } from '@/features/billing/hooks/useBillingData'
+import {
+    FIRST_PAGE,
+    SPEND_DAYS,
+    startOfDays,
+    usageParams,
+} from '@/features/billing/lib/historyRanges'
 import { ChoiceGroup } from '@/features/connections/components/ConnectionsUi'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
+import { useRememberedCount } from '@/shared/lib/rememberedCount'
 import { isSkeletonPreviewActive } from '@/shared/lib/skeletonPreview'
 
 /**
@@ -36,19 +43,9 @@ const CLOCK_TICK_MS = 60 * 1000
 
 const NO_TOTALS = { costInCents: 0, totalTokens: 0, sessions: 0 }
 
-/** the time zone of the browser: the days and hours of the chart are in it */
-const browserTimezone = (): string | undefined => {
-    try {
-        return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined
-    } catch {
-        // Intentionally swallowed: with no time zone the server uses the saved one
-        return undefined
-    }
-}
-
 export const ProfileUsageSettings: React.FC = () => {
-    const [limit, setLimit] = useState(10)
-    const [offset, setOffset] = useState(0)
+    const [limit, setLimit] = useState<number>(FIRST_PAGE.limit)
+    const [offset, setOffset] = useState<number>(FIRST_PAGE.offset)
 
     const [timeRange, setTimeRange] = useState<string>('30d')
     const [now, setNow] = useState(() => Date.now())
@@ -69,21 +66,13 @@ export const ProfileUsageSettings: React.FC = () => {
     // end: the server ends the range at the time of each fetch, so new usage shows on a
     // refetch. the start only changes when a new hour or day starts, so the query key
     // stays the same between those times
-    const activeDateRange = React.useMemo(() => {
-        let start = new Date(now)
+    const periodStart = React.useMemo(() => {
         if (timeRange === '1d') {
+            const start = new Date(now)
             start.setMinutes(0, 0, 0)
-            start = new Date(start.getTime() - 23 * HOUR_MS)
-        } else {
-            const days = timeRange === '7d' ? 7 : timeRange === '90d' ? 90 : 30
-            start.setHours(0, 0, 0, 0)
-            start.setDate(start.getDate() - (days - 1))
+            return new Date(start.getTime() - 23 * HOUR_MS).toISOString()
         }
-
-        return {
-            start: start.toISOString(),
-            timezone: browserTimezone(),
-        }
+        return startOfDays(timeRange === '7d' ? 7 : timeRange === '90d' ? 90 : SPEND_DAYS, now)
     }, [timeRange, now])
 
     // fetch credits history with server-side pagination
@@ -92,14 +81,7 @@ export const ProfileUsageSettings: React.FC = () => {
         isLoading: isHistoryLoading,
         error,
         refetch,
-    } = useCreditsHistory({
-        limit,
-        offset,
-        periodStart: activeDateRange.start,
-        timezone: activeDateRange.timezone,
-        // one row for each session, not one for each model call (G1-A)
-        group: 'session',
-    })
+    } = useCreditsHistory(usageParams({ limit, offset, periodStart }))
 
     // the server sums every event of the range. own-key runs are paid by the provider of
     // the user, so their cost is not in the total
@@ -107,6 +89,15 @@ export const ProfileUsageSettings: React.FC = () => {
     const sessionRows = history?.groups ?? []
     // the count of every session row of the range, not of the rows on this page
     const totalEvents = history?.total ?? 0
+
+    // the grey rows are as many as the page opened with last time (S3). it always opens with
+    // the smallest page, so a larger "Show" is not remembered
+    const isFirstView = timeRange === `${SPEND_DAYS}d` && offset === 0 && limit === FIRST_PAGE.limit
+    const expectedRows = useRememberedCount(
+        'usage',
+        isFirstView ? history?.groups?.length : undefined,
+        5
+    )
 
     const isLoading = isHistoryLoading || isSkeletonPreviewActive()
 
@@ -143,58 +134,60 @@ export const ProfileUsageSettings: React.FC = () => {
 
                 {/* table / loader / error */}
                 {isLoading ? (
-                    <div className={listBoxClass}>
-                        <div className={listHeaderClass}>
-                            <div className="flex lg:hidden items-center justify-between">
-                                <span>Session / Date</span>
-                                <span>Tokens / Cost</span>
-                            </div>
-                            <div className="hidden lg:grid grid-cols-[130px_200px_1fr_100px_70px] items-center">
-                                <div>Date</div>
-                                <div>Session</div>
-                                <div>Model</div>
-                                <div>Tokens</div>
-                                <div className="text-right">Cost</div>
-                            </div>
-                        </div>
-                        {/* Mobile skeletons (< md) */}
-                        <div className="flex lg:hidden flex-col divide-y divide-[#2A2A2A]">
-                            {Array.from({ length: 5 }).map((_, i) => (
-                                <div key={i} className="p-3.5 flex flex-col gap-2">
-                                    <div className="flex items-center justify-between">
-                                        <Skeleton className="h-4 w-28 bg-white/[0.05] rounded" />
-                                        <Skeleton className="h-3.5 w-12 bg-white/[0.03] rounded" />
-                                    </div>
-                                    <Skeleton className="h-3 w-40 bg-white/[0.03] rounded" />
+                    expectedRows > 0 && (
+                        <div className={listBoxClass}>
+                            <div className={listHeaderClass}>
+                                <div className="flex lg:hidden items-center justify-between">
+                                    <span>Session / Date</span>
+                                    <span>Tokens / Cost</span>
                                 </div>
-                            ))}
-                        </div>
-                        {/* Desktop skeletons (>= md) */}
-                        <div className="hidden lg:flex flex-col divide-y divide-[#2A2A2A]">
-                            {Array.from({ length: 6 }).map((_, i) => (
-                                <div
-                                    key={i}
-                                    className="grid grid-cols-[130px_200px_1fr_100px_70px] items-center py-3 px-4"
-                                >
-                                    <div className="pr-4">
-                                        <Skeleton className="h-3.5 w-20 bg-white/[0.05] rounded" />
-                                    </div>
-                                    <div className="pr-4">
-                                        <Skeleton className="h-3.5 w-24 bg-white/[0.03] rounded" />
-                                    </div>
-                                    <div className="pr-4">
-                                        <Skeleton className="h-3.5 w-20 bg-white/[0.03] rounded" />
-                                    </div>
-                                    <div className="pr-4">
-                                        <Skeleton className="h-3.5 w-14 bg-white/[0.03] rounded" />
-                                    </div>
-                                    <div className="flex justify-end pr-1">
-                                        <Skeleton className="h-3.5 w-10 bg-white/[0.05] rounded" />
-                                    </div>
+                                <div className="hidden lg:grid grid-cols-[130px_200px_1fr_100px_70px] items-center">
+                                    <div>Date</div>
+                                    <div>Session</div>
+                                    <div>Model</div>
+                                    <div>Tokens</div>
+                                    <div className="text-right">Cost</div>
                                 </div>
-                            ))}
+                            </div>
+                            {/* Mobile skeletons (< md) */}
+                            <div className="flex lg:hidden flex-col divide-y divide-[#2A2A2A]">
+                                {Array.from({ length: expectedRows }).map((_, i) => (
+                                    <div key={i} className="p-3.5 flex flex-col gap-2">
+                                        <div className="flex items-center justify-between">
+                                            <Skeleton className="h-4 w-28 bg-white/[0.05] rounded" />
+                                            <Skeleton className="h-3.5 w-12 bg-white/[0.03] rounded" />
+                                        </div>
+                                        <Skeleton className="h-3 w-40 bg-white/[0.03] rounded" />
+                                    </div>
+                                ))}
+                            </div>
+                            {/* Desktop skeletons (>= md) */}
+                            <div className="hidden lg:flex flex-col divide-y divide-[#2A2A2A]">
+                                {Array.from({ length: expectedRows }).map((_, i) => (
+                                    <div
+                                        key={i}
+                                        className="grid grid-cols-[130px_200px_1fr_100px_70px] items-center min-h-[43.5px] py-3 px-4"
+                                    >
+                                        <div className="pr-4">
+                                            <Skeleton className="h-3.5 w-20 bg-white/[0.05] rounded" />
+                                        </div>
+                                        <div className="pr-4">
+                                            <Skeleton className="h-3.5 w-24 bg-white/[0.03] rounded" />
+                                        </div>
+                                        <div className="pr-4">
+                                            <Skeleton className="h-3.5 w-20 bg-white/[0.03] rounded" />
+                                        </div>
+                                        <div className="pr-4">
+                                            <Skeleton className="h-3.5 w-14 bg-white/[0.03] rounded" />
+                                        </div>
+                                        <div className="flex justify-end pr-1">
+                                            <Skeleton className="h-3.5 w-10 bg-white/[0.05] rounded" />
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
                         </div>
-                    </div>
+                    )
                 ) : error ? (
                     <SettingsLoadError
                         title="Could not load usage"

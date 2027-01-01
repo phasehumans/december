@@ -14,8 +14,6 @@ const content = z
 
 export const memoryIdParamsSchema = z.object({ id: z.string().uuid('memory not found') }).strict()
 
-export const memorySettingsSchema = z.object({ enabled: z.boolean() }).strict()
-
 export const memoryContentSchema = z.object({ content }).strict()
 
 /** an edit: the text, the switch, or both */

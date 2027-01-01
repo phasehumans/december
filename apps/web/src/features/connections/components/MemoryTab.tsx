@@ -39,11 +39,10 @@ import {
     listHeaderClass,
     sectionGapClass,
 } from '@/features/profile/components/settingsStyles'
-import { SettingsLoadErrorRow } from '@/features/profile/components/SettingsUi'
+import { SettingsLoadErrorRow, SkeletonWords } from '@/features/profile/components/SettingsUi'
 import { sessionPath } from '@/features/sessions/lib/sessionLinks'
 import { Modal } from '@/shared/components/ui/Modal'
 import { formatSize } from '@/shared/lib/format'
-import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
 /** the first line of a memory with text: the list shows only that (M2) */
@@ -75,18 +74,16 @@ const MemorySource: React.FC<{ memory: ApiMemory }> = ({ memory }) => {
 
 /**
  * The Memory tab (M1-M11): one flat list of what December remembers, newest first. Memories
- * from the user are followed like the old rules; December's own are read only while "Let
- * December save memories" is on. Every memory has a switch.
+ * from the user are followed like the old rules. December saves its own in every session (there
+ * is no switch for it, M1-A of JqoYMgDZdGnCt7yAB9N1T2). Every memory has a switch.
  */
 export const MemoryTab: React.FC = () => {
     const { addParam, openAdd, closeAdd } = useConnectionsNav()
     const {
-        enabled,
         memories,
         isLoading,
         loadFailed,
         retry,
-        setEnabled,
         addMemory,
         updateMemory,
         setMemoryOn,
@@ -109,19 +106,6 @@ export const MemoryTab: React.FC = () => {
         matchesQuery(query, memory.content, memory.sessionTitle ?? undefined)
     )
     const isFull = memories.length >= MEMORIES_PER_USER_MAX
-    /** a memory the next session reads: on, and December's own only while saving is on */
-    const isRead = (memory: ApiMemory) => memory.enabled && (memory.source === 'user' || enabled)
-
-    const isPhone = useIsPhone()
-    const saveSwitch = (
-        <Switch
-            checked={enabled}
-            disabled={isLoading || loadFailed}
-            label="Let December save memories"
-            onChange={(on) => run(setEnabled(on), 'Could not change memory')}
-        />
-    )
-
     return (
         <div className={cn('flex flex-col', sectionGapClass)}>
             {/* one search and one add button, like the other tabs (M6) */}
@@ -134,7 +118,13 @@ export const MemoryTab: React.FC = () => {
             <section className="flex flex-col" aria-label="Memories">
                 <SettingsSectionHeading
                     title="Memories"
-                    description={`${memories.length} of ${MEMORIES_PER_USER_MAX}`}
+                    description={
+                        isLoading ? (
+                            <SkeletonWords>{`0 of ${MEMORIES_PER_USER_MAX}`}</SkeletonWords>
+                        ) : (
+                            `${memories.length} of ${MEMORIES_PER_USER_MAX}`
+                        )
+                    }
                     action={
                         <MoreMenu
                             label="Memory options"
@@ -149,20 +139,6 @@ export const MemoryTab: React.FC = () => {
                         />
                     }
                 />
-                {/* phones: the switch gets its own line; desktop: a settings row of its own */}
-                {isPhone ? (
-                    <div className="flex items-center justify-between gap-3 mb-2.5 text-[13px] text-[#9A9998]">
-                        <span>Let December save memories</span>
-                        {saveSwitch}
-                    </div>
-                ) : (
-                    <ListBox className="mb-2.5">
-                        <div className="flex items-center justify-between gap-3 px-4 py-3 text-[13px] text-[#D6D5C9]">
-                            <span>Let December save memories</span>
-                            {saveSwitch}
-                        </div>
-                    </ListBox>
-                )}
                 <div className="flex flex-col gap-2.5">
                     <FormError>{actionError}</FormError>
                     <ListBox>
@@ -195,7 +171,7 @@ export const MemoryTab: React.FC = () => {
                                                 <span
                                                     className={cn(
                                                         'truncate',
-                                                        isRead(memory)
+                                                        memory.enabled
                                                             ? 'text-[#D6D5C9]'
                                                             : 'text-[#7B7A79]'
                                                     )}

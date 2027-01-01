@@ -14,14 +14,13 @@ const { AccountNotificationsSection } =
     await import('../src/features/profile/components/AccountNotificationsSection')
 const { resetPreviewValues } = await import('../src/features/profile/components/SettingsUi')
 
-const wrap = (ui: React.ReactNode) =>
-    render(
-        <QueryClientProvider
-            client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-        >
-            {ui}
-        </QueryClientProvider>
-    )
+const wrap = (ui: React.ReactNode, profile?: object) => {
+    const client = new QueryClient({
+        defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    })
+    if (profile) client.setQueryData(['profile'], profile)
+    return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>)
+}
 
 describe('settings pages that are ui only', () => {
     beforeEach(() => {
@@ -41,7 +40,10 @@ describe('settings pages that are ui only', () => {
     // notifications are on the server now (#636): every row shows without the preview
     test('account notifications: all rows without the preview, security alerts stay on', () => {
         const calls: Record<string, unknown>[] = []
-        wrap(<AccountNotificationsSection onNotificationChange={(value) => calls.push(value)} />)
+        wrap(<AccountNotificationsSection onNotificationChange={(value) => calls.push(value)} />, {
+            notifyLevel: 'IMPORTANT',
+            notifyProductUpdates: true,
+        })
 
         expect(screen.getByRole('radio', { name: 'Important' }).getAttribute('aria-checked')).toBe(
             'true'

@@ -1,4 +1,4 @@
-import { ArrowUpRight } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
 import React from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
@@ -6,9 +6,11 @@ import { SETTINGS_ICONS } from './settingsIcons'
 
 import { useAppStore } from '@/app/store'
 import { useAdminPath } from '@/features/profile/hooks/useAdminPath'
+import { prefetchSettings } from '@/features/profile/lib/prefetchSettings'
 import { FROM_SETTINGS_SHEET } from '@/features/profile/lib/settingsSheet'
 import { isTeamsEnabled } from '@/features/profile/lib/teams'
 import { SheetRow, useBottomSheet } from '@/shared/components/ui/BottomSheet'
+import { LinkArrow } from '@/shared/components/ui/LinkArrow'
 import { getWebUrl } from '@/shared/config/env'
 
 // phones only: the Settings level of the menu sheet (A1). a row closes the sheet and opens
@@ -17,7 +19,7 @@ import { getWebUrl } from '@/shared/config/env'
 
 const SETTINGS_ROWS: { slug: string; label: string; icon: React.ReactNode }[] = [
     { slug: 'account', label: 'Account', icon: SETTINGS_ICONS.account },
-    { slug: 'connections', label: 'Connections', icon: SETTINGS_ICONS.connections },
+    { slug: 'connections/plugins', label: 'Connections', icon: SETTINGS_ICONS.connections },
     { slug: 'repositories', label: 'Repositories', icon: SETTINGS_ICONS.repositories },
     { slug: 'pull-requests', label: 'Pull requests', icon: SETTINGS_ICONS.pullRequests },
     { slug: 'sandbox', label: 'Computer', icon: SETTINGS_ICONS.computer },
@@ -53,6 +55,12 @@ export const MobileSettingsLevel: React.FC<MobileSettingsLevelProps> = ({
     const adminPath = useAdminPath(isAuthenticated)
     const path = useLocation().pathname
 
+    // S1: the pages are read when the list opens, so a tap shows the finished page
+    const queryClient = useQueryClient()
+    React.useEffect(() => {
+        if (isAuthenticated) prefetchSettings(queryClient)
+    }, [isAuthenticated, queryClient])
+
     const setIsSheetOpen = useAppStore((s) => s.setIsMobileSidebarOpen)
 
     // the page opens on top of the sheet's history entries, so back lands on them and the sheet
@@ -71,7 +79,7 @@ export const MobileSettingsLevel: React.FC<MobileSettingsLevelProps> = ({
                     key={row.slug}
                     icon={row.icon}
                     label={row.label}
-                    active={path.startsWith(`/settings/${row.slug}`)}
+                    active={path.startsWith(`/settings/${row.slug.split('/')[0]}`)}
                     onClick={() => openPage(row.slug)}
                 />
             ))}
@@ -81,12 +89,7 @@ export const MobileSettingsLevel: React.FC<MobileSettingsLevelProps> = ({
                     key={row.path}
                     icon={row.icon}
                     label={row.label}
-                    trailing={
-                        <ArrowUpRight
-                            className="w-4 h-4 text-[#7B7A79] shrink-0"
-                            strokeWidth={1.75}
-                        />
-                    }
+                    trailing={<LinkArrow className="w-4 h-4 text-[#7B7A79]" />}
                     onClick={() =>
                         window.open(`${getWebUrl()}${row.path}`, '_blank', 'noopener,noreferrer')
                     }

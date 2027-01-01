@@ -1,12 +1,4 @@
-import {
-    ArrowUpRight,
-    Camera,
-    Check,
-    ChevronLeft,
-    ChevronRight,
-    MoreHorizontal,
-    Scan,
-} from 'lucide-react'
+import { Camera, Check, ChevronLeft, ChevronRight, MoreHorizontal, Scan } from 'lucide-react'
 import React from 'react'
 
 import type { ScreenDownload } from '@/features/preview/api/screen'
@@ -18,6 +10,7 @@ import {
 } from '@/features/sessions/components/SessionMenu'
 import { BottomSheet, SheetHeader, SheetRow } from '@/shared/components/ui/BottomSheet'
 import { iconButtonClass } from '@/shared/components/ui/buttonStyles'
+import { LinkArrow } from '@/shared/components/ui/LinkArrow'
 import { Tooltip } from '@/shared/components/ui/Tooltip'
 import { formatSize } from '@/shared/lib/format'
 import { cn } from '@/shared/lib/utils'
@@ -379,10 +372,7 @@ export const ComputerPortChips: React.FC<{
                         className={cn(portChipClass, 'group')}
                     >
                         Port: {port}
-                        <ArrowUpRight
-                            aria-hidden
-                            className="h-3 w-3 shrink-0 text-[#8E8D8C] group-hover:text-[#EDEDEF] group-focus-visible:text-[#EDEDEF] transition-colors"
-                        />
+                        <LinkArrow className="text-[#8E8D8C] group-hover:text-[#EDEDEF] group-focus-visible:text-[#EDEDEF] transition-colors" />
                     </button>
                 ))}
             </>
@@ -425,10 +415,7 @@ export const ComputerPortChips: React.FC<{
                             className={menuRowClass}
                         >
                             <span className="truncate">Port: {port}</span>
-                            <ArrowUpRight
-                                aria-hidden
-                                className="ml-auto h-3 w-3 shrink-0 text-[#8E8D8C]"
-                            />
+                            <LinkArrow className="ml-auto text-[#8E8D8C]" />
                         </button>
                     ))}
                 </div>

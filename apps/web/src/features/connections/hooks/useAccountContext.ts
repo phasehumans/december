@@ -32,21 +32,6 @@ export const useMemories = () => {
         [queryClient]
     )
 
-    /** the switch moves at once and moves back when the server refuses */
-    const setEnabled = React.useCallback(
-        async (enabled: boolean) => {
-            await change((data) => ({ ...data, enabled }))
-            try {
-                const saved = await memoryAPI.setMemoryEnabled(enabled)
-                await change((data) => ({ ...data, enabled: saved.enabled }))
-            } catch (error) {
-                await change((data) => ({ ...data, enabled: !enabled }))
-                throw error
-            }
-        },
-        [change]
-    )
-
     const addMemory = React.useCallback(
         async (content: string) => {
             const saved = await memoryAPI.addMemory(content)
@@ -114,12 +99,10 @@ export const useMemories = () => {
     }, [change])
 
     return {
-        enabled: query.data?.enabled ?? false,
         memories: query.data?.memories ?? ([] as ApiMemory[]),
         isLoading: query.isPending,
         loadFailed: query.isError && !query.data,
         retry: query.refetch,
-        setEnabled,
         addMemory,
         updateMemory,
         setMemoryOn,

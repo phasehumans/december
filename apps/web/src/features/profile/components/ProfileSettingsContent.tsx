@@ -11,15 +11,19 @@ import {
     sectionGapClass,
     sectionSpaceClass,
 } from './settingsStyles'
+import { SkeletonWords } from './SettingsUi'
 
 import type { Profile } from '../types'
 import type { UpdateNotificationInput } from '@/features/profile/api/profile'
 
+import { Skeleton } from '@/shared/components/ui/Skeleton'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
 import { cn } from '@/shared/lib/utils'
 
 interface ProfileSettingsContentProps {
     profile?: Profile
+    /** the first read of the profile: the name and the email are grey (S2) */
+    isLoading?: boolean
     resolvedName: string
     onOpenNameModal: () => void
     onNotificationChange: (settings: UpdateNotificationInput) => void
@@ -51,22 +55,34 @@ export const LetterAvatar: React.FC<{ name: string; className?: string }> = ({
 const ProfileSection: React.FC<{
     name: string
     email?: string | null
+    isLoading?: boolean
     onEdit: () => void
-}> = ({ name, email, onEdit }) => (
+}> = ({ name, email, isLoading, onEdit }) => (
     <div className="flex flex-col">
         <SettingsSectionHeading title="Profile" description="Your name and email." />
         <div className={sectionBoxClass}>
             <div className="flex items-center gap-3">
-                <LetterAvatar name={name} className="w-9 h-9 text-[14px]" />
+                {isLoading ? (
+                    <Skeleton className="w-9 h-9 rounded-full shrink-0" />
+                ) : (
+                    <LetterAvatar name={name} className="w-9 h-9 text-[14px]" />
+                )}
                 <div className="flex flex-col gap-0.5 min-w-0 flex-1">
-                    <span className="text-[14px] font-medium text-[#EDEDED] truncate">{name}</span>
+                    <span className="text-[14px] font-medium text-[#EDEDED] truncate">
+                        {isLoading ? <SkeletonWords>Your name</SkeletonWords> : name}
+                    </span>
                     <span className="text-[13px] text-[#7B7A79] truncate">
-                        {email || 'No email set'}
+                        {isLoading ? (
+                            <SkeletonWords>name@example.com</SkeletonWords>
+                        ) : (
+                            email || 'No email set'
+                        )}
                     </span>
                 </div>
                 <button
                     type="button"
                     onClick={onEdit}
+                    disabled={isLoading}
                     aria-label="Edit name"
                     className={outlineButtonClass}
                 >
@@ -84,6 +100,7 @@ const ProfileSection: React.FC<{
 const PhoneAccountSettings: React.FC<ProfileSettingsContentProps> = (props) => {
     const {
         profile,
+        isLoading,
         resolvedName,
         onOpenNameModal,
         onNotificationChange,
@@ -97,7 +114,12 @@ const PhoneAccountSettings: React.FC<ProfileSettingsContentProps> = (props) => {
         <div className={cn('flex flex-col w-full text-[#D6D5C9]', sectionGapClass)}>
             <div className="flex flex-col">
                 <SettingsPageHeader title="Account" subtitle={PAGE_SUBTITLES.account} />
-                <ProfileSection name={name} email={profile?.email} onEdit={onOpenNameModal} />
+                <ProfileSection
+                    name={name}
+                    email={profile?.email}
+                    isLoading={isLoading}
+                    onEdit={onOpenNameModal}
+                />
             </div>
 
             <AccountPreferencesSection />
@@ -116,6 +138,7 @@ const PhoneAccountSettings: React.FC<ProfileSettingsContentProps> = (props) => {
 export const ProfileSettingsContent: React.FC<ProfileSettingsContentProps> = (props) => {
     const {
         profile,
+        isLoading,
         resolvedName,
         onOpenNameModal,
         onNotificationChange,
@@ -135,7 +158,12 @@ export const ProfileSettingsContent: React.FC<ProfileSettingsContentProps> = (pr
             {/* account: who is signed in */}
             <SettingsPageHeader title="Account" subtitle={PAGE_SUBTITLES.account} />
             <div className={sectionSpaceClass}>
-                <ProfileSection name={name} email={profile?.email} onEdit={onOpenNameModal} />
+                <ProfileSection
+                    name={name}
+                    email={profile?.email}
+                    isLoading={isLoading}
+                    onEdit={onOpenNameModal}
+                />
             </div>
 
             <div className={sectionSpaceClass}>

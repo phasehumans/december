@@ -1,4 +1,4 @@
-import { ArrowUpRight, Eye, EyeOff } from 'lucide-react'
+import { Eye, EyeOff } from 'lucide-react'
 import React, { useMemo, useState } from 'react'
 
 import type { ByokCredential } from '../api/byok'
@@ -12,6 +12,7 @@ import {
 import { useModelSelection } from '@/features/home/model-selection'
 import { useByokList, useByokMutations } from '@/features/profile/hooks/useByokData'
 import { useAddKeyDialog } from '@/features/profile/lib/addKeyDialog'
+import { LinkArrow } from '@/shared/components/ui/LinkArrow'
 import { Modal } from '@/shared/components/ui/Modal'
 import { ProviderLogo } from '@/shared/components/ui/ProviderLogo'
 import { errorText } from '@/shared/lib/apiErrorMessage'
@@ -215,7 +216,7 @@ export const AddKeyModal: React.FC<AddKeyModalProps> = ({
                                 className="text-[12px] text-[#87B2F4] hover:underline inline-flex items-center gap-1 w-fit"
                             >
                                 Get a {selectedProvider.name} key
-                                <ArrowUpRight className="w-3 h-3" />
+                                <LinkArrow />
                             </a>
                         )}
                     </div>

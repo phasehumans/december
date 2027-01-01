@@ -100,7 +100,7 @@ export type MemoryRow = { id: string; content: string }
 export type AccountContext = {
     /** the text of the memories from the user that are on, newest first: always read (M4) */
     userMemories: string[]
-    /** "Let December save memories" */
+    /** December saves and reads its own memories: on for every account, off with no account */
     memoryEnabled: boolean
     /** December's own memories that are on, newest first. empty while memoryEnabled is off */
     memories: MemoryRow[]

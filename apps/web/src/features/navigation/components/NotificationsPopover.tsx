@@ -1,12 +1,4 @@
-import {
-    Trash2,
-    ArrowLeft,
-    ArrowUpRight,
-    MoreHorizontal,
-    Settings,
-    CheckCheck,
-    X,
-} from 'lucide-react'
+import { Trash2, ArrowLeft, MoreHorizontal, Settings, CheckCheck, X } from 'lucide-react'
 import React, { useState, useRef, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
@@ -35,6 +27,7 @@ import {
     sessionMenuPanelClass,
     useMenuKeys,
 } from '@/features/sessions/components/SessionMenu'
+import { LinkArrow } from '@/shared/components/ui/LinkArrow'
 import { formatDateTime } from '@/shared/lib/format'
 import { cssRect, viewportSize } from '@/shared/lib/pageZoom'
 import { isSkeletonPreviewActive } from '@/shared/lib/skeletonPreview'
@@ -362,7 +355,7 @@ export const NotificationsPopover: React.FC<NotificationsPopoverProps> = ({
                             className="btn-press inline-flex items-center gap-1 px-2 py-0.5 border border-[#2E2D2C] hover:bg-[#2A2A2A] rounded-lg text-[11.5px] font-medium text-[#EDEDEF] transition-colors w-fit mt-1 cursor-pointer outline-none"
                         >
                             {openLabelForLink(note.link)}
-                            {!isAppLink(note.link) && <ArrowUpRight className="w-3 h-3" />}
+                            {!isAppLink(note.link) && <LinkArrow />}
                         </button>
                     )}
                 </div>

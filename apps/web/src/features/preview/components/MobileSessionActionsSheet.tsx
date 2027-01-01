@@ -3,7 +3,6 @@ import {
     ArchiveRestore,
     BarChart3,
     Check,
-    ExternalLink,
     Flag,
     GitBranchPlus,
     Link2,
@@ -21,6 +20,7 @@ import {
     sheetListTitleClass,
 } from '@/shared/components/ui/BottomSheet'
 import { Icons } from '@/shared/components/ui/Icons'
+import { LinkArrow } from '@/shared/components/ui/LinkArrow'
 
 type Level = 'root' | 'rename' | 'tags'
 
@@ -263,7 +263,7 @@ export const MobileSessionActionsSheet: React.FC<MobileSessionActionsSheetProps>
                     <SheetRow
                         icon={<PrIcon />}
                         label="Open pull request"
-                        trailing={<ExternalLink className="w-3.5 h-3.5 text-[#7B7A79]" />}
+                        trailing={<LinkArrow className="w-4 h-4 text-[#7B7A79]" />}
                         onClick={() => {
                             onOpenPullRequest()
                             onClose()

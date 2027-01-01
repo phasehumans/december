@@ -19,7 +19,6 @@ const noteLimiter = createRateLimiter({
 memoryRouter.use(authMiddleware)
 
 memoryRouter.get('/', memoryController.listMemories)
-memoryRouter.put('/settings', memoryController.setMemoryEnabled)
 memoryRouter.post('/', memoryController.addMemory)
 memoryRouter.delete('/', memoryController.deleteAllMemories)
 // December's own notes, saved by the memory tool of a terminal session. before /:id

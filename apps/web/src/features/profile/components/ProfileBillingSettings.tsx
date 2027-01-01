@@ -1,12 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
-import React, { useMemo, useState } from 'react'
+import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { AddCreditsModal } from './AddCreditsModal'
 import { BillingLimitsSection } from './BillingSections'
 import { FreeCreditsSection } from './FreeCreditsSection'
 import { ListPager } from './ListPager'
-import { ProfileBillingHistorySkeleton, ProfileBillingSkeleton } from './ProfileSettingsSkeleton'
+import { ProfileBillingHistorySkeleton } from './ProfileSettingsSkeleton'
 import {
     PAGE_SUBTITLES,
     blueButtonClass,
@@ -23,6 +23,7 @@ import {
     SettingsLoadErrorRow,
     SettingsPage,
     SettingsSection,
+    SkeletonWords,
 } from './SettingsUi'
 
 import { billingAPI, type BillingTransaction } from '@/features/billing/api/billing'
@@ -31,10 +32,13 @@ import {
     useBillingTransactions,
     useCreditsHistory,
 } from '@/features/billing/hooks/useBillingData'
+import { FIRST_PAGE, SPEND_DAYS, recentSpendParams } from '@/features/billing/lib/historyRanges'
 import { profileAPI } from '@/features/profile/api/profile'
 import { ErrorAlert } from '@/shared/components/ui/ErrorAlert'
+import { Skeleton } from '@/shared/components/ui/Skeleton'
 import { downloadBlob } from '@/shared/lib/downloadBlob'
 import { formatListDate, formatUsd } from '@/shared/lib/format'
+import { useRememberedCount } from '@/shared/lib/rememberedCount'
 import { isSkeletonPreviewActive } from '@/shared/lib/skeletonPreview'
 import { cn } from '@/shared/lib/utils'
 
@@ -73,26 +77,27 @@ const statusOf = (tx: BillingTransaction) =>
         ? STATUS.FAILED
         : { ...STATUS.SUCCESS, label: tx.kind === 'payment' ? 'Paid' : 'Added' }
 
-const SPEND_DAYS = 30
-
 /**
  * One grey line under the balance: what the last 30 days cost on December credits, with a
- * link to Usage. Nothing while it loads, when it fails, or when nothing was spent.
+ * link to Usage. Nothing when it fails or when nothing was spent. While it loads it is grey
+ * if it was there last time, so the sections under it do not move (S3).
  */
 const RecentSpend: React.FC = () => {
     const navigate = useNavigate()
-    // from the start of the day 29 days ago, like the 30d range on Usage
-    const periodStart = useMemo(() => {
-        const start = new Date()
-        start.setHours(0, 0, 0, 0)
-        start.setDate(start.getDate() - (SPEND_DAYS - 1))
-        return start.toISOString()
-    }, [])
-    const { data } = useCreditsHistory({ limit: 1, offset: 0, periodStart })
+    const { data, isLoading } = useCreditsHistory(recentSpendParams())
     const spent = data?.totals?.costInCents ?? 0
+    const shownBefore = useRememberedCount('recent-spend', data && (spent > 0 ? 1 : 0), 0) > 0
+    const lineClass = 'mt-1.5 text-[12.5px] text-[#9A9998]'
+    if (isLoading && shownBefore) {
+        return (
+            <span className={lineClass}>
+                <SkeletonWords>{`$0.00 spent in the last ${SPEND_DAYS} days · Usage`}</SkeletonWords>
+            </span>
+        )
+    }
     if (spent <= 0) return null
     return (
-        <span className="mt-1.5 text-[12.5px] text-[#9A9998]">
+        <span className={lineClass}>
             {formatMoney(spent)} spent in the last {SPEND_DAYS} days ·{' '}
             <button
                 type="button"
@@ -131,8 +136,8 @@ const HistoryHeader: React.FC = () => (
  * server. Phones get two lines for each row, so the list never scrolls sideways.
  */
 const BillingHistory: React.FC = () => {
-    const [limit, setLimit] = useState(10)
-    const [offset, setOffset] = useState(0)
+    const [limit, setLimit] = useState<number>(FIRST_PAGE.limit)
+    const [offset, setOffset] = useState<number>(FIRST_PAGE.offset)
     const { data, isLoading, error, refetch } = useBillingTransactions({ limit, offset })
     const [receiptLoadingId, setReceiptLoadingId] = useState<string | null>(null)
     const [receiptError, setReceiptError] = useState<string | null>(null)
@@ -157,6 +162,13 @@ const BillingHistory: React.FC = () => {
 
     const items = data?.items ?? []
     const total = data?.total ?? 0
+    // the page always opens with the smallest page, so a larger "Show" is not remembered
+    const isFirstView = offset === 0 && limit === FIRST_PAGE.limit
+    const expectedRows = useRememberedCount(
+        'billing-history',
+        isFirstView ? data?.items.length : undefined,
+        4
+    )
 
     const receiptButton = (tx: BillingTransaction) => (
         <button
@@ -176,7 +188,7 @@ const BillingHistory: React.FC = () => {
                 <HistoryHeader />
                 {isLoading ? (
                     <div className="px-3.5 md:px-4">
-                        <ProfileBillingHistorySkeleton />
+                        <ProfileBillingHistorySkeleton rows={expectedRows} />
                     </div>
                 ) : error ? (
                     <SettingsLoadErrorRow
@@ -290,28 +302,9 @@ export const ProfileBillingSettings: React.FC<ProfileBillingSettingsProps> = (pr
 
     const [showAddCreditsModal, setShowAddCreditsModal] = useState(false)
 
-    if (isOverviewLoading || isSkeletonPreviewActive()) {
-        return (
-            <>
-                {/* E5: the two sections load beside the balance and hold their place in grey,
-                    so History is in its final place from the start */}
-                <ProfileBillingSkeleton
-                    onAddCredits={() => setShowAddCreditsModal(true)}
-                    middle={
-                        <>
-                            <FreeCreditsSection />
-                            <BillingLimitsSection />
-                        </>
-                    }
-                />
-                {showAddCreditsModal && (
-                    <AddCreditsModal onClose={() => setShowAddCreditsModal(false)} />
-                )}
-            </>
-        )
-    }
+    const isLoading = isOverviewLoading || isSkeletonPreviewActive()
 
-    if (overviewError || !overview) {
+    if (!isLoading && (overviewError || !overview)) {
         return (
             <SettingsPage title="Billing" subtitle={PAGE_SUBTITLES.billing}>
                 <SettingsLoadError
@@ -322,7 +315,7 @@ export const ProfileBillingSettings: React.FC<ProfileBillingSettingsProps> = (pr
         )
     }
 
-    const balance = overview.creditBalance ?? 0
+    const balance = overview?.creditBalance ?? 0
 
     return (
         <>
@@ -333,15 +326,19 @@ export const ProfileBillingSettings: React.FC<ProfileBillingSettingsProps> = (pr
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-1">
                         <div className="flex flex-col gap-1 min-w-0">
                             <span className="text-[12px] font-medium text-[#7B7A79]">Balance</span>
-                            <span
-                                data-testid="credit-balance"
-                                className={cn(
-                                    'text-[24px] sm:text-[28px] font-medium tabular-nums leading-none tracking-[-0.02em] truncate',
-                                    balance < 0 ? 'text-[#F87171]' : 'text-[#D6D5C9]'
-                                )}
-                            >
-                                {formatMoney(balance)}
-                            </span>
+                            {isLoading ? (
+                                <Skeleton className="h-6 sm:h-7 w-28 bg-white/[0.05] rounded" />
+                            ) : (
+                                <span
+                                    data-testid="credit-balance"
+                                    className={cn(
+                                        'text-[24px] sm:text-[28px] font-medium tabular-nums leading-none tracking-[-0.02em] truncate',
+                                        balance < 0 ? 'text-[#F87171]' : 'text-[#D6D5C9]'
+                                    )}
+                                >
+                                    {formatMoney(balance)}
+                                </span>
+                            )}
                             <RecentSpend />
                         </div>
                         <button

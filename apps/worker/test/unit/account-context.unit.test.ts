@@ -213,12 +213,11 @@ describe('loadAccountContext', () => {
         await prisma.user.deleteMany({ where: { id: { in: ids } } })
     })
 
-    const makeUser = async (memoryEnabled: boolean) => {
+    const makeUser = async () => {
         const user = await prisma.user.create({
             data: {
                 name: 'ctx',
                 email: `ctx-${stamp}-${ids.length}@example.com`,
-                memoryEnabled,
             },
         })
         ids.push(user.id)
@@ -226,8 +225,8 @@ describe('loadAccountContext', () => {
     }
 
     it('reads the memories that are on of this user only, newest first, split by source', async () => {
-        const userId = await makeUser(true)
-        const otherId = await makeUser(true)
+        const userId = await makeUser()
+        const otherId = await makeUser()
         await prisma.userMemory.createMany({
             data: [
                 { userId, content: 'old rule', createdAt: new Date('2026-01-01') },
@@ -254,18 +253,7 @@ describe('loadAccountContext', () => {
         expect(context.memories.map((row) => row.content)).toEqual(['newer note', 'older note'])
     })
 
-    it("reads the user's memories but not December's while saving is off (M4)", async () => {
-        const userId = await makeUser(false)
-        await prisma.userMemory.createMany({
-            data: [
-                { userId, content: 'kept but not read', source: 'agent' },
-                { userId, content: 'always followed' },
-            ],
-        })
-        const context = await loadAccountContext(userId)
-        expect(context.memoryEnabled).toBe(false)
-        expect(context.memories).toEqual([])
-        expect(context.userMemories).toEqual(['always followed'])
+    it('has nothing for a run with no user', async () => {
         expect(await loadAccountContext(undefined)).toEqual({
             userMemories: [],
             memoryEnabled: false,
@@ -274,7 +262,7 @@ describe('loadAccountContext', () => {
     })
 
     it("lets the database store change only December's own memories (M5)", async () => {
-        const userId = await makeUser(true)
+        const userId = await makeUser()
         const mine = await prisma.userMemory.create({ data: { userId, content: 'use bun' } })
         const note = await prisma.userMemory.create({
             data: { userId, content: 'uses pnpm', source: 'agent' },

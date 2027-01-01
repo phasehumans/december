@@ -1,4 +1,4 @@
-import { ArrowUpRight, Check, ChevronLeft } from 'lucide-react'
+import { Check, ChevronLeft } from 'lucide-react'
 import React from 'react'
 
 import { ShortcutRows } from './shortcuts'
@@ -7,6 +7,7 @@ import { getSlashMenuPlacement, type SlashMenuPlacement } from './slashMenuPlace
 import type { SlashMenuState } from './useSlashMenu'
 
 import { sessionMenuPanelClass } from '@/features/sessions/components/SessionMenu'
+import { LinkArrow } from '@/shared/components/ui/LinkArrow'
 import { Modal } from '@/shared/components/ui/Modal'
 import { cssRect, toCssPx, viewportSize } from '@/shared/lib/pageZoom'
 import { useBackToClose } from '@/shared/lib/useBackToClose'
@@ -206,9 +207,7 @@ export const SlashMenu: React.FC<SlashMenuProps> = ({ menu, anchorRef, placement
                                       </span>
                                       <span className={hintClass}>
                                           <span className="truncate">{item.description}</span>
-                                          {opensPage && (
-                                              <ArrowUpRight className="w-[13px] h-[13px] shrink-0" />
-                                          )}
+                                          {opensPage && <LinkArrow />}
                                       </span>
                                   </button>
                               </React.Fragment>

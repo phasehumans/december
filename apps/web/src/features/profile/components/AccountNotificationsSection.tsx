@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import React from 'react'
 
 import { outlineButtonClass } from './settingsStyles'
-import { SettingsRow, SettingsSection } from './SettingsUi'
+import { LoadingControl, SettingsRow, SettingsSection } from './SettingsUi'
 
 import { useAppStore } from '@/app/store'
 import { ChoiceGroup, Switch } from '@/features/connections/components/ConnectionsUi'
@@ -33,7 +33,10 @@ interface AccountNotificationsSectionProps {
 export const AccountNotificationsSection: React.FC<AccountNotificationsSectionProps> = ({
     onNotificationChange,
 }) => {
-    const { data: profile } = useQuery({ queryKey: ['profile'], queryFn: profileAPI.getProfile })
+    const { data: profile, isLoading } = useQuery({
+        queryKey: ['profile'],
+        queryFn: profileAPI.getProfile,
+    })
     const push = useBrowserPush()
     const isPhone = useIsPhone()
     const openMobileSheet = useAppStore((s) => s.openMobileSheet)
@@ -50,13 +53,15 @@ export const AccountNotificationsSection: React.FC<AccountNotificationsSectionPr
             description="What December tells you about, and where."
         >
             <SettingsRow label="Notify me about" stackOnPhone>
-                <ChoiceGroup
-                    label="Notify me about"
-                    options={LEVELS}
-                    value={level}
-                    onChange={(value) => onNotificationChange({ notifyLevel: value })}
-                    fill
-                />
+                <LoadingControl isLoading={isLoading} className="w-full md:w-auto">
+                    <ChoiceGroup
+                        label="Notify me about"
+                        options={LEVELS}
+                        value={level}
+                        onChange={(value) => onNotificationChange({ notifyLevel: value })}
+                        fill
+                    />
+                </LoadingControl>
             </SettingsRow>
             {showPush && (
                 // why the switch is off shows in the row's grey line, not only on hover (P6)
@@ -95,11 +100,13 @@ export const AccountNotificationsSection: React.FC<AccountNotificationsSectionPr
                 </SettingsRow>
             )}
             <SettingsRow label="Product updates">
-                <Switch
-                    label="Product updates"
-                    checked={profile?.notifyProductUpdates ?? true}
-                    onChange={(value) => onNotificationChange({ notifyProductUpdates: value })}
-                />
+                <LoadingControl isLoading={isLoading} className="rounded-full">
+                    <Switch
+                        label="Product updates"
+                        checked={profile?.notifyProductUpdates ?? true}
+                        onChange={(value) => onNotificationChange({ notifyProductUpdates: value })}
+                    />
+                </LoadingControl>
             </SettingsRow>
             <SettingsRow label="Security alerts" hint="Always on">
                 <Switch

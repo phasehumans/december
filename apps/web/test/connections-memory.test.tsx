@@ -33,7 +33,6 @@ const originalFetch = globalThis.fetch
 
 let calls: Call[] = []
 let memories: Memory[] = []
-let memoryEnabled = true
 let failNext: { match: string; method?: string; status: number; message: string } | null = null
 let failReads: string[] = []
 let nextId = 0
@@ -82,11 +81,7 @@ const fakeServer = (async (input: RequestInfo | URL, init?: RequestInit) => {
     if (path.startsWith('/connections/memory')) {
         const id = path.split('/')[3] ?? ''
         if (method === 'GET') {
-            return reply(200, { data: { enabled: memoryEnabled, memories } })
-        }
-        if (method === 'PUT' && id === 'settings') {
-            memoryEnabled = body.enabled
-            return reply(200, { data: { enabled: memoryEnabled } })
+            return reply(200, { data: { enabled: true, memories } })
         }
         if (method === 'POST') {
             const memory = memoryRow(body.content)
@@ -174,7 +169,6 @@ beforeEach(() => {
         // an old rule: long text, the list shows its first line
         memoryRow('\n# Code style\n- arrow functions\n- no em dashes', { enabled: false }),
     ]
-    memoryEnabled = true
     failNext = null
     failReads = []
     globalThis.fetch = fakeServer
@@ -225,29 +219,10 @@ describe('memory tab', () => {
         await waitFor(() => expect(location()).toBe('/sessions/s1'))
     })
 
-    test('the top switch is "Let December save memories" (M4)', async () => {
+    test('there is no switch for saving memories: it is always on (M1-A)', async () => {
         renderAt('/settings/connections/memory')
-        const sw = await screen.findByRole('switch', { name: 'Let December save memories' })
-        expect(shows('Let December save memories')).toBe(true)
-        expect(shows('Use in cloud sessions')).toBe(false)
-        await waitFor(() => expect((sw as HTMLButtonElement).disabled).toBe(false))
-        expect(sw.getAttribute('aria-checked')).toBe('true')
-        fireEvent.click(sw)
-        await waitFor(() =>
-            expect(writes()).toEqual([
-                { method: 'PUT', path: '/connections/memory/settings', body: { enabled: false } },
-            ])
-        )
-        await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('false'))
-
-        failNext = {
-            match: '/connections/memory/settings',
-            status: 400,
-            message: 'memory could not change',
-        }
-        fireEvent.click(sw)
-        expect(await screen.findByText('Memory could not change')).toBeDefined()
-        await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('false'))
+        await screen.findByRole('switch', { name: 'Turn lowercase commit messages on or off' })
+        expect(shows('Let December save memories')).toBe(false)
     })
 
     test('the switch of a row sends the PATCH, and moves back when the server refuses (M3)', async () => {

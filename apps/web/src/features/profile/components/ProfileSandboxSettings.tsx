@@ -35,14 +35,12 @@ import {
     type RunningSandbox,
     type SandboxSettings,
 } from '@/features/profile/api/sandbox'
+import { RUNNING_SANDBOXES_KEY, SANDBOX_SETTINGS_KEY } from '@/features/profile/lib/queryKeys'
 import { sessionPath } from '@/features/sessions/lib/sessionLinks'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
 import { errorText } from '@/shared/lib/apiErrorMessage'
 import { formatMinutes, formatUsd } from '@/shared/lib/format'
 import { isSkeletonPreviewActive } from '@/shared/lib/skeletonPreview'
-
-export const SANDBOX_SETTINGS_KEY = ['sandbox-settings'] as const
-const RUNNING_SANDBOXES_KEY = ['sandbox-running'] as const
 
 /** the running list is read again this often while the page is open (and on focus) */
 const RUNNING_REFRESH_MS = 15 * 1000

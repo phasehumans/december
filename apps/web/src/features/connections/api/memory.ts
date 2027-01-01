@@ -16,8 +16,6 @@ export type ApiMemory = {
 }
 
 export type MemoryList = {
-    /** "Let December save memories": December saves and reads its own while this is on */
-    enabled: boolean
     /** newest saved first */
     memories: ApiMemory[]
 }
@@ -25,12 +23,6 @@ export type MemoryList = {
 const memoryPath = (id: string) => `/connections/memory/${encodeURIComponent(id)}`
 
 const listMemories = () => apiRequest<MemoryList>('/connections/memory')
-
-const setMemoryEnabled = (enabled: boolean) =>
-    apiRequest<{ enabled: boolean }>('/connections/memory/settings', {
-        method: 'PUT',
-        body: JSON.stringify({ enabled }),
-    })
 
 const addMemory = async (content: string) => {
     const data = await apiRequest<{ memory: ApiMemory }>('/connections/memory', {
@@ -57,7 +49,6 @@ const deleteAllMemories = () =>
 
 export const memoryAPI = {
     listMemories,
-    setMemoryEnabled,
     addMemory,
     updateMemory,
     deleteMemory,

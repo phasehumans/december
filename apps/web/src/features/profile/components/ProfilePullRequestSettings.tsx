@@ -4,6 +4,7 @@ import React from 'react'
 
 import { PAGE_SUBTITLES } from './settingsStyles'
 import {
+    LoadingControl,
     SettingsInput,
     SettingsLoadError,
     SettingsPage,
@@ -13,6 +14,7 @@ import {
 
 import { ChoiceGroup, Switch } from '@/features/connections/components/ConnectionsUi'
 import { profileAPI, type PullRequestSettings } from '@/features/profile/api/profile'
+import { PULL_REQUEST_SETTINGS_KEY } from '@/features/profile/lib/queryKeys'
 import { errorText } from '@/shared/lib/apiErrorMessage'
 
 const pick = <T extends string>(...pairs: [T, string][]) =>
@@ -28,7 +30,18 @@ const REVIEW = pick(['asked', 'When asked'], ['mine', 'My pull requests'], ['all
 const PREFIX_MAX_LENGTH = 40
 const PREFIX_ERROR = 'Git does not allow this branch name'
 
-export const PULL_REQUEST_SETTINGS_KEY = ['pull-request-settings'] as const
+// what the controls are drawn with while the saved values load: it gives the grey blocks
+// their size, and nobody sees the values (S2)
+const WHILE_LOADING: PullRequestSettings = {
+    githubCommentsEnabled: true,
+    branchPrefix: '',
+    prDraft: true,
+    prAuthor: 'december',
+    commitAuthor: 'both',
+    reviewReplies: 'mention',
+    fixFailedChecks: true,
+    autoReview: 'asked',
+}
 
 /**
  * Pull requests (N7-A): the GitHub App switch, how December opens a pull request (#637), and
@@ -82,16 +95,15 @@ export const ProfilePullRequestSettings: React.FC = () => {
         if (savedPrefix !== undefined) setPrefix(savedPrefix)
     }, [savedPrefix])
 
-    const settings = settingsQuery.data
-    if (!settings) {
+    const isLoading = !settingsQuery.data
+    const settings = settingsQuery.data ?? WHILE_LOADING
+    if (isLoading && settingsQuery.isError) {
         return (
             <SettingsPage title="Pull requests" subtitle={PAGE_SUBTITLES.pullRequests}>
-                {settingsQuery.isError && (
-                    <SettingsLoadError
-                        title="Could not load the settings"
-                        onRetry={() => void settingsQuery.refetch()}
-                    />
-                )}
+                <SettingsLoadError
+                    title="Could not load the settings"
+                    onRetry={() => void settingsQuery.refetch()}
+                />
             </SettingsPage>
         )
     }
@@ -128,11 +140,13 @@ export const ProfilePullRequestSettings: React.FC = () => {
                     error={errorFor('githubCommentsEnabled')}
                     hint={isPaused ? 'Replies, reviews and check fixes are paused' : undefined}
                 >
-                    <Switch
-                        label="Work from GitHub comments"
-                        checked={settings.githubCommentsEnabled}
-                        onChange={(value) => set({ githubCommentsEnabled: value })}
-                    />
+                    <LoadingControl isLoading={isLoading} className="rounded-full">
+                        <Switch
+                            label="Work from GitHub comments"
+                            checked={settings.githubCommentsEnabled}
+                            onChange={(value) => set({ githubCommentsEnabled: value })}
+                        />
+                    </LoadingControl>
                 </SettingsRow>
             </SettingsSection>
 
@@ -149,46 +163,54 @@ export const ProfilePullRequestSettings: React.FC = () => {
                             if (event.key === 'Enter') (event.target as HTMLElement).blur()
                         }}
                     >
-                        <SettingsInput
-                            label="Branch name starts with"
-                            value={prefix}
-                            onChange={(value) => {
-                                setPrefix(value)
-                                setPrefixError(null)
-                            }}
-                            mono
-                            fillOnPhone
-                        />
+                        <LoadingControl isLoading={isLoading}>
+                            <SettingsInput
+                                label="Branch name starts with"
+                                value={prefix}
+                                onChange={(value) => {
+                                    setPrefix(value)
+                                    setPrefixError(null)
+                                }}
+                                mono
+                                fillOnPhone
+                            />
+                        </LoadingControl>
                     </div>
                 </SettingsRow>
                 {/* phones: every choice sits under its label, full width, and every switch
                     sits on the right of its row: one row layout (R11) */}
                 <SettingsRow label="Open as" error={errorFor('prDraft')} stackOnPhone>
-                    <ChoiceGroup
-                        label="Open as"
-                        options={OPEN_AS}
-                        value={settings.prDraft ? 'draft' : 'ready'}
-                        onChange={(value) => set({ prDraft: value === 'draft' })}
-                        fill
-                    />
+                    <LoadingControl isLoading={isLoading} className="w-full md:w-auto">
+                        <ChoiceGroup
+                            label="Open as"
+                            options={OPEN_AS}
+                            value={settings.prDraft ? 'draft' : 'ready'}
+                            onChange={(value) => set({ prDraft: value === 'draft' })}
+                            fill
+                        />
+                    </LoadingControl>
                 </SettingsRow>
                 <SettingsRow label="Opened by" error={errorFor('prAuthor')} stackOnPhone>
-                    <ChoiceGroup
-                        label="Opened by"
-                        options={AUTHOR}
-                        value={settings.prAuthor}
-                        onChange={(value) => set({ prAuthor: value })}
-                        fill
-                    />
+                    <LoadingControl isLoading={isLoading} className="w-full md:w-auto">
+                        <ChoiceGroup
+                            label="Opened by"
+                            options={AUTHOR}
+                            value={settings.prAuthor}
+                            onChange={(value) => set({ prAuthor: value })}
+                            fill
+                        />
+                    </LoadingControl>
                 </SettingsRow>
                 <SettingsRow label="Commits by" error={errorFor('commitAuthor')} stackOnPhone>
-                    <ChoiceGroup
-                        label="Commits by"
-                        options={COMMIT_AUTHOR}
-                        value={settings.commitAuthor}
-                        onChange={(value) => set({ commitAuthor: value })}
-                        fill
-                    />
+                    <LoadingControl isLoading={isLoading} className="w-full md:w-auto">
+                        <ChoiceGroup
+                            label="Commits by"
+                            options={COMMIT_AUTHOR}
+                            value={settings.commitAuthor}
+                            onChange={(value) => set({ commitAuthor: value })}
+                            fill
+                        />
+                    </LoadingControl>
                 </SettingsRow>
             </SettingsSection>
 
@@ -201,25 +223,29 @@ export const ProfilePullRequestSettings: React.FC = () => {
                     error={errorFor('reviewReplies')}
                     stackOnPhone
                 >
-                    <ChoiceGroup
-                        label="Answer review comments"
-                        options={REPLIES}
-                        value={settings.reviewReplies}
-                        disabled={isPaused}
-                        onChange={(value) => set({ reviewReplies: value })}
-                        fill
-                    />
+                    <LoadingControl isLoading={isLoading} className="w-full md:w-auto">
+                        <ChoiceGroup
+                            label="Answer review comments"
+                            options={REPLIES}
+                            value={settings.reviewReplies}
+                            disabled={isPaused}
+                            onChange={(value) => set({ reviewReplies: value })}
+                            fill
+                        />
+                    </LoadingControl>
                 </SettingsRow>
                 <SettingsRow
                     label="Fix failed checks on December pull requests"
                     error={errorFor('fixFailedChecks')}
                 >
-                    <Switch
-                        label="Fix failed checks on December pull requests"
-                        checked={settings.fixFailedChecks}
-                        disabled={isPaused}
-                        onChange={(value) => set({ fixFailedChecks: value })}
-                    />
+                    <LoadingControl isLoading={isLoading} className="rounded-full">
+                        <Switch
+                            label="Fix failed checks on December pull requests"
+                            checked={settings.fixFailedChecks}
+                            disabled={isPaused}
+                            onChange={(value) => set({ fixFailedChecks: value })}
+                        />
+                    </LoadingControl>
                 </SettingsRow>
             </SettingsSection>
 
@@ -229,14 +255,16 @@ export const ProfilePullRequestSettings: React.FC = () => {
                     error={errorFor('autoReview')}
                     stackOnPhone
                 >
-                    <ChoiceGroup
-                        label="Review pull requests"
-                        options={REVIEW}
-                        value={settings.autoReview}
-                        disabled={isPaused}
-                        onChange={(value) => set({ autoReview: value })}
-                        fill
-                    />
+                    <LoadingControl isLoading={isLoading} className="w-full md:w-auto">
+                        <ChoiceGroup
+                            label="Review pull requests"
+                            options={REVIEW}
+                            value={settings.autoReview}
+                            disabled={isPaused}
+                            onChange={(value) => set({ autoReview: value })}
+                            fill
+                        />
+                    </LoadingControl>
                 </SettingsRow>
             </SettingsSection>
         </SettingsPage>

@@ -1,8 +1,7 @@
 /**
  * The memory of a cloud run (the Memory tab of Connections). The memories from the user that
- * are on (the old account rules moved in here) always go into the system prompt; December's
- * own memories that are on go in, and the memory tool may save new ones, only while the user
- * lets December save memories (User.memoryEnabled). The tool changes only December's own
+ * are on (the old account rules moved in here) and December's own memories that are on go into
+ * the system prompt, and the memory tool may save new ones. The tool changes only December's own
  * memories (M5). It runs in the worker, never in the sandbox, and only ever reads or writes
  * the rows of the user of the run.
  */
@@ -28,28 +27,18 @@ export type { AccountContext, MemoryRow, MemoryStore, MemoryToolInput }
 const NO_CONTEXT = NO_ACCOUNT_CONTEXT
 
 /**
- * The memories of the user that are on (M3): those from the user always, December's own only
- * while memory is on (M4). A run with no user, or a read that fails, has none: the run goes on
- * without them.
+ * The memories of the user that are on (M3). A run with no user, or a read that fails, has
+ * none: the run goes on without them.
  */
 export const loadAccountContext = async (userId: string | undefined): Promise<AccountContext> => {
     if (!userId) return NO_CONTEXT
     try {
-        const user = await prisma.user.findUnique({
-            where: { id: userId },
-            select: { memoryEnabled: true },
-        })
-        const memoryEnabled = Boolean(user?.memoryEnabled)
         const rows = await prisma.userMemory.findMany({
-            where: {
-                userId,
-                enabled: true,
-                ...(memoryEnabled ? {} : { source: { not: 'agent' } }),
-            },
+            where: { userId, enabled: true },
             orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
             select: { id: true, content: true, source: true },
         })
-        return toAccountContext({ memoryEnabled, rows })
+        return toAccountContext({ memoryEnabled: true, rows })
     } catch (error) {
         console.warn('[WORKER] could not load the memory:', error)
         return NO_CONTEXT
@@ -58,13 +47,7 @@ export const loadAccountContext = async (userId: string | undefined): Promise<Ac
 
 /** the default place of the memory tool of a cloud run: the database */
 export const prismaMemoryStore: MemoryStore = {
-    isEnabled: async (userId) => {
-        const user = await prisma.user.findUnique({
-            where: { id: userId },
-            select: { memoryEnabled: true },
-        })
-        return Boolean(user?.memoryEnabled)
-    },
+    isEnabled: async () => true,
     count: (userId) => prisma.userMemory.count({ where: { userId } }),
     create: (row) =>
         prisma.userMemory.create({

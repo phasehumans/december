@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight } from 'lucide-react'
 import React from 'react'
 
 import {
@@ -27,6 +26,7 @@ import {
     shortDate,
 } from './AdminUi'
 
+import { LinkArrow } from '@/shared/components/ui/LinkArrow'
 import { formatRelativeTime } from '@/shared/lib/relativeTime'
 import { cn } from '@/shared/lib/utils'
 
@@ -93,7 +93,7 @@ const PublicStatus: React.FC<{ status: AdminPublicStatus | undefined; error: unk
             className="inline-flex items-center gap-1 text-[12.5px] text-[#D6D5C9] hover:text-white"
         >
             Check detailed system status
-            <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <LinkArrow />
         </a>
     )
 

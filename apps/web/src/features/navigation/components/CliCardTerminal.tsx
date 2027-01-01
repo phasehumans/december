@@ -77,7 +77,7 @@ export const CliCardTerminal: React.FC = () => {
             }}
         >
             {/* taller and wider than the picture, so it runs off the right and bottom edges */}
-            <div className="absolute left-[46px] top-[34px] h-[420px] overflow-hidden rounded-[12px] border border-[#3a3a3a] bg-[#18181b] shadow-[0_20px_60px_rgba(15,23,42,0.25)]">
+            <div className="absolute left-[34px] top-[34px] h-[420px] overflow-hidden rounded-[12px] border border-[#3a3a3a] bg-[#18181b] shadow-[0_20px_60px_rgba(15,23,42,0.25)]">
                 <div className="flex items-center h-[34px] bg-[#111113] border-b border-[#27272a] px-[14px]">
                     <span className="flex gap-[8px]">
                         <span className="w-[12px] h-[12px] rounded-full bg-[#ff5f57]" />

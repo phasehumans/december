@@ -48,7 +48,6 @@ describe('Connections: memory', () => {
     beforeEach(async () => {
         const userId = { in: [ownerId, otherId] }
         await prisma.userMemory.deleteMany({ where: { userId } })
-        await prisma.user.updateMany({ where: { id: userId }, data: { memoryEnabled: true } })
     })
 
     afterAll(async () => {
@@ -59,27 +58,18 @@ describe('Connections: memory', () => {
     it('answers 401 on every route without a token', async () => {
         const anon = as(null)
         expect((await anon.get('')).status).toBe(401)
-        expect((await anon.put('/settings', { enabled: false })).status).toBe(401)
         expect((await anon.post('', { content: 'x' })).status).toBe(401)
         expect((await anon.patch(`/${missingId}`, { content: 'x' })).status).toBe(401)
         expect((await anon.delete(`/${missingId}`)).status).toBe(401)
         expect((await anon.delete('')).status).toBe(401)
     })
 
-    it('starts on and empty, and turns memory off and on', async () => {
+    it('starts on and empty, with no switch to turn memory off', async () => {
         const first = await as(ownerToken).get('')
         expect(first.status).toBe(200)
         expect(first.body.data).toEqual({ enabled: true, memories: [] })
-
-        const off = await as(ownerToken).put('/settings', { enabled: false })
-        expect(off.status).toBe(200)
-        expect(off.body.data).toEqual({ enabled: false })
-        expect((await as(ownerToken).get('')).body.data.enabled).toBe(false)
-        const user = await prisma.user.findUnique({ where: { id: ownerId } })
-        expect(user?.memoryEnabled).toBe(false)
-
-        expect((await as(ownerToken).put('/settings', { enabled: 'no' })).status).toBe(400)
-        expect((await as(ownerToken).put('/settings', { enabled: true, x: 1 })).status).toBe(400)
+        expect((await as(ownerToken).put('/settings', { enabled: false })).status).toBe(404)
+        expect((await as(ownerToken).get('')).body.data.enabled).toBe(true)
     })
 
     it('adds, edits and deletes memories, newest first', async () => {

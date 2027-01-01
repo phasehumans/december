@@ -27,7 +27,6 @@ import {
     SecondaryButton,
     Switch,
     textareaClass,
-    ToolbarSkeleton,
     useFlash,
     WhiteButton,
 } from './ConnectionsUi'
@@ -39,6 +38,7 @@ import {
     outlineButtonClass,
     toolbarOutlineButtonClass,
 } from '@/features/profile/components/settingsStyles'
+import { useRememberedCount } from '@/shared/lib/rememberedCount'
 import { cn } from '@/shared/lib/utils'
 
 // the same rules as the server
@@ -74,6 +74,11 @@ const SkillsList: React.FC = () => {
     }
 
     const visible = skills
+    const expectedSkills = useRememberedCount(
+        'skills',
+        isLoading || loadFailed ? undefined : skills.length,
+        0
+    )
     const filtered = visible.filter((skill) => matchesQuery(query, skill.name, skill.description))
     // desktop only. beside the search box it is as tall as the box; in the empty list it is
     // the small button, the same as the one next to it
@@ -89,23 +94,15 @@ const SkillsList: React.FC = () => {
 
     return (
         <div className="flex flex-col gap-4">
-            {isLoading ? (
-                <ToolbarSkeleton />
-            ) : (
-                visible.length > 0 && (
-                    <div className="flex items-center gap-2">
-                        <SearchInput
-                            value={query}
-                            onChange={setQuery}
-                            placeholder="Search skills"
-                        />
-                        <span className="hidden md:block flex-1" />
-                        {importButton(true)}
-                        <PrimaryButton onClick={() => navigate(NEW_SKILL_PATH)}>
-                            Add skill
-                        </PrimaryButton>
-                    </div>
-                )
+            {(isLoading ? expectedSkills : visible.length) > 0 && (
+                <div className="flex items-center gap-2">
+                    <SearchInput value={query} onChange={setQuery} placeholder="Search skills" />
+                    <span className="hidden md:block flex-1" />
+                    {importButton(true)}
+                    <PrimaryButton onClick={() => navigate(NEW_SKILL_PATH)}>
+                        Add skill
+                    </PrimaryButton>
+                </div>
             )}
             <FormError>{actionError}</FormError>
             <ListBox>

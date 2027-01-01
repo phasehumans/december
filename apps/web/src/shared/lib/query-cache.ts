@@ -1,5 +1,7 @@
 import { dehydrate, hydrate } from '@tanstack/react-query'
 
+import { clearRememberedCounts } from './rememberedCount'
+
 import type { QueryClient, QueryKey } from '@tanstack/react-query'
 
 /**
@@ -180,6 +182,7 @@ export const resetUserQueryCache = (
     // every query is per user (profile, billing, keys, sessions...), so drop them all
     queryClient.removeQueries()
     clearPersistedQueryCache(storageKey)
+    clearRememberedCounts()
 }
 
 /**

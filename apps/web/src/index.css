@@ -279,6 +279,11 @@
     }
 }
 
+/* settings pages: grey blocks wait 0.15 s, so a fast answer shows no grey (S4) */
+.settings-pages [data-skeleton] {
+    animation: skeletonIn 0.15s ease-out 0.15s both;
+}
+
 /* the scale property, not transform: a popover placed with a transform keeps its place */
 @keyframes popoverIn {
     0% {

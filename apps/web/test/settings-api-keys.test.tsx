@@ -132,6 +132,7 @@ beforeEach(() => {
 
 afterEach(() => {
     cleanup()
+    window.localStorage.removeItem('december_row_counts')
     while (spies.length) spies.pop()!.mockRestore()
     window.matchMedia = originalMatchMedia
 })
@@ -190,16 +191,20 @@ describe('API keys page: the list', () => {
     })
 
     it('shows a loading state while the list loads', async () => {
+        // the list had a key last time in this browser
+        window.localStorage.setItem('december_row_counts', JSON.stringify({ 'api-keys': 1 }))
         const pending = deferred<ByokList>()
         mockList(() => pending.promise)
         renderPage()
         expect(screen.getByLabelText('Loading keys')).toBeDefined()
-        // E5: a grey toolbar holds the place of the search box and "Add key"
-        expect(screen.getByTestId('toolbar-skeleton')).toBeDefined()
+        // S2: the search box and "Add key" never change, so they are real from the start
+        expect(screen.getByPlaceholderText('Search keys')).toBeDefined()
+        expect(screen.getByRole('button', { name: 'Add key' })).toBeDefined()
         await act(async () => pending.resolve({ providers: PROVIDERS, credentials: [] }))
         expect(await screen.findByText('No keys yet')).toBeDefined()
         expect(screen.queryByLabelText('Loading keys')).toBeNull()
-        expect(screen.queryByTestId('toolbar-skeleton')).toBeNull()
+        // no keys: the list has its own Add key and nothing to search
+        expect(screen.queryByPlaceholderText('Search keys')).toBeNull()
     })
 
     it('shows the empty state with no keys', async () => {

@@ -112,18 +112,6 @@ export const EmptyRow: React.FC<{
         </div>
     )
 
-/**
- * E5: the toolbar of a list (the search box and its button) while the list loads: grey
- * blocks of the final height, so the list does not move down when the toolbar comes in
- */
-export const ToolbarSkeleton: React.FC = () => (
-    <div aria-hidden="true" data-testid="toolbar-skeleton" className="flex items-center gap-2">
-        <Skeleton className="h-[33.5px] flex-1 max-w-full md:flex-none md:w-[320px] rounded-lg bg-white/[0.03]" />
-        <span className="hidden md:block flex-1" />
-        <Skeleton className="h-[31.5px] w-[88px] rounded-lg bg-white/[0.04] shrink-0" />
-    </div>
-)
-
 /** rows that stand in for a list while it loads, like the Apps tab */
 export const ListSkeleton: React.FC = () => (
     <ListRows>

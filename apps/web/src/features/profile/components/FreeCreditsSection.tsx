@@ -1,7 +1,13 @@
 import React, { useState } from 'react'
 
-import { BillingFreeCreditsSkeleton, ReferralRow } from './BillingSections'
-import { SettingsRow, SettingsSection, outlineButtonClass } from './SettingsUi'
+import { ReferralRow } from './BillingSections'
+import {
+    ButtonSkeleton,
+    SettingsRow,
+    SettingsSection,
+    SkeletonWords,
+    outlineButtonClass,
+} from './SettingsUi'
 
 import { FreeCreditsModal } from '@/features/billing/components/FreeCreditsModal'
 import { useFreeCreditRequest, useFreeCreditsAmount } from '@/features/billing/hooks/useBillingData'
@@ -19,9 +25,6 @@ export const FreeCreditsSection: React.FC = () => {
     const amount = useFreeCreditsAmount()
     const [showModal, setShowModal] = useState(false)
 
-    // E5: grey rows hold the place, so History does not move down when this loads
-    if (isLoading) return <BillingFreeCreditsSkeleton amount={amount} />
-
     const status = request?.status
     const label =
         status === 'APPROVED'
@@ -34,8 +37,10 @@ export const FreeCreditsSection: React.FC = () => {
 
     return (
         <SettingsSection title="Free credits" description="Credits to try December, and to share.">
-            <SettingsRow label={label}>
-                {!status && (
+            {/* E5: this row says what became of the request, so its words wait for it too */}
+            <SettingsRow label={isLoading ? <SkeletonWords>{label}</SkeletonWords> : label}>
+                {isLoading && <ButtonSkeleton className="w-[112px] md:w-[95px]" />}
+                {!isLoading && !status && (
                     <button
                         type="button"
                         onClick={() => setShowModal(true)}

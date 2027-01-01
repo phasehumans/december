@@ -285,7 +285,7 @@ describe('plugins tab', () => {
         expect(screen.getByText('Picked by December.')).toBeDefined()
         expect(await screen.findByText('Playwright')).toBeDefined()
         expect(screen.getByText('GitHub')).toBeDefined()
-        expect(screen.queryByRole('link', { name: 'Open on GitHub ↗' })).toBeNull()
+        expect(screen.queryByRole('link', { name: 'Open on GitHub' })).toBeNull()
         expect(shows('Demo')).toBe(false)
         expect(calls.some((call) => call.path === '/connections/plugins/marketplace')).toBe(true)
         expect(describeContents({ skills: [], mcpServers: [] })).toBe('')
@@ -565,7 +565,7 @@ describe('plugins tab', () => {
         expect(box.getByLabelText('Personal access token').getAttribute('placeholder')).toBe(
             'GITHUB_PERSONAL_ACCESS_TOKEN'
         )
-        expect(box.getByRole('link', { name: 'Docs ↗' }).getAttribute('href')).toBe(
+        expect(box.getByRole('link', { name: 'Docs' }).getAttribute('href')).toBe(
             'https://docs.example.com/github'
         )
         // the author, the version and the category are not repeated here
@@ -628,9 +628,9 @@ describe('plugins tab', () => {
         const confirm = dialog('GitHub')
         const field = within(confirm).getByLabelText('Personal access token')
         expect(field.getAttribute('type')).toBe('password')
-        expect(
-            within(confirm).getByRole('link', { name: 'Get a key ↗' }).getAttribute('href')
-        ).toBe('https://github.com/settings/tokens')
+        expect(within(confirm).getByRole('link', { name: 'Get a key' }).getAttribute('href')).toBe(
+            'https://github.com/settings/tokens'
+        )
         const install = within(confirm).getByRole('button', {
             name: 'Install',
         }) as HTMLButtonElement

@@ -51,9 +51,9 @@ model User {
   defaultPlanFirst       Boolean       @default(false)
   // tool calls the agent may never make in cloud sessions (/permissions, #632)
   toolDenyRules          String[]      @default([])
-  // "Let December save memories": while on, the agent saves memories (UserMemory, source
-  // agent) in cloud sessions and reads them back. the user's own memories are read either way
-  memoryEnabled          Boolean       @default(true)
+  // the old "Let December save memories" switch. saving is always on now, so nothing reads it.
+  // drop the column one deploy after this one: migrations run while the old server is still live
+  memoryEnabled          Boolean       @default(true) @ignore
   // web preferences kept across devices (#636): sendKey, soundOnFinish, messageWhileWorking
   preferences            Json?
   // the code of this user's invite link (#638). empty until the user first reads the link
@@ -1093,9 +1093,9 @@ model UserSkill {
 
 // what December remembers in every session (connections, memory tab). the old account rules
 // moved in here (20261215130000). a memory from the user is followed like a rule while it is
-// on; a memory the agent saved with its memory tool is read only while User.memoryEnabled is
-// on, and only those the agent may change. sessionId has no relation: a memory stays when its
-// session is deleted, with the title copied
+// on; a memory the agent saved with its memory tool is read while it is on too, and only
+// those the agent may change. sessionId has no relation: a memory stays when its session is
+// deleted, with the title copied
 model UserMemory {
   id           String   @id @default(uuid())
   userId       String

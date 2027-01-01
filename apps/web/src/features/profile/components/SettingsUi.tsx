@@ -391,10 +391,32 @@ export const SkeletonWords: React.FC<{ children: string }> = ({ children }) => (
     // the words come from CSS, so they are not text of the page (search, screen readers)
     <span
         aria-hidden="true"
+        data-skeleton
         data-words={children}
         className="rounded bg-white/[0.04] text-transparent select-none [box-decoration-break:clone] [-webkit-box-decoration-break:clone] before:content-[attr(data-words)]"
     />
 )
+
+/**
+ * S2: the label of a row shows at once, and its control is a grey block until the value is
+ * in. the block holds the hidden control, so it has the same size on every screen
+ */
+export const LoadingControl: React.FC<{
+    isLoading: boolean
+    className?: string
+    children: React.ReactNode
+}> = ({ isLoading, className, children }) =>
+    isLoading ? (
+        <div
+            aria-hidden="true"
+            data-skeleton
+            className={cn('rounded-lg bg-white/[0.03]', className)}
+        >
+            <div className="invisible">{children}</div>
+        </div>
+    ) : (
+        children
+    )
 
 /** a grey block in the place of an outline button of a row */
 export const ButtonSkeleton: React.FC<{ className?: string }> = ({ className }) => (

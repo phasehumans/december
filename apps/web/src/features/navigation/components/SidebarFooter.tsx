@@ -170,7 +170,7 @@ export const SidebarFooter: React.FC<
                             aria-label="December CLI on npm"
                             className="@container relative block w-full h-[218px] rounded-[11px] overflow-hidden cursor-pointer bg-white"
                         >
-                            {/* the blue dither of the landing pictures (DitherPanel.astro, seed 4241):
+                            {/* the blue dither of the landing pictures (DitherPanel.astro, seed 582):
                                 one image pixel is one 2px dot */}
                             <img
                                 src={cliCardDither}

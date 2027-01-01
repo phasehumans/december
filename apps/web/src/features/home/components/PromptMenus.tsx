@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query'
-import { ArrowUpRight } from 'lucide-react'
 import React from 'react'
 
 import type { SlashCommand } from '@/features/home/slash/commands'
@@ -20,6 +19,7 @@ import { repoKey, useConnectedRepos } from '@/features/profile/hooks/useConnecte
 import { useGithubConnection } from '@/features/profile/hooks/useGithubConnection'
 import { sessionAPI } from '@/features/sessions/api/session'
 import { menuRowClass } from '@/features/sessions/components/SessionMenu'
+import { LinkArrow } from '@/shared/components/ui/LinkArrow'
 import { formatRelativeTime } from '@/shared/lib/relativeTime'
 import { cn } from '@/shared/lib/utils'
 
@@ -198,9 +198,7 @@ export const CommandSideList: React.FC<{
                 <span className="shrink-0 whitespace-nowrap">/{command.name}</span>
                 <span className="flex items-center gap-1.5 min-w-0 text-[12px] text-[#8F8E8D]">
                     <span className="truncate">{command.description}</span>
-                    {(command.kind === 'navigate' || command.kind === 'external') && (
-                        <ArrowUpRight className="w-[13px] h-[13px] shrink-0" />
-                    )}
+                    {(command.kind === 'navigate' || command.kind === 'external') && <LinkArrow />}
                 </span>
             </button>
         ))}
@@ -228,7 +226,7 @@ export const SkillSideList: React.FC<{
                 <div className={emptyClass}>No skills yet</div>
                 <button type="button" onClick={onManage} className={quietRowClass}>
                     <span>Add a skill</span>
-                    <ArrowUpRight className="w-[13px] h-[13px] shrink-0" />
+                    <LinkArrow />
                 </button>
             </>
         )
@@ -269,7 +267,7 @@ export const PluginSessionList: React.FC<{ onBrowse: () => void; sessionId?: str
                 <div className={emptyClass}>No plugins installed</div>
                 <button type="button" onClick={onBrowse} className={quietRowClass}>
                     <span>Browse plugins</span>
-                    <ArrowUpRight className="w-[13px] h-[13px] shrink-0" />
+                    <LinkArrow />
                 </button>
             </>
         )
@@ -316,7 +314,7 @@ export const McpSessionList: React.FC<{ onManage: () => void; sessionId?: string
                 <div className={emptyClass}>No MCPs yet</div>
                 <button type="button" onClick={onManage} className={quietRowClass}>
                     <span>Add MCP server</span>
-                    <ArrowUpRight className="w-[13px] h-[13px] shrink-0" />
+                    <LinkArrow />
                 </button>
             </>
         )

@@ -1,4 +1,5 @@
 ---
+import LinkArrow from '../../components/LinkArrow.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { recentHeadlines, releases, shortDate } from '../../lib/changelog';
 
@@ -122,7 +123,7 @@ const olderCount = releases.filter((release) => !release.isUnreleased).length - 
           class="group mt-10 inline-flex items-center gap-2 p-3 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] font-mono text-xs text-[#090a0f] transition-all"
         >
           {olderCount} older versions on GitHub
-          <span class="text-[#94a3b8] group-hover:text-[#87b2f4] transition-colors">↗</span>
+          <LinkArrow class="text-[#94a3b8] group-hover:text-[#87b2f4] transition-colors" />
         </a>
       )}
 

@@ -1,4 +1,3 @@
-import { ExternalLink } from 'lucide-react'
 import React from 'react'
 
 import { WorkspaceEmptyState } from '../WorkspaceEmptyState'
@@ -37,6 +36,7 @@ import { actorName } from '@/features/preview/lib/pullRequestReview'
 import { webLinkOrNull } from '@/features/pullrequests/lib/pullRequests'
 import { listActionButtonClass } from '@/features/sessions/components/ListParts'
 import { BottomSheet, SheetHeader } from '@/shared/components/ui/BottomSheet'
+import { LinkArrow } from '@/shared/components/ui/LinkArrow'
 import { Skeleton } from '@/shared/components/ui/Skeleton'
 import { useDelayedFlag } from '@/shared/lib/useDelayedFlag'
 import { useIsPhone } from '@/shared/lib/useIsPhone'
@@ -184,7 +184,7 @@ const PullRequestHeader: React.FC<{
                     title="Open on GitHub"
                     className={cn(buttonClass, 'shrink-0 px-2 py-1.5')}
                 >
-                    <ExternalLink className="h-3.5 w-3.5" />
+                    <LinkArrow />
                 </a>
             )}
         </div>

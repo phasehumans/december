@@ -10,6 +10,7 @@ export interface SkeletonProps extends React.HTMLAttributes<HTMLDivElement> {
 export const Skeleton: React.FC<SkeletonProps> = ({ className, shimmer = false, ...props }) => {
     return (
         <div
+            data-skeleton
             className={cn(
                 'relative overflow-hidden rounded-md bg-white/[0.04]',
                 shimmer &&

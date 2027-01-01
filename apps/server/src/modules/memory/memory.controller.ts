@@ -5,7 +5,6 @@ import { sendSuccess } from '../../shared/response'
 import {
     memoryContentSchema,
     memoryIdParamsSchema,
-    memorySettingsSchema,
     memoryUpdateSchema,
     noteCreateSchema,
     noteUpdateSchema,
@@ -23,16 +22,6 @@ const requireUser = (req: Request): string => {
 const listMemories = asyncHandler(async (req: Request, res: Response) => {
     const userId = requireUser(req)
     return sendSuccess(res, 'memories fetched', await memoryService.listMemories({ userId }))
-})
-
-const setMemoryEnabled = asyncHandler(async (req: Request, res: Response) => {
-    const userId = requireUser(req)
-    const { enabled } = memorySettingsSchema.parse(req.body)
-    return sendSuccess(
-        res,
-        'memory setting saved',
-        await memoryService.setMemoryEnabled({ userId, enabled })
-    )
 })
 
 const addMemory = asyncHandler(async (req: Request, res: Response) => {
@@ -89,7 +78,6 @@ const deleteAllMemories = asyncHandler(async (req: Request, res: Response) => {
 
 export const memoryController = {
     listMemories,
-    setMemoryEnabled,
     addMemory,
     addNote,
     updateNote,
