@@ -108,8 +108,8 @@ const removeAttachment = async (data: RemoveAttachment) => {
 
 /**
  * Ties the files a prompt names to its saved user message, and gives what the worker
- * needs to put them in the sandbox. An id that is not a waiting file of this session of
- * this user is left out.
+ * needs to put them in the sandbox. An id that is not a file of this session of this user is
+ * left out.
  */
 const attachToPrompt = async (data: AttachToPrompt): Promise<PromptAttachment[]> => {
     const { userId, sessionId, attachmentIds, sequence } = data

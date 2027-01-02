@@ -229,6 +229,8 @@ export type RecordUserPrompt = {
     prompt: string
     /** the line comments of a review sent from the Changes tab, kept on the message */
     review?: ReviewBlock | null
+    /** what went with the prompt and is not in its text, kept on the message */
+    sentWith?: SentWithBlock | null
 }
 
 /** one comment of a review from the Changes tab: a file, its lines and the text */
@@ -248,6 +250,16 @@ export type ReviewBlock = {
     type: 'review'
     comments: ReviewComment[]
     note?: string
+}
+
+/**
+ * The attached sessions (their ids) and the picked skills of a user message. The chat reads
+ * them after a reload, so "Try again" sends the same message (#716)
+ */
+export type SentWithBlock = {
+    type: 'sent_with'
+    sessions?: string[]
+    skills?: string[]
 }
 
 /** the sessions a prompt mentions with @session: (picked in the + menu or the @ menu) */

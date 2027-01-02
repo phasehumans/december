@@ -14,6 +14,7 @@ import { newSessionGate } from '@/features/billing/lib/creditsBlock'
 import { onPromptSendRequest } from '@/features/chat/lib/promptRequest'
 import { formatReviewPrompt, onReviewSendRequest } from '@/features/chat/lib/review'
 import { lastStreamSeq } from '@/features/chat/lib/runReplay'
+import { sentParts } from '@/features/chat/lib/sentWith'
 import { setupStepOf } from '@/features/chat/lib/setupSteps'
 import { decideRunEnd, decideSubmit, useMessageQueue } from '@/features/chat/messageQueue'
 import { mapBackendMessageToUIMessage } from '@/features/chat/utils'
@@ -892,9 +893,7 @@ export const useChatController = (
                     role: 'user',
                     content: normalizedPrompt,
                     createdAt: sentAt,
-                    ...(options?.attachments?.length
-                        ? { attachments: options.attachments.map(({ name }) => ({ name })) }
-                        : {}),
+                    ...sentParts(options),
                 }
                 const assistantMsg: Message = {
                     id: assistantMessageId,
@@ -989,10 +988,7 @@ export const useChatController = (
                 role: 'user',
                 content: visibleUserMessage,
                 createdAt: sentAt,
-                ...(attachments?.length
-                    ? { attachments: attachments.map(({ name }) => ({ name })) }
-                    : {}),
-                ...(runConfig?.review ? { review: runConfig.review } : {}),
+                ...sentParts({ attachments, runConfig }),
             }
             const assistantMsg: Message = {
                 id: assistantMessageId,
@@ -1507,10 +1503,7 @@ export const useChatController = (
                     role: 'user',
                     content: text,
                     createdAt: new Date().toISOString(),
-                    ...(options?.attachments?.length
-                        ? { attachments: options.attachments.map(({ name }) => ({ name })) }
-                        : {}),
-                    ...(options?.runConfig?.review ? { review: options.runConfig.review } : {}),
+                    ...sentParts(options),
                 },
             ])
             generationAPI

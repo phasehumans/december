@@ -1,4 +1,5 @@
 import type { ReviewPayload } from '@/features/chat/lib/review'
+import type { SentWith } from '@/features/chat/lib/sentWith'
 import type { SetupStep } from '@/features/chat/lib/setupSteps'
 import type { PromptInputSubmitOptions } from '@/features/home/types'
 import type { ReactNode } from 'react'
@@ -82,6 +83,8 @@ export interface Message {
     attachments?: MessageAttachment[]
     /** line comments sent from the Changes tab with this message */
     review?: ReviewPayload
+    /** what else went with this message of the user, for "Try again" (#716) */
+    sentWith?: SentWith
     /** when the server saved the message first and last: a turn's time is the reply's last save less the prompt's first */
     createdAt?: string
     updatedAt?: string

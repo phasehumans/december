@@ -824,14 +824,15 @@ const readCachedGitDiff = async (sessionId: string): Promise<string> => {
  * the user's.
  */
 const recordUserPrompt = async (data: RecordUserPrompt): Promise<number | null> => {
-    const { userId, sessionId, prompt, review } = data
+    const { userId, sessionId, prompt, review, sentWith } = data
     if (!userId) return null
     const owned = await sessionRepository.findSessionRunConfig(sessionId, userId)
     if (!owned) return null
+    const blocks = [review, sentWith].filter((block) => block != null)
     const sequence = await sessionRepository.saveUserPrompt(
         sessionId,
         prompt,
-        review ? [review] : undefined
+        blocks.length > 0 ? blocks : undefined
     )
     // a session made with no prompt is named by its first one, as createSession does. the
     // worker then writes the short title when the run starts

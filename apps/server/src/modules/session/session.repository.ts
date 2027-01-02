@@ -1155,7 +1155,8 @@ export async function archiveSessionsOnMerge(sessionIds: string[]) {
 
 /**
  * the sequence of the user message for this prompt; reuses an unanswered same prompt.
- * `blocks` holds a review from the Changes tab, for the chat's card
+ * `blocks` holds a review from the Changes tab, for the chat's card, and what "Try again"
+ * sends again
  */
 export async function saveUserPrompt(
     sessionId: string,
@@ -1168,9 +1169,13 @@ export async function saveUserPrompt(
         const last = await tx.message.findFirst({
             where: { sessionId },
             orderBy: { sequence: 'desc' },
-            select: { sequence: true, role: true, content: true },
+            select: { id: true, sequence: true, role: true, content: true },
         })
-        if (last && last.role === 'USER' && last.content === prompt) return last.sequence
+        if (last && last.role === 'USER' && last.content === prompt) {
+            // the first prompt of a new session was saved with its text only
+            if (blocks) await tx.message.update({ where: { id: last.id }, data: { blocks } })
+            return last.sequence
+        }
         const sequence = (last?.sequence ?? 0) + 1
         await tx.message.create({
             data: {

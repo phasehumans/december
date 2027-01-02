@@ -20,7 +20,12 @@ import { freeplanService } from './modules/freeplan/freeplan.service'
 import { SOCKET_IO_UPGRADE_OPTIONS } from './modules/screen/screen.proxy'
 import { withEventSessionId } from './modules/screen/screen.utils'
 import { sessionService } from './modules/session/session.service'
-import { mergeHeldRun, toPromptWithMentions, toReviewBlock } from './modules/session/session.utils'
+import {
+    mergeHeldRun,
+    toPromptWithMentions,
+    toReviewBlock,
+    toSentWithBlock,
+} from './modules/session/session.utils'
 import { usageService } from './modules/usage/usage.service'
 import { AppError } from './shared/appError'
 import {
@@ -663,6 +668,10 @@ export function initSocket(httpServer: any) {
                             sessionId: targetSessionId,
                             prompt: data.prompt,
                             review: toReviewBlock(data.review),
+                            sentWith: toSentWithBlock({
+                                sessions: toNameList(data.sessionMentions),
+                                skills: toNameList(data.skills),
+                            }),
                         })
                         .catch((error: unknown) => {
                             console.error('[SERVER CORE] could not save the prompt', error)

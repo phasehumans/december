@@ -17,11 +17,13 @@ async function findOwnedSession(sessionId: string, userId: string) {
 }
 
 async function sumSessionBytes(sessionId: string) {
-    const result = await prisma.messageAttachment.aggregate({
+    // a file sent again with "Try again" has a row for each message, and is stored once
+    const files = await prisma.messageAttachment.groupBy({
+        by: ['fileKey'],
         where: { sessionId },
-        _sum: { sizeBytes: true },
+        _max: { sizeBytes: true },
     })
-    return result._sum.sizeBytes ?? 0
+    return files.reduce((total, file) => total + (file._max.sizeBytes ?? 0), 0)
 }
 
 async function createAttachment(data: {
@@ -67,8 +69,9 @@ async function findOwnedUserMessage(data: { sessionId: string; userId: string; s
 }
 
 /**
- * Ties files to the message of their prompt. Only files of this session that no message
- * has yet are taken, so an id from another session or user changes nothing.
+ * Ties files to the message of their prompt, and gives them. A file that another message of
+ * this session has ("Try again" sends the same files) stays there, and this message gets a
+ * row of its own for the same stored bytes. An id of another session or user changes nothing.
  */
 async function claimForMessage(data: { sessionId: string; ids: string[]; messageId: string }) {
     const { sessionId, ids, messageId } = data
@@ -77,8 +80,32 @@ async function claimForMessage(data: { sessionId: string; ids: string[]; message
             where: { id: { in: ids }, sessionId, messageId: null },
             data: { messageId },
         })
+        const named = await tx.messageAttachment.findMany({
+            where: { id: { in: ids }, sessionId },
+            select: { ...attachmentSelect, messageId: true, createdAt: true },
+        })
+        const fileKeys = named.map((file) => file.fileKey)
+        const ofMessage = await tx.messageAttachment.findMany({
+            where: { sessionId, messageId, fileKey: { in: fileKeys } },
+            select: { fileKey: true },
+        })
+        const has = new Set(ofMessage.map((file) => file.fileKey))
+        const again = named.filter((file) => !has.has(file.fileKey))
+        if (again.length > 0) {
+            await tx.messageAttachment.createMany({
+                data: again.map(({ name, contentType, sizeBytes, fileKey, createdAt }) => ({
+                    sessionId,
+                    messageId,
+                    name,
+                    contentType,
+                    sizeBytes,
+                    fileKey,
+                    createdAt,
+                })),
+            })
+        }
         return tx.messageAttachment.findMany({
-            where: { id: { in: ids }, sessionId, messageId },
+            where: { sessionId, messageId, fileKey: { in: fileKeys } },
             select: attachmentSelect,
             orderBy: { createdAt: 'asc' },
         })

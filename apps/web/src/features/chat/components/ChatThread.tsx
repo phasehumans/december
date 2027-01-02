@@ -25,6 +25,7 @@ import {
     planProgress,
 } from '@/features/chat/lib/agentPlan'
 import { useChatDraft } from '@/features/chat/lib/chatDraft'
+import { resendOptions } from '@/features/chat/lib/sentWith'
 import { runningSetupLabel } from '@/features/chat/lib/setupSteps'
 import { groupChatRows, pullRequestAnchorKey } from '@/features/chat/lib/turnItems'
 import { generationAPI } from '@/features/generation/api/generation'
@@ -230,7 +231,8 @@ export const ChatThread: React.FC<ChatSidebarProps> = ({
         for (let i = list.length - 1; i >= 0; i--) {
             const message = list[i]!
             if (message.role === 'user' && message.content.trim()) {
-                onPromptSubmitRef.current(message.content.trim())
+                // with all it had: files, attached sessions, skills (#716)
+                onPromptSubmitRef.current(message.content.trim(), resendOptions(message))
                 return
             }
         }

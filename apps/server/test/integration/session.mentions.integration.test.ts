@@ -4,6 +4,7 @@ import request from 'supertest'
 
 import app from '../../src/app'
 import { sessionService } from '../../src/modules/session/session.service'
+import { toSentWithBlock } from '../../src/modules/session/session.utils'
 import { cleanupTestUser, createSignedInUser, getRandomIP } from '../helpers'
 
 // the session prompt box: @session: mentions read only the user's own sessions, and
@@ -120,6 +121,32 @@ describe('session mentions and switches', () => {
             mentionIds: [loginId, ...extra.map((s) => s.id)],
         })
         expect(sessions.map((s) => s.title)).toEqual(['login fix', 'extra 1', 'extra 2'])
+    })
+
+    it('GET /session/:id gives what went with a message, for "Try again" (#716)', async () => {
+        const session = await prisma.session.create({
+            data: { userId: owner.userId, title: 'resend' },
+        })
+        // the first prompt of a new session is saved with its text only
+        await prisma.message.create({
+            data: { sessionId: session.id, role: 'USER', content: 'do the same', sequence: 1 },
+        })
+        const sequence = await sessionService.recordUserPrompt({
+            userId: owner.userId,
+            sessionId: session.id,
+            prompt: 'do the same',
+            sentWith: toSentWithBlock({ sessions: [loginId], skills: ['deploy'] }),
+        })
+        expect(sequence).toBe(1)
+
+        const res = await request(app)
+            .get(`/api/v1/session/${session.id}`)
+            .set('x-forwarded-for', getRandomIP())
+            .set('Authorization', `Bearer ${owner.token}`)
+        expect(res.status).toBe(200)
+        expect(JSON.stringify(res.body)).toContain(
+            JSON.stringify([{ type: 'sent_with', skills: ['deploy'], sessions: [loginId] }])
+        )
     })
 
     it('GET /session/:id gives the plugin and MCP switches saved on the session', async () => {

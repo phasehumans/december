@@ -14,6 +14,8 @@ const { MemoryRouter } = await import('react-router-dom')
 const { useAppStore } = await import('../src/app/store')
 const { AssistantTurn } = await import('../src/features/chat/components/AssistantTurn')
 const { ChatThread } = await import('../src/features/chat/components/ChatThread')
+const { sentParts } = await import('../src/features/chat/lib/sentWith')
+const { mapBackendMessageToUIMessage } = await import('../src/features/chat/utils')
 const { sessionAPI } = await import('../src/features/sessions/api/session')
 const { clearWorkspaceTabRequest, peekWorkspaceChangesPath, peekWorkspaceTabRequest } =
     await import('../src/features/preview/lib/workspaceTabRequest')
@@ -472,6 +474,50 @@ describe('the chat while December works', () => {
 })
 
 describe('chat details', () => {
+    test('Try again sends the files, attached sessions and skills of the message too (#716)', () => {
+        const failed: Message = {
+            id: 'a1',
+            role: 'assistant',
+            content: '',
+            status: 'error',
+            blocks: [{ type: 'error', error: 'The model provider stopped the request.' }],
+        }
+        const options = {
+            attachments: [{ id: 'f1', name: 'notes.txt' }],
+            runConfig: { sessionMentions: ['s2'], skills: ['deploy'] },
+        }
+        const text = 'do the same\n\n@session:login fix'
+        // sent from this tab, and read from the server after a reload
+        const sentNow: Message = {
+            id: 'u1',
+            role: 'user',
+            content: text,
+            ...sentParts({ ...options, runConfig: { ...options.runConfig, planFirst: true } }),
+        }
+        const afterReload = mapBackendMessageToUIMessage({
+            id: 'u1',
+            role: 'USER',
+            content: text,
+            sequence: 1,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            blocks: [{ type: 'sent_with', sessions: ['s2'], skills: ['deploy'] }],
+            attachments: [{ id: 'f1', name: 'notes.txt', contentType: 'text/plain', sizeBytes: 5 }],
+        } as unknown as Parameters<typeof mapBackendMessageToUIMessage>[0])
+        expect(afterReload.blocks).toBeUndefined()
+
+        for (const [message, expected] of [
+            [sentNow, { ...options, runConfig: { ...options.runConfig, planFirst: true } }],
+            [afterReload, options],
+        ] as const) {
+            const onPromptSubmit = mock((_prompt: string, _options?: unknown) => {})
+            renderThread({ messages: [message, failed], onPromptSubmit })
+            fireEvent.click(screen.getByText('Try again'))
+            expect(onPromptSubmit.mock.calls).toEqual([[text, expected]])
+            cleanup()
+        }
+    })
+
     test('Retry on an error sends the last message of the user again', () => {
         const sent: string[] = []
         renderThread({

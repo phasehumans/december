@@ -4,6 +4,7 @@ import request from 'supertest'
 
 import app from '../../src/app'
 import { ensureStorageBucket } from '../../src/config/s3'
+import { attachmentRepository } from '../../src/modules/attachment/attachment.repository'
 import { attachmentService } from '../../src/modules/attachment/attachment.service'
 import { sessionService } from '../../src/modules/session/session.service'
 import {
@@ -285,37 +286,40 @@ describe('prompt attachments', () => {
             ).toEqual(['notes.txt', 'shot.png'])
         })
 
-        it('sends a file with one prompt only', async () => {
+        it('"Try again" sends a file again: both messages have it, and it counts once (#716)', async () => {
             const session = await newSession(owner.userId)
             const notes = await uploadId(owner.token, session, 'notes.txt', Buffer.from('hello'))
-            const first = await sessionService.recordUserPrompt({
-                userId: owner.userId,
-                sessionId: session,
-                prompt: 'first',
-            })
-            const taken = await attachmentService.attachToPrompt({
-                userId: owner.userId,
-                sessionId: session,
-                attachmentIds: [notes],
-                sequence: first,
-            })
-            expect(taken.map((file) => file.id)).toEqual([notes])
+            const send = async (prompt: string) => {
+                const sequence = await sessionService.recordUserPrompt({
+                    userId: owner.userId,
+                    sessionId: session,
+                    prompt,
+                })
+                return attachmentService.attachToPrompt({
+                    userId: owner.userId,
+                    sessionId: session,
+                    attachmentIds: [notes],
+                    sequence,
+                })
+            }
+            const first = await send('read it')
+            expect(first.map((file) => file.id)).toEqual([notes])
+            // the same prompt with no answer yet is the same message: no second row
+            expect(await send('read it')).toEqual(first)
 
             await prisma.message.create({
-                data: { sessionId: session, role: 'ASSISTANT', content: 'done', sequence: 2 },
+                data: { sessionId: session, role: 'ASSISTANT', content: 'failed', sequence: 2 },
             })
-            const second = await sessionService.recordUserPrompt({
-                userId: owner.userId,
-                sessionId: session,
-                prompt: 'second',
-            })
-            const again = await attachmentService.attachToPrompt({
-                userId: owner.userId,
-                sessionId: session,
-                attachmentIds: [notes],
-                sequence: second,
-            })
-            expect(again).toEqual([])
+            const again = await send('read it')
+            expect(again.map((file) => [file.name, file.key])).toEqual([
+                ['notes.txt', first[0]!.key],
+            ])
+
+            const byMessage = await attachmentService.getSessionAttachments({ sessionId: session })
+            expect(Object.values(byMessage).map((files) => files.map((file) => file.name))).toEqual(
+                [['notes.txt'], ['notes.txt']]
+            )
+            expect(await attachmentRepository.sumSessionBytes(session)).toBe(5)
         })
 
         it('leaves out ids of another session or another user, and unknown ids', async () => {

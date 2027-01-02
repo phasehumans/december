@@ -43,6 +43,7 @@ import type {
     PullRequestSortBy,
     RepoFilter,
     ReviewBlock,
+    SentWithBlock,
     ReviewComment,
     SavedPullRequestRow,
     SessionPullRequest,
@@ -1271,6 +1272,21 @@ const reviewText = (value: unknown, max: number): string | undefined => {
     if (typeof value !== 'string') return undefined
     const text = value.trim()
     return text ? text.slice(0, max) : undefined
+}
+
+/** the block that keeps the attached sessions and skills of a prompt; null with none (#716) */
+export const toSentWithBlock = (data: {
+    sessions?: string[]
+    skills?: string[]
+}): SentWithBlock | null => {
+    const sessions = [...new Set(data.sessions ?? [])].slice(0, MAX_SESSION_MENTIONS)
+    const skills = data.skills ?? []
+    if (sessions.length === 0 && skills.length === 0) return null
+    return {
+        type: 'sent_with',
+        ...(sessions.length > 0 ? { sessions } : {}),
+        ...(skills.length > 0 ? { skills } : {}),
+    }
 }
 
 /**

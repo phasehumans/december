@@ -2,6 +2,7 @@ import type { Message } from '@/features/chat/types'
 import type { BackendMessage } from '@/features/sessions/api/session'
 
 import { reviewOfBlocks } from '@/features/chat/lib/review'
+import { sentWithOfBlocks } from '@/features/chat/lib/sentWith'
 
 export const mapBackendMessageToUIMessage = (message: BackendMessage): Message => {
     const base: Message = {
@@ -12,7 +13,16 @@ export const mapBackendMessageToUIMessage = (message: BackendMessage): Message =
     }
     // a review from the Changes tab: the user message shows it as a card, not as steps
     const review = message.role === 'USER' ? reviewOfBlocks(message.blocks) : null
-    const mapped: Message = review ? { ...base, blocks: undefined, review } : base
+    const sentWith = message.role === 'USER' ? sentWithOfBlocks(message.blocks) : null
+    const mapped: Message =
+        review || sentWith
+            ? {
+                  ...base,
+                  blocks: undefined,
+                  ...(review ? { review } : {}),
+                  ...(sentWith ? { sentWith } : {}),
+              }
+            : base
     // the files sent with the message (#634)
     return message.attachments?.length
         ? { ...mapped, attachments: message.attachments.map(({ id, name }) => ({ id, name })) }

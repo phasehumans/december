@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'bun:test'
 
-import { toChangedFiles, toPromptWithMentions } from '../../src/modules/session/session.utils'
+import {
+    toChangedFiles,
+    toPromptWithMentions,
+    toSentWithBlock,
+} from '../../src/modules/session/session.utils'
 
 const session = {
     title: 'login fix',
@@ -128,5 +132,18 @@ describe('toChangedFiles', () => {
 
     it('gives nothing for an empty diff', () => {
         expect(toChangedFiles('')).toEqual([])
+    })
+})
+
+describe('toSentWithBlock', () => {
+    it('keeps the attached sessions, at most three, and the skills', () => {
+        expect(
+            toSentWithBlock({ sessions: ['a', 'a', 'b', 'c', 'd'], skills: ['deploy'] })
+        ).toEqual({ type: 'sent_with', sessions: ['a', 'b', 'c'], skills: ['deploy'] })
+    })
+
+    it('is nothing when nothing went with the prompt', () => {
+        expect(toSentWithBlock({})).toBeNull()
+        expect(toSentWithBlock({ sessions: [], skills: [] })).toBeNull()
     })
 })
