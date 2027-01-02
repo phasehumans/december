@@ -12,7 +12,8 @@ import { useAppStore } from '@/app/store'
 import { OutOfCreditsModal } from '@/features/billing/components/OutOfCreditsModal'
 import { useBillingOverview } from '@/features/billing/hooks/useBillingData'
 import { newSessionGate } from '@/features/billing/lib/creditsBlock'
-import { RESTORE_HOME_PROMPT_EVENT } from '@/features/home/draft'
+import { splitMentions } from '@/features/chat/lib/promptMentions'
+import { onRestoreHomePrompt, restoreHomePrompt } from '@/features/home/draft'
 import { MobileInboxButton, MobileTopBar } from '@/features/navigation/components/MobileTopBar'
 import { useSwipeUpToOpenMenu } from '@/features/navigation/hooks/useSwipeUpToOpenMenu'
 import { Icons } from '@/shared/components/ui/Icons'
@@ -67,12 +68,9 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
 
     // R3-A: a prompt that got the out of credits card stays in the box
     useEffect(() => {
-        const handleRestore = (event: Event) => {
-            const text = (event as CustomEvent<string>).detail
-            if (typeof text === 'string' && text) setPrompt(text)
-        }
-        window.addEventListener(RESTORE_HOME_PROMPT_EVENT, handleRestore)
-        return () => window.removeEventListener(RESTORE_HOME_PROMPT_EVENT, handleRestore)
+        return onRestoreHomePrompt(({ prompt }) =>
+            setPrompt(splitMentions(prompt, { fromBox: true }).text)
+        )
     }, [])
 
     return (
@@ -133,7 +131,14 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
                                 ) {
                                     setShowOutOfCreditsModal(true)
                                     // the box empties after a send: the text comes back (R3-A)
-                                    setTimeout(() => setPrompt(submittedPrompt), 0)
+                                    setTimeout(
+                                        () =>
+                                            restoreHomePrompt(
+                                                submittedPrompt,
+                                                options?.runConfig?.sessionMentions
+                                            ),
+                                        0
+                                    )
                                     return
                                 }
                                 onPromptSubmit(submittedPrompt, options)

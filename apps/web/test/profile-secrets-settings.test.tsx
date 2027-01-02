@@ -1043,7 +1043,8 @@ describe('the @secrets: menu of the prompt box', () => {
 
         // Click secret
         fireEvent.click(screen.getByText('GITHUB_TOKEN'))
-        expect(promptVal).toBe('@secret:GITHUB_TOKEN ')
+        expect(promptVal).toBe('')
+        expect(screen.getByLabelText('Remove GITHUB_TOKEN')).not.toBeNull()
     })
 })
 

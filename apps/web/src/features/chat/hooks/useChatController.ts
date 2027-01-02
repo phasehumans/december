@@ -851,7 +851,7 @@ export const useChatController = (
                     : newSessionGate({ source: options?.billingSource, overview })
                 if (gate === 'blocked') {
                     setShowOutOfCreditsModal(true)
-                    restoreHomePrompt(normalizedPrompt)
+                    restoreHomePrompt(normalizedPrompt, options?.runConfig?.sessionMentions)
                     return
                 }
                 // the free plan (review SgKC2kAqZKfZZg95nYvCFi): the session is made first, so a
@@ -869,7 +869,7 @@ export const useChatController = (
                                 queryKey: billingQueryKeys.overview,
                             })
                             setShowOutOfCreditsModal(true)
-                            restoreHomePrompt(normalizedPrompt)
+                            restoreHomePrompt(normalizedPrompt, options?.runConfig?.sessionMentions)
                             return
                         }
                         // another failure: the normal path below tries again and shows it

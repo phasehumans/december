@@ -3,6 +3,7 @@ import { cleanEditorPath } from './editorFiles'
 import type { Message, MessageBlock } from '@/features/chat/types'
 import type { DiffLine, ParsedFileDiff } from '@/features/preview/utils/diffParser'
 
+import { splitMentions } from '@/features/chat/lib/promptMentions'
 import {
     classifyTool,
     editPairs,
@@ -196,7 +197,7 @@ export interface EditStep {
 /** the words of a message as the reason of a change: a review gives its comment on the file */
 const promptTextFor = (message: Message): string => {
     const review = message.review
-    if (!review) return message.content.trim()
+    if (!review) return splitMentions(message.content).text.trim()
     return review.note?.trim() || review.comments.map((comment) => comment.text.trim()).join('\n')
 }
 

@@ -23,7 +23,7 @@ export const SessionMentionMenu: React.FC<{
         className={cn(
             sessionMenuPanelClass,
             'absolute left-5 z-[100] w-[280px] max-w-[calc(100vw-32px)] max-h-[300px] animate-popover-in',
-            position === 'top' ? 'bottom-[calc(100%+8px)]' : 'top-[48px]'
+            position === 'top' ? 'bottom-[calc(100%+8px)]' : 'top-[var(--prompt-menu-top,48px)]'
         )}
     >
         {isLoading ? (

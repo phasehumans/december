@@ -78,7 +78,7 @@ const TabCount: React.FC<{
             data-testid={`tab-count-${tabId}`}
             data-unseen={isUnseen ? 'true' : undefined}
             className={cn(
-                'pointer-events-none relative inline-flex shrink-0 overflow-hidden font-mono text-[11px] font-medium transition-colors duration-200',
+                'pointer-events-none relative inline-flex shrink-0 overflow-hidden font-mono text-[11px] transition-colors duration-200',
                 isFlashing
                     ? 'text-white'
                     : isUnseen
@@ -137,7 +137,7 @@ const ViewTabItem: React.FC<{
             aria-selected={isActive}
             onClick={onSelect}
             className={cn(
-                'group flex items-center gap-1.5 px-2.5 py-1 rounded-md font-sans text-[13px] font-medium transition-colors outline-none select-none relative cursor-pointer border-none',
+                'group flex items-center gap-1.5 px-2.5 py-1 rounded-md font-sans text-[13px] transition-colors outline-none select-none relative cursor-pointer border-none',
                 isActive
                     ? cn('text-white shadow-none', hasMark ? 'bg-transparent' : 'bg-[#262626]')
                     : 'bg-transparent text-[#91908F] hover:text-[#EDEDED] hover:bg-white/[0.04] active:bg-white/[0.04]'

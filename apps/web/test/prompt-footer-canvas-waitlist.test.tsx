@@ -226,10 +226,11 @@ describe('PromptFooter & PromptInput: Mention Dropdown & Back Navigation', () =>
         expect(await screen.findByText('Dashboard Redesign')).not.toBeNull()
         expect(await screen.findByText('Authentication Flow')).not.toBeNull()
 
-        // Clicking a session replaces @sessions: with @session:Title
+        // the picked session is a chip, and "@sessions:" leaves the text
         const sessionItem = screen.getByText('Dashboard Redesign')
         fireEvent.click(sessionItem)
-        expect(promptValue).toBe('@session:Dashboard Redesign ')
+        expect(promptValue).toBe('')
+        expect(screen.getByLabelText('Remove Dashboard Redesign')).not.toBeNull()
     })
 
     test('@secrets: in PromptInput searches and selects secrets', async () => {
@@ -276,9 +277,10 @@ describe('PromptFooter & PromptInput: Mention Dropdown & Back Navigation', () =>
         expect(await screen.findByText('OPENAI_API_KEY')).not.toBeNull()
         expect(await screen.findByText('DATABASE_URL')).not.toBeNull()
 
-        // Clicking a secret replaces @secrets: with @secret:name
+        // the picked secret is a chip, and "@secrets:" leaves the text
         const secretItem = screen.getByText('OPENAI_API_KEY')
         fireEvent.click(secretItem)
-        expect(promptValue).toBe('@secret:OPENAI_API_KEY ')
+        expect(promptValue).toBe('')
+        expect(screen.getByLabelText('Remove OPENAI_API_KEY')).not.toBeNull()
     })
 })

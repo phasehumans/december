@@ -767,3 +767,42 @@ describe('the session prompt box says what it does', () => {
         }
     })
 })
+
+describe('sessions and secrets of a message', () => {
+    const SENT = 'do the same for sign up\n\n@session:Fix login redirect loop\n@secret:STRIPE_KEY'
+
+    test('a sent message shows them as chips under its text', () => {
+        const { container } = wrap(<ChatMessage id="m1" role="user" content={SENT} />)
+        expect(screen.getByText('do the same for sign up')).toBeTruthy()
+        expect(screen.getByTitle('Fix login redirect loop')).toBeTruthy()
+        expect(screen.getByTitle('STRIPE_KEY')).toBeTruthy()
+        expect(container.textContent).not.toContain('@session:')
+        expect(container.textContent).not.toContain('@secret:')
+    })
+
+    test('a queued message shows them too, and is sent whole', () => {
+        useMessageQueue.setState({ queued: [{ id: 'q1', sessionId: 's1', text: SENT }] })
+        const { container } = wrap(<QueuedMessages sessionId="s1" isWorking />)
+        expect(screen.getByTitle('Fix login redirect loop')).toBeTruthy()
+        expect(container.textContent).not.toContain('@session:')
+        expect(useMessageQueue.getState().queued[0]?.text).toBe(SENT)
+        useMessageQueue.setState({ queued: [] })
+    })
+
+    test('the session box sends a secret with no text', () => {
+        const onSubmit = mock((_options: unknown, _prompt: string) => {})
+        wrap(
+            <ChatPromptInput
+                value=""
+                onChange={() => {}}
+                onSubmit={onSubmit}
+                isAuthenticated
+                sessionId="s1"
+                mentions={{ sessions: [], secrets: ['STRIPE_KEY'] }}
+                onMentionsChange={() => {}}
+            />
+        )
+        fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+        expect(onSubmit.mock.calls[0]?.[1]).toBe('@secret:STRIPE_KEY')
+    })
+})

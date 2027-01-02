@@ -7,7 +7,7 @@ import { Tooltip } from '@/shared/components/ui/Tooltip'
 import { cn } from '@/shared/lib/utils'
 
 const CHIP =
-    'max-w-[260px] shrink-0 truncate rounded-md bg-[#1E1E1E] px-2 py-0.5 text-[11.5px] font-medium text-[#A3A2A1] select-none'
+    'max-w-[260px] shrink-0 truncate rounded-md bg-[#1E1E1E] px-2 py-0.5 text-[11.5px] text-[#A3A2A1] select-none'
 
 /**
  * G3-A (chat sync review J2pTME27uV1bPqFvB3KdBc): the repo of the session beside its title.

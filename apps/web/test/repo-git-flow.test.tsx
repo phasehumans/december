@@ -294,7 +294,7 @@ describe('the line under the Home box (S2, S7)', () => {
         )
         expect(onSubmit).not.toHaveBeenCalled()
         expect(textarea().value).toBe('Fix the flaky login test')
-        expect(screen.getByText('acme/web')).toBeTruthy()
+        expect(screen.getByTitle('acme/web')).toBeTruthy()
     })
 
     test('S2: a branch that does not exist shows the message as the line', async () => {

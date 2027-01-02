@@ -13,9 +13,17 @@ import type { BillingSource, ReasoningLevel } from '@/features/home/model-select
 import type { SlashPickOption } from '@/features/home/slash/useSlashMenu'
 import type { PromptInputSubmitOptions, UploadedAttachment } from '@/features/home/types'
 
+import {
+    hasMentions,
+    NO_MENTIONS,
+    splitMentions,
+    withMentions,
+    type BoxMentions,
+} from '@/features/chat/lib/promptMentions'
 import { onAddToPromptRequest } from '@/features/chat/lib/promptRequest'
 import { attachmentAPI } from '@/features/generation/api/attachments'
 import { generationAPI } from '@/features/generation/api/generation'
+import { onRestoreHomePrompt } from '@/features/home/draft'
 import { announceRepoPicked } from '@/features/home/githubConnected'
 import { useWarmComputer } from '@/features/home/hooks/useWarmComputer'
 import {
@@ -46,6 +54,9 @@ import { cssRect, viewportSize } from '@/shared/lib/pageZoom'
 // the balance a session needs to start on credits (the server's default
 // MIN_SESSION_START_BALANCE_IN_CENTS); under it, a saved key is the better start
 const MIN_START_BALANCE_IN_CENTS = 50
+
+/** the server reads this many sessions for one prompt (its MAX_SESSION_MENTIONS) */
+const MAX_SESSION_MENTIONS = 3
 
 export const MENTION_PROVIDERS = [
     {
@@ -85,6 +96,8 @@ export const usePromptInputController = ({
     acceptPrefill = false,
     sessionId,
     onModelChange,
+    mentions: savedMentions,
+    onMentionsChange,
 }: {
     value?: string
     onChange?: (val: string) => void
@@ -101,6 +114,9 @@ export const usePromptInputController = ({
     sessionId?: string | null
     /** told when /model picks a model, the same as a pick from the model button */
     onModelChange?: (model: string, provider?: string) => void
+    /** the chips of an open session, kept with its unsent text (useChatDraft) */
+    mentions?: BoxMentions
+    onMentionsChange?: (mentions: BoxMentions) => void
 }) => {
     const [internalInput, setInternalInput] = useState('')
     const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -108,10 +124,10 @@ export const usePromptInputController = ({
     const [cursorPosition, setCursorPosition] = useState<number | null>(null)
     const [selectedIndex, setSelectedIndex] = useState(0)
     const [selectedRepos, setSelectedRepos] = useState<any[]>([])
-    /** the sessions picked as @session: mentions. the server reads them for the agent */
-    const [mentionedSessions, setMentionedSessions] = useState<
-        Array<{ id: string; label: string }>
-    >([])
+    /** the sessions and secrets attached to the prompt: chips, like the repository */
+    const [ownMentions, setOwnMentions] = useState<BoxMentions>(NO_MENTIONS)
+    const mentions = savedMentions ?? ownMentions
+    const setMentions = onMentionsChange ?? setOwnMentions
     const [selectedBranch, setSelectedBranch] = useState('')
     // starts from the shared selection, so a model picked on the home page carries into
     // the session's prompt box
@@ -153,6 +169,15 @@ export const usePromptInputController = ({
         []
     )
 
+    /** one short line for a few seconds */
+    const showNote = (note: string | null) => {
+        if (attachmentNoteTimerRef.current) clearTimeout(attachmentNoteTimerRef.current)
+        setAttachmentNote(note)
+        if (note) {
+            attachmentNoteTimerRef.current = setTimeout(() => setAttachmentNote(null), 5000)
+        }
+    }
+
     /** adds picked files. a refused file shows one short line for a few seconds */
     const addAttachments = (files: File[]) => {
         const next = [...attachments]
@@ -173,11 +198,7 @@ export const usePromptInputController = ({
                         : `${file.name} cannot be attached. Use images or text files.`
         }
         setAttachments(next)
-        if (attachmentNoteTimerRef.current) clearTimeout(attachmentNoteTimerRef.current)
-        setAttachmentNote(problem)
-        if (problem) {
-            attachmentNoteTimerRef.current = setTimeout(() => setAttachmentNote(null), 5000)
-        }
+        showNote(problem)
     }
 
     const removeAttachment = (index: number) => {
@@ -423,6 +444,28 @@ export const usePromptInputController = ({
         applyPrefill()
         return onHomePrefill(applyPrefill)
     }, [acceptPrefill, handleInputChange])
+
+    // the chips of a Home prompt follow its text: gone with "New session", back with a prompt
+    // that was refused (HomeHero does the same with the text)
+    useEffect(() => {
+        if (!acceptPrefill) return
+        const clear = () => setMentions(NO_MENTIONS)
+        window.addEventListener('december:new-session', clear)
+        const stopRestore = onRestoreHomePrompt(({ prompt, sessionIds }) => {
+            const { sessions, secrets } = splitMentions(prompt, { fromBox: true })
+            setMentions({
+                sessions: sessions.flatMap((label, index) => {
+                    const id = sessionIds[index]
+                    return id ? [{ id, label }] : []
+                }),
+                secrets,
+            })
+        })
+        return () => {
+            window.removeEventListener('december:new-session', clear)
+            stopRestore()
+        }
+    }, [acceptPrefill, setMentions])
 
     // a picture from the Computer's Select area (RC12-A): a file chip and its words, after
     // what is typed. refs, so the listener stays while the text changes
@@ -788,28 +831,51 @@ export const usePromptInputController = ({
         })
     }
 
-    /** swaps the "@word" being typed for the mention, or adds the mention at the end */
-    const insertMention = (pattern: RegExp, mention: string) => {
-        const text = input || ''
-        const next = pattern.test(text)
-            ? text.replace(pattern, mention)
-            : `${text}${text && !/\s$/.test(text) ? ' ' : ''}${mention}`
-        handleInputChange(next)
-        textareaRef.current?.focus()
+    /** takes the "@sessions:word" being typed out of the text: the pick is a chip */
+    const dropTypedMention = (pattern: RegExp) => {
+        const before = textBeforeCursor.replace(pattern, '')
+        if (before === textBeforeCursor) {
+            textareaRef.current?.focus()
+            return
+        }
+        setInputAt(before + input.slice(currentCursor), before.length)
     }
 
-    const handleSelectSession = (session: any) => {
-        const label = session.title || session.id
-        insertMention(/@sessions?:[^\s]*$/, `@session:${label} `)
-        setMentionedSessions((prev) =>
-            prev.some((item) => item.id === session.id)
-                ? prev
-                : [...prev, { id: session.id, label }]
-        )
+    const handleSelectSession = (session: { id: string; title?: string | null }) => {
+        dropTypedMention(/@sessions?:[^\s]*$/)
+        if (mentions.sessions.some((item) => item.id === session.id)) return
+        if (mentions.sessions.length >= MAX_SESSION_MENTIONS) {
+            showNote(`Up to ${MAX_SESSION_MENTIONS} sessions for each prompt.`)
+            return
+        }
+        // one line: the title is a line of the sent message
+        const label = session.title?.replace(/\s+/g, ' ').trim() || 'Untitled session'
+        setMentions({ ...mentions, sessions: [...mentions.sessions, { id: session.id, label }] })
     }
 
-    const handleSelectSecret = (secret: any) => {
-        insertMention(/@secrets?:[^\s]*$/, `@secret:${secret.name} `)
+    const handleSelectSecret = (secret: { name: string }) => {
+        dropTypedMention(/@secrets?:[^\s]*$/)
+        if (mentions.secrets.includes(secret.name)) return
+        setMentions({ ...mentions, secrets: [...mentions.secrets, secret.name] })
+    }
+
+    const removeSession = (id: string) =>
+        setMentions({
+            ...mentions,
+            sessions: mentions.sessions.filter((item) => item.id !== id),
+        })
+
+    const removeSecret = (name: string) =>
+        setMentions({ ...mentions, secrets: mentions.secrets.filter((item) => item !== name) })
+
+    /** Backspace on an empty box: removes the last one. false when there is none */
+    const popMention = (): boolean => {
+        const secret = mentions.secrets.at(-1)
+        const session = mentions.sessions.at(-1)
+        if (secret) removeSecret(secret)
+        else if (session) removeSession(session.id)
+        else return false
+        return true
     }
 
     // the lists open from the text before the caret, so a picked "@secrets:" (or repos:,
@@ -855,7 +921,9 @@ export const usePromptInputController = ({
             const rewrite = command?.rewrite
             const text = rewrite?.prompt ?? (input || '')
 
-            if ((!text.trim() && selectedRepos.length === 0) || isLoading) return
+            const hasContent =
+                Boolean(text.trim()) || selectedRepos.length > 0 || hasMentions(mentions)
+            if (!hasContent || isLoading) return
             // a send that still stores its files is not sent twice
             if (isUploadingRef.current) return
 
@@ -883,6 +951,12 @@ export const usePromptInputController = ({
                     repoUrl = urlMatch[0]
                 }
             }
+
+            // the chips go as lines after the text, for the agent and for the chat
+            finalPrompt = withMentions(finalPrompt, {
+                sessions: mentions.sessions.map((item) => item.label),
+                secrets: mentions.secrets,
+            })
 
             // only clear forms (S6): @branch:x and the issue whose chip shows
             const typedBranch = parsePromptRefs(text).branch
@@ -913,10 +987,7 @@ export const usePromptInputController = ({
                         disabledMcps: sessionSwitches.mcpsOff,
                     }
                   : {}
-            // a mention whose text was deleted from the box is not sent
-            const sessionMentions = mentionedSessions
-                .filter((item) => text.includes(`@session:${item.label}`))
-                .map((item) => item.id)
+            const sessionMentions = mentions.sessions.map((item) => item.id)
             const submitOptions: PromptInputSubmitOptions = {
                 repoUrl,
                 branch,
@@ -944,7 +1015,7 @@ export const usePromptInputController = ({
                 onChange?.('')
                 setSelectedRepos([])
                 setSelectedBranch('')
-                setMentionedSessions([])
+                setMentions(NO_MENTIONS)
                 slash.clearChips()
                 // a new session starts from the saved configuration. a running session keeps its own
                 if (isNewSession) usePromptConfig.getState().reset()
@@ -1055,7 +1126,8 @@ export const usePromptInputController = ({
         }
 
         if (event.key === 'Backspace' && !input) {
-            // chips go first (they sit after the repos), then the repos
+            // the last chip goes first: sessions and secrets, commands, then the repos
+            if (popMention()) return
             if (slash.popChip()) return
             if (selectedRepos.length > 0) {
                 setSelectedRepos((prev) => prev.slice(0, -1))
@@ -1101,6 +1173,11 @@ export const usePromptInputController = ({
     }, [])
 
     return {
+        /** there is something to send. the repository alone keeps the Send button grey */
+        hasInput: Boolean(input?.trim()) || hasMentions(mentions),
+        mentions,
+        removeSession,
+        removeSecret,
         input,
         textareaRef,
         dropdownRef,

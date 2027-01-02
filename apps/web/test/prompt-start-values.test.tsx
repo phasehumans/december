@@ -291,19 +291,47 @@ describe('the prompt box of an open session', () => {
         expect(usePromptConfig.getState().mcpsOff).toEqual([])
     })
 
-    it('sends the ids of the sessions mentioned, but not one deleted from the text', () => {
+    it('sends the sessions and secrets of the chips, but not one that was removed', () => {
         const onSubmit = mock((_prompt: string, _options?: any) => {})
         const { result } = openSession(onSubmit)
 
         act(() => result.current.handleSelectSession({ id: 'session-2', title: 'login fix' }))
         act(() => result.current.handleSelectSession({ id: 'session-3', title: 'old api' }))
-        expect(result.current.input).toBe('@session:login fix @session:old api ')
+        act(() => result.current.handleSelectSecret({ name: 'STRIPE_KEY' }))
+        // the same pick again adds no second chip
+        act(() => result.current.handleSelectSecret({ name: 'STRIPE_KEY' }))
+        expect(result.current.input).toBe('')
+        act(() => result.current.removeSession('session-3'))
 
-        send(result, '@session:login fix continue from it')
+        send(result, 'continue from it')
+        expect(onSubmit.mock.calls[0][0]).toBe(
+            'continue from it\n\n@session:login fix\n@secret:STRIPE_KEY'
+        )
         expect(onSubmit.mock.calls[0][1].runConfig.sessionMentions).toEqual(['session-2'])
 
-        // the mentions are cleared after a send
+        // the chips are cleared after a send
         send(result, 'and one more thing')
+        expect(onSubmit.mock.calls[1][0]).toBe('and one more thing')
         expect(onSubmit.mock.calls[1][1].runConfig.sessionMentions).toBeUndefined()
+    })
+
+    it('sends a chip with no text', () => {
+        const onSubmit = mock((_prompt: string, _options?: any) => {})
+        const { result } = openSession(onSubmit)
+        expect(result.current.hasInput).toBe(false)
+        act(() => result.current.handleSelectSecret({ name: 'STRIPE_KEY' }))
+        expect(result.current.hasInput).toBe(true)
+        act(() => result.current.handleSubmit())
+        expect(onSubmit.mock.calls[0][0]).toBe('@secret:STRIPE_KEY')
+        expect(result.current.hasInput).toBe(false)
+    })
+
+    it('takes three sessions, as the server does', () => {
+        const { result } = openSession(mock(() => {}))
+        for (const id of ['a', 'b', 'c', 'd']) {
+            act(() => result.current.handleSelectSession({ id, title: id }))
+        }
+        expect(result.current.mentions.sessions.map((item) => item.id)).toEqual(['a', 'b', 'c'])
+        expect(result.current.attachmentNote).toBe('Up to 3 sessions for each prompt.')
     })
 })

@@ -672,7 +672,7 @@ export const PromptFooter: React.FC<PromptFooterProps> = ({
                                               if (item.side) setSheetItemId(item.id)
                                               else item.onPick?.()
                                           }}
-                                          className="flex items-center gap-3 px-3 rounded-[10px] text-left font-medium text-[#D6D5D4] outline-none w-full active:bg-[#242424]"
+                                          className="flex items-center gap-3 px-3 rounded-[10px] text-left text-[#D6D5D4] outline-none w-full active:bg-[#242424]"
                                       >
                                           <span
                                               className={cn(

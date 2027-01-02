@@ -25,7 +25,7 @@ const tabClass = (isActive: boolean) =>
     cn(
         'group inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[12px] font-normal transition-colors outline-none select-none relative cursor-pointer border-none shrink-0 w-auto',
         isActive
-            ? 'bg-[#262626] text-white shadow-none font-medium'
+            ? 'bg-[#262626] text-white shadow-none'
             : 'bg-transparent text-[#91908F] hover:text-[#EDEDED] hover:bg-white/[0.04] active:bg-white/[0.04]'
     )
 
@@ -104,7 +104,7 @@ export const MobileWorkspaceTabBar: React.FC<{
                                     <span
                                         data-testid={`mobile-tab-count-${id}`}
                                         className={cn(
-                                            'font-mono text-[11px] font-medium shrink-0',
+                                            'font-mono text-[11px] shrink-0',
                                             isActive ? 'text-[#B9B8B6]' : 'text-[#8E8D8C]'
                                         )}
                                     >

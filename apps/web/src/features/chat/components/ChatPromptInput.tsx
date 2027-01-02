@@ -5,6 +5,7 @@ import React, { useRef, useEffect } from 'react'
 import type { ChatPromptInputProps } from '@/features/chat/types'
 
 import { attachmentKey, attachmentLabel } from '@/features/chat/lib/promptRequest'
+import { MentionChips } from '@/features/home/components/MentionChips'
 import { SessionMentionMenu } from '@/features/home/components/SessionMentionMenu'
 import { usePromptInputController } from '@/features/home/hooks/usePromptInputController'
 import { saveSessionSwitches, usePromptConfig } from '@/features/home/promptConfig'
@@ -31,6 +32,10 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
     const prevGeneratingRef = useRef(isGenerating)
 
     const {
+        hasInput,
+        mentions,
+        removeSession,
+        removeSecret,
         input,
         textareaRef,
         dropdownRef,
@@ -81,7 +86,7 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
         // the options carry the speed, plan first and the picked skills to the socket
         // the prompt is the text of the box, without a leading "/plan" or "/<skill>"
         onSubmit: (prompt, options) => {
-            if (value.trim()) onSubmit(options, prompt)
+            if (prompt.trim()) onSubmit(options, prompt)
         },
         isAuthenticated,
         onOpenAuth,
@@ -92,6 +97,8 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
         initialModel: props.selectedModel,
         initialProvider: props.selectedProvider,
         onModelChange: props.onModelChange,
+        mentions: props.mentions,
+        onMentionsChange: props.onMentionsChange,
     })
 
     // the plugin and MCP switches saved on this session, for the + menu lists. the same
@@ -178,7 +185,10 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
                 )}
             >
                 <div className="pt-[12px] pl-5 pr-5 pb-1 min-h-[64px] relative">
-                    {(slash.chips.length > 0 || attachments.length > 0) && (
+                    {(slash.chips.length > 0 ||
+                        attachments.length > 0 ||
+                        mentions.sessions.length > 0 ||
+                        mentions.secrets.length > 0) && (
                         <div className="flex flex-wrap items-center gap-1.5 mb-1">
                             {attachments.map((file, index) => (
                                 <div
@@ -220,6 +230,12 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
                                     </button>
                                 </div>
                             ))}
+                            <MentionChips
+                                sessions={mentions.sessions}
+                                secrets={mentions.secrets}
+                                onRemoveSession={removeSession}
+                                onRemoveSecret={removeSecret}
+                            />
                         </div>
                     )}
                     <textarea
@@ -363,7 +379,7 @@ export const ChatPromptInput: React.FC<Partial<ChatPromptInputProps> & Record<st
                     onUpload={props.onUpload || (() => {})}
                     onFiles={addAttachments}
                     onSubmit={() => handleSubmit()}
-                    hasInput={!!input?.trim()}
+                    hasInput={hasInput}
                     isLoading={!!isApplyingEdit || !!props.isGenerating || !!props.isLoading}
                     sendWhileLoading
                     onStop={props.onStop}

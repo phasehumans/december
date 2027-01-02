@@ -84,4 +84,25 @@ describe('chat draft', () => {
         expect(box()).toBe('')
         close()
     })
+
+    test('the session and secret chips are kept with the text', () => {
+        const chips = { sessions: [{ id: 's2', label: 'login fix' }], secrets: ['STRIPE_KEY'] }
+        // picked before the new session has an id, and with no text
+        useChatDraft.getState().setMentions(chips)
+        let close = openChatDraft('a')
+        expect(useChatDraft.getState().mentions).toEqual(chips)
+        close()
+        expect(useChatDraft.getState().mentions).toEqual({ sessions: [], secrets: [] })
+
+        close = openChatDraft('b')
+        expect(useChatDraft.getState().mentions).toEqual({ sessions: [], secrets: [] })
+        close()
+
+        close = openChatDraft('a')
+        expect(useChatDraft.getState().mentions).toEqual(chips)
+        // sent: they do not come back
+        useChatDraft.getState().setMentions({ sessions: [], secrets: [] })
+        close()
+        expect(localStorage.getItem('december:chat-drafts')).toBe('[]')
+    })
 })

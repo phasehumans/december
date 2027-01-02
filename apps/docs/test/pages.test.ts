@@ -484,16 +484,16 @@ describe('apps/docs page content & layout tests', () => {
                 html.indexOf('Read how December works')
             )
             expect(names).not.toMatch(/>(npm registry|View evaluation report|GitHub)</)
-            // L11: a small link is in the darker blue and turns black on hover
-            expect(html).toMatch(/text-\[#0066f5\] group-hover:text-\[#090a0f\][^"]*">\s*v\d/)
+            // L11: a small link is in the brand blue and turns black on hover
+            expect(html).toMatch(/text-\[#87b2f4\] group-hover:text-\[#090a0f\][^"]*">\s*v\d/)
             // no link of the page is in the light brand blue: it is too light for text
             expect(html).not.toMatch(/<a [^>]*class="[^"]*(?<![:\w-])text-\[#87b2f4\]/)
-            // L24: the status dot keeps its space before it has a colour, and "@chetan" turns
-            // darker on hover like the other footer links
+            // L24: the status dot keeps its space before it has a colour. "@chetan" turns to the
+            // one brand blue on hover (1 Jan 2027)
             const footerHtml = html.slice(html.indexOf('<footer'))
             expect(footerHtml.match(/footer-status-dot invisible/g)?.length).toBe(2)
             expect(footerHtml).not.toContain('footer-status-dot hidden')
-            expect(footerHtml).not.toMatch(/hover:text-\[#87b2f4\][^>]*>@chetan/)
+            expect(footerHtml).toMatch(/hover:text-\[#87b2f4\][^>]*>@chetan/)
             const footer = readFileSync(join(__dirname, '../src/components/Footer.astro'), 'utf-8')
             expect(footer).toContain("dot.classList.remove('invisible')")
         })
@@ -643,6 +643,17 @@ describe('apps/docs page content & layout tests', () => {
             // the week is much less than the month, so the page has no weekly number
             expect(html).not.toContain('Weekly downloads')
             expect(html).not.toContain('times a week')
+        })
+
+        it('links the Adoption card to npm, and the Community card has no Star (2 Jan 2027)', () => {
+            const html = getLandingHtml()
+            expect(html).toMatch(
+                /<a href="https:\/\/www\.npmjs\.com\/package\/@trydecember\/cli"[^>]*class="group\/npm /
+            )
+            const start = html.indexOf('>Adoption<')
+            expect(html.slice(start, html.indexOf('>Benchmarks<', start))).toContain('View on npm')
+            const community = html.indexOf('>Community<')
+            expect(html.slice(community, html.indexOf('</a>', community))).not.toMatch(/\bStar\b/)
         })
 
         it('writes counts in a short form and rounds them down', () => {

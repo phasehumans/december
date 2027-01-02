@@ -167,7 +167,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                     <Tooltip content="Double-click to edit tag" position="bottom">
                         <span
                             onDoubleClick={() => setIsTagModalOpen(true)}
-                            className="px-2 py-0.5 rounded-md text-[11px] font-mono font-medium text-[#949494] bg-[#262626] border-none shrink-0 select-none cursor-pointer hover:text-white hover:bg-[#303030] active:bg-[#303030] transition-colors"
+                            className="px-2 py-0.5 rounded-md text-[11px] font-mono text-[#949494] bg-[#262626] border-none shrink-0 select-none cursor-pointer hover:text-white hover:bg-[#303030] active:bg-[#303030] transition-colors"
                         >
                             {sessionTag}
                         </span>
@@ -177,7 +177,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                         <button
                             type="button"
                             onClick={() => setIsTagModalOpen(true)}
-                            className="text-[11px] font-mono font-medium text-[#7B7A79] hover:text-[#949494] hover:bg-[#242323] active:bg-[#242323] px-1.5 py-0.5 rounded-md transition-colors cursor-pointer"
+                            className="text-[11px] font-mono text-[#7B7A79] hover:text-[#949494] hover:bg-[#242323] active:bg-[#242323] px-1.5 py-0.5 rounded-md transition-colors cursor-pointer"
                         >
                             + tag
                         </button>

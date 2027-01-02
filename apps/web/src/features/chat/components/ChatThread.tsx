@@ -67,12 +67,16 @@ const STOP_RETRY_MS = 15_000
 const DraftPromptInput: React.FC<React.ComponentProps<typeof ChatPromptInput>> = (props) => {
     const draft = useChatDraft((s) => s.draft)
     const setDraft = useChatDraft((s) => s.setDraft)
+    const mentions = useChatDraft((s) => s.mentions)
+    const setMentions = useChatDraft((s) => s.setMentions)
     const isControlled = props.value !== undefined
     return (
         <ChatPromptInput
             {...props}
             value={isControlled ? props.value : draft}
             onChange={isControlled ? props.onChange : setDraft}
+            mentions={mentions}
+            onMentionsChange={setMentions}
         />
     )
 }

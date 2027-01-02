@@ -1,6 +1,7 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
 import InstallCommand from '../components/InstallCommand.astro';
+import LinkArrow from '../components/LinkArrow.astro';
 import SectionDivider from '../components/SectionDivider.astro';
 import TerminalWindowMock from '../components/TerminalWindowMock.astro';
 import WebWindowMock from '../components/WebWindowMock.astro';
@@ -396,7 +397,12 @@ const pricingPlans = [
            takes the rest. -->
       <div class:list={['grid grid-cols-1 lg:grid-cols-12 gap-4', hasBenchmarkScores && 'lg:grid-rows-[auto_1fr]']}>
         <!-- Card 1: Adoption & Downloads (5 cols) -->
-        <div class="lg:col-span-5 p-4 sm:p-5 border border-[#e2e8f0] bg-white">
+        <a
+          href="https://www.npmjs.com/package/@trydecember/cli"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="group/npm block lg:col-span-5 p-4 sm:p-5 border border-[#e2e8f0] bg-white hover:border-[#87b2f4] hover:shadow-xs transition-all"
+        >
           <div class="flex items-center justify-between font-mono text-xs text-[#090a0f] font-medium mb-3">
             <div class="flex items-center gap-1.5">
               <span class="text-[#87b2f4] font-semibold">01</span>
@@ -421,7 +427,17 @@ const pricingPlans = [
               </div>
             ))}
           </div>
-        </div>
+          <div class="mt-4 flex items-center justify-between gap-4 font-mono text-xs text-[#090a0f]">
+            <span class="inline-flex items-center gap-2 whitespace-nowrap">
+              <svg class="w-4 h-4" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M0 0v16h16V0H0zm13 13h-2.5V5.5H8V13H3V3h10v10z" /></svg>
+              @trydecember/cli
+            </span>
+            <span class="inline-flex items-center gap-1 whitespace-nowrap group-hover/npm:text-[#87b2f4] transition-colors">
+              View on npm
+              <LinkArrow class="-mr-[3px]" />
+            </span>
+          </div>
+        </a>
 
         <!-- Card 2: Benchmarks (7 cols). Sample numbers until the first full run (issue #499) -->
         <div class:list={['lg:col-span-7 p-4 sm:p-5 border border-[#e2e8f0] bg-white flex flex-col', hasBenchmarkScores && 'lg:row-span-2']}>
@@ -479,16 +495,12 @@ const pricingPlans = [
             <li class="flex items-start gap-2"><svg class="w-3 h-3 mt-[7px] shrink-0 text-[#94a3b8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg><span>Open an issue or send a pull request.</span></li>
           </ul>
 
-          <div class="mt-auto pt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 font-mono text-xs">
-            <span class="inline-flex items-center gap-2 whitespace-nowrap text-[#090a0f]">
+          <div class="mt-auto pt-4 font-mono text-xs">
+            <span class="inline-flex items-center gap-2 whitespace-nowrap text-[#090a0f] group-hover/github:text-[#87b2f4] transition-colors">
               <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.4-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" />
               </svg>
               phasehumans/december
-            </span>
-            <span class="inline-flex items-center gap-1.5 whitespace-nowrap font-medium text-[#090a0f] group-hover/github:text-[#87b2f4] transition-colors">
-              <svg class="w-3 h-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.5l-5.87 3.08 1.12-6.54L2.5 9.41l6.56-.95z" /></svg>
-              Star
             </span>
           </div>
         </a>

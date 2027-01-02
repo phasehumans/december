@@ -50,6 +50,11 @@ const LOADER_SIZE = 48
  * which a circle of 192 dp shows. Chrome takes the maskable icon that fits the size it needs: at
  * most 332 px for the home screen, 384 px or more for the start screen. So the home screen gets
  * the 360 px file, and the start screen this one: the mark of the loader at the size of the loader.
+ *
+ * An installed app keeps the start picture it was installed with. Chrome looks for a new one only
+ * when the home screen icon also changed (WebApkUpdateManager, read 2 Jan 2027), and updates only
+ * while the phone charges on Wi-Fi with the app closed. So a change to the start picture alone
+ * reaches new installs only: change app-icon-maskable-360.png with it, under a new file name.
  */
 const START_SIZE = 1024
 const START_SHOWN_AT = 288

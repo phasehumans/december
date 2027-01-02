@@ -546,7 +546,7 @@ export const ChangesWorkspace: React.FC<{
                 data-testid="changes-totals"
                 className="relative h-9 shrink-0 flex items-center gap-2.5 px-3.5 bg-[var(--ws-bg,#191919)] text-[12px] text-[#8E8D8C] select-none whitespace-nowrap"
             >
-                <span className="font-medium text-[#EDEDEF]">
+                <span className="text-[#EDEDEF]">
                     {fileDiffs.length} {fileDiffs.length === 1 ? 'file' : 'files'}
                 </span>
                 <span className="font-mono text-ok">+{totals.additions}</span>

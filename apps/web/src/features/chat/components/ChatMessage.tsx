@@ -8,8 +8,9 @@ import {
     CopyButton,
     fullTime,
 } from '@/features/chat/components/ChatActions'
+import { MessageChips } from '@/features/chat/components/MessageChips'
 import { ReviewCard } from '@/features/chat/components/ReviewCard'
-import { attachmentLabel } from '@/features/chat/lib/promptRequest'
+import { splitMentions } from '@/features/chat/lib/promptMentions'
 import { cn } from '@/shared/lib/utils'
 
 /**
@@ -24,6 +25,8 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
     createdAt,
 }) => {
     const time = clockTime(createdAt)
+    // the sessions and secrets sent with it are lines at the end: they show as chips
+    const { text, sessions, secrets } = React.useMemo(() => splitMentions(content), [content])
     const bubbleRef = React.useRef<HTMLDivElement | null>(null)
     const [expanded, setExpanded] = React.useState(false)
     const [long, setLong] = React.useState(false)
@@ -54,7 +57,7 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
                 <div className="bg-[#1B1B1B] px-4 py-2.5 rounded-xl text-[14px] leading-relaxed text-[#EDEDED] selection:bg-white/[0.18] max-w-[95%] break-words whitespace-pre-wrap border-none">
                     {/* the clamp is on the text, not the bubble: its padding must not show a 7th line */}
                     <div ref={bubbleRef} className={cn(!expanded && 'line-clamp-6')}>
-                        {content}
+                        {text}
                     </div>
                 </div>
             )}
@@ -68,22 +71,10 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
                     {expanded ? 'Show less' : 'Show more'}
                 </button>
             )}
-            {attachments && attachments.length > 0 && (
-                // the files sent with this message, in the chip style of the prompt box
-                <div className="flex flex-wrap justify-end gap-1.5 max-w-[95%]">
-                    {attachments.map((file, fileIndex) => (
-                        <span
-                            key={file.id ?? `${file.name}-${fileIndex}`}
-                            className="bg-[#2A2928] text-[#E8E8E8] text-[12.5px] font-medium leading-relaxed px-2 py-0.5 rounded-[6px] truncate max-w-[220px]"
-                        >
-                            {attachmentLabel(file.name)}
-                        </span>
-                    ))}
-                </div>
-            )}
+            <MessageChips files={attachments} sessions={sessions} secrets={secrets} />
             {/* HV2-B: the time and Copy, while the mouse is on the message. the row hangs in
                 the gap under the message, so the chat does not grow */}
-            {!review && content.trim() && (
+            {!review && text.trim() && (
                 <div
                     data-testid="message-actions"
                     className={cn(actionsRowClass(false, true), 'absolute right-0 top-full z-[1]')}
@@ -93,7 +84,7 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
                             {time}
                         </span>
                     )}
-                    <CopyButton getText={() => content} label="Copy message" />
+                    <CopyButton getText={() => text} label="Copy message" />
                 </div>
             )}
         </div>

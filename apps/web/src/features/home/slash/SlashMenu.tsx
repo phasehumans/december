@@ -126,7 +126,7 @@ export const SlashMenu: React.FC<SlashMenuProps> = ({ menu, anchorRef, placement
                 // phones: under the whole box (M2-A)
                 side === 'top'
                     ? 'bottom-[calc(100%+8px)]'
-                    : 'top-[48px] max-md:top-[calc(100%+8px)]'
+                    : 'top-[var(--prompt-menu-top,48px)] max-md:top-[calc(100%+8px)]'
             )}
             // short on room (a phone keyboard): the lists inside shrink and scroll
             style={place ? { maxHeight: place.maxHeight } : undefined}

@@ -4,10 +4,11 @@ import React from 'react'
 import type { PromptInputProps } from '@/features/home/types'
 
 import { attachmentKey } from '@/features/chat/lib/promptRequest'
+import { MentionChips } from '@/features/home/components/MentionChips'
 import { SessionMentionMenu } from '@/features/home/components/SessionMentionMenu'
 import { markGithubConnectStarted } from '@/features/home/githubConnected'
+import { usePromptChipsRow } from '@/features/home/hooks/usePromptChipsRow'
 import { usePromptInputController } from '@/features/home/hooks/usePromptInputController'
-import { nextTextBelow, textWraps } from '@/features/home/lib/promptRefs'
 import { SlashHelpPanel, SlashMenu } from '@/features/home/slash/SlashMenu'
 import { repoKey } from '@/features/profile/hooks/useConnectedRepos'
 import { menuRowClass, sessionMenuPanelClass } from '@/features/sessions/components/SessionMenu'
@@ -46,6 +47,10 @@ export const PromptInput: React.FC<
 }) => {
     const isPhone = useIsPhone()
     const {
+        hasInput,
+        mentions,
+        removeSession,
+        removeSecret,
         input,
         textareaRef,
         dropdownRef,
@@ -118,20 +123,19 @@ export const PromptInput: React.FC<
         onModelChange,
     })
 
-    // a long prompt takes a row of its own below the chips (see promptTextRow)
     const hasChips =
         selectedRepos.length > 0 ||
         Boolean(issueChip) ||
         slash.chips.length > 0 ||
-        attachments.length > 0
-    const [textBelow, setTextBelow] = React.useState(false)
-    React.useLayoutEffect(() => {
-        const field = textareaRef.current
-        if (!field) return
-        setTextBelow((below) =>
-            nextTextBelow({ below, hasChips, input, wraps: () => textWraps(field, input) })
-        )
-    }, [input, hasChips, textareaRef])
+        attachments.length > 0 ||
+        mentions.sessions.length > 0 ||
+        mentions.secrets.length > 0
+    const chipsRowRef = usePromptChipsRow({
+        textareaRef,
+        hasChips,
+        repo: selectedRepos.map(repoKey).join(),
+        branch: selectedBranch,
+    })
 
     return (
         <div
@@ -148,156 +152,183 @@ export const PromptInput: React.FC<
       `}
             >
                 <div
-                    className={`flex flex-wrap items-start w-full relative rounded-t-[16px] overflow-visible ${minimized ? 'py-3 pl-5 pr-12 min-h-[48px]' : 'pt-[12px] pl-5 pr-12 pb-1 min-h-[80px] text-[14px]'}`}
+                    className={`w-full relative rounded-t-[16px] ${minimized ? 'py-3 px-5 min-h-[48px]' : 'pt-[12px] px-5 pb-1 min-h-[80px] text-[14px]'}`}
                 >
-                    {selectedRepos.map((repo, idx) => (
+                    {/* the chips have a row of their own, so the text never moves while it is typed */}
+                    {hasChips && (
                         <div
-                            key={idx}
-                            className="flex items-center gap-1.5 text-[#E8E8E8] font-sans text-xs font-medium mr-1.5 mb-1 bg-[#2A2928] px-2 py-0.5 rounded-[6px] animate-chat-row-in"
+                            ref={chipsRowRef}
+                            className="group/chips flex flex-wrap items-center gap-x-1.5 gap-y-1 mb-1"
                         >
-                            <Icons.Github className="w-3.5 h-3.5 text-white" />
-                            <span className="text-[12.5px] leading-relaxed">
-                                {repo.owner.login}/{repo.name}
-                            </span>
-                            <button
-                                type="button"
-                                onClick={(e) => {
-                                    e.stopPropagation()
-                                    handleRemoveRepo(idx)
-                                }}
-                                className="relative tap-area text-[#8F8E8D] hover:text-white transition-colors ml-0.5"
-                                title="Remove repository"
-                            >
-                                <Icons.X className="w-3 h-3" />
-                            </button>
-                        </div>
-                    ))}
+                            {selectedRepos.map((repo, idx) => (
+                                <div
+                                    key={idx}
+                                    className="flex min-w-0 max-w-full items-center gap-1.5 text-[#E8E8E8] font-sans text-xs font-medium bg-[#2A2928] px-2 py-0.5 rounded-[6px] animate-chat-row-in"
+                                >
+                                    <Icons.Github className="w-3.5 h-3.5 shrink-0 text-white" />
+                                    <span
+                                        data-repo-name
+                                        title={`${repo.owner.login}/${repo.name}`}
+                                        className="text-[12.5px] leading-relaxed truncate"
+                                    >
+                                        <span className="group-data-[short-repo]/chips:hidden">
+                                            {repo.owner.login}/
+                                        </span>
+                                        {repo.name}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={(e) => {
+                                            e.stopPropagation()
+                                            handleRemoveRepo(idx)
+                                        }}
+                                        className="relative tap-area text-[#8F8E8D] hover:text-white transition-colors ml-0.5"
+                                        title="Remove repository"
+                                    >
+                                        <Icons.X className="w-3 h-3" />
+                                    </button>
+                                </div>
+                            ))}
 
-                    {selectedRepos.length > 0 && (
-                        <div className="flex items-center gap-1.5 bg-[#2A2928] text-[#E8E8E8] font-sans text-xs font-medium mr-1.5 mb-1 px-2 py-0.5 rounded-[6px] animate-chat-row-in">
-                            <GitBranch className="w-3.5 h-3.5 text-[#8F8E8D]" />
-                            <input
-                                type="text"
-                                aria-label="Target branch"
-                                value={selectedBranch}
-                                onChange={(e) => setSelectedBranch(e.target.value)}
-                                placeholder="default branch"
-                                // as wide as the name: a fixed width left empty space after "main"
-                                style={{
-                                    width: `${Math.min(Math.max(selectedBranch.length || 14, 4), 28) + 1}ch`,
-                                }}
-                                // one line of the repository chip beside it, so the two chips are as tall
-                                className="h-[calc(12.5px*1.625)] bg-transparent text-[12px] text-[#EDEDEF] focus:outline-none max-w-[45vw] placeholder-[#8F8E8D]"
+                            {selectedRepos.length > 0 && (
+                                <div
+                                    data-branch-chip
+                                    className="flex min-w-0 max-w-full items-center gap-1.5 bg-[#2A2928] text-[#E8E8E8] font-sans text-xs font-medium px-2 py-0.5 rounded-[6px] animate-chat-row-in"
+                                >
+                                    <GitBranch className="w-3.5 h-3.5 shrink-0 text-[#8F8E8D]" />
+                                    <input
+                                        type="text"
+                                        aria-label="Target branch"
+                                        value={selectedBranch}
+                                        onChange={(e) => setSelectedBranch(e.target.value)}
+                                        placeholder="default branch"
+                                        // as wide as the name. a browser without field-sizing gets a
+                                        // width from the number of letters, a little wider than the name
+                                        style={
+                                            {
+                                                '--branch-width': `${Math.min(Math.max(selectedBranch.length || 14, 4), 28) + 1}ch`,
+                                            } as React.CSSProperties
+                                        }
+                                        // one line of the repository chip beside it, so the two chips are as tall
+                                        className="w-[var(--branch-width)] [field-sizing:content] supports-[field-sizing:content]:w-auto min-w-0 h-[calc(12.5px*1.625)] bg-transparent text-[12px] text-[#EDEDEF] focus:outline-none max-w-[45vw] placeholder-[#8F8E8D]"
+                                    />
+                                </div>
+                            )}
+
+                            {issueChip && (
+                                <div className="flex items-center gap-1.5 text-[#E8E8E8] font-sans text-xs font-medium bg-[#2A2928] px-2 py-0.5 rounded-[6px] animate-chat-row-in">
+                                    <span
+                                        className="text-[12.5px] leading-relaxed"
+                                        title={issueChip.url}
+                                    >
+                                        {issueChip.label}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={(e) => {
+                                            e.stopPropagation()
+                                            dismissIssue()
+                                        }}
+                                        className="relative tap-area text-[#8F8E8D] hover:text-white transition-colors ml-0.5"
+                                        aria-label={`Remove ${issueChip.label}`}
+                                    >
+                                        <Icons.X className="w-3 h-3" />
+                                    </button>
+                                </div>
+                            )}
+
+                            {slash.chips.map((chip) => (
+                                <div
+                                    key={chip.id}
+                                    className="flex items-center gap-1.5 text-[#E8E8E8] font-sans text-xs font-medium bg-[#2A2928] px-2 py-0.5 rounded-[6px] animate-chat-row-in"
+                                >
+                                    <span className="text-[12.5px] leading-relaxed">
+                                        {chip.label}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={(e) => {
+                                            e.stopPropagation()
+                                            slash.removeChip(chip.id)
+                                        }}
+                                        className="relative tap-area text-[#8F8E8D] hover:text-white transition-colors ml-0.5"
+                                        aria-label={`Remove ${chip.label}`}
+                                    >
+                                        <Icons.X className="w-3 h-3" />
+                                    </button>
+                                </div>
+                            ))}
+
+                            {attachments.map((file, index) => (
+                                <div
+                                    key={attachmentKey(file)}
+                                    // the file the server refused shows in the error colour
+                                    {...(file === refusedAttachment
+                                        ? { 'data-refused': 'true' }
+                                        : {})}
+                                    className={`flex items-center gap-1.5 font-sans text-xs font-medium bg-[#2A2928] px-2 py-0.5 rounded-[6px] max-w-full animate-chat-row-in ${file === refusedAttachment ? 'text-[#F87171]' : 'text-[#E8E8E8]'}`}
+                                >
+                                    <span className="text-[12.5px] leading-relaxed truncate max-w-[180px]">
+                                        {file.name}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={(e) => {
+                                            e.stopPropagation()
+                                            removeAttachment(index)
+                                        }}
+                                        className="relative tap-area text-[#8F8E8D] hover:text-white transition-colors ml-0.5"
+                                        aria-label={`Remove ${file.name}`}
+                                    >
+                                        <Icons.X className="w-3 h-3" />
+                                    </button>
+                                </div>
+                            ))}
+
+                            <MentionChips
+                                sessions={mentions.sessions}
+                                secrets={mentions.secrets}
+                                onRemoveSession={removeSession}
+                                onRemoveSecret={removeSecret}
                             />
                         </div>
                     )}
-
-                    {issueChip && (
-                        <div className="flex items-center gap-1.5 text-[#E8E8E8] font-sans text-xs font-medium mr-1.5 mb-1 bg-[#2A2928] px-2 py-0.5 rounded-[6px] animate-chat-row-in">
-                            <span className="text-[12.5px] leading-relaxed" title={issueChip.url}>
-                                {issueChip.label}
-                            </span>
-                            <button
-                                type="button"
-                                onClick={(e) => {
-                                    e.stopPropagation()
-                                    dismissIssue()
-                                }}
-                                className="relative tap-area text-[#8F8E8D] hover:text-white transition-colors ml-0.5"
-                                aria-label={`Remove ${issueChip.label}`}
-                            >
-                                <Icons.X className="w-3 h-3" />
-                            </button>
-                        </div>
-                    )}
-
-                    {slash.chips.map((chip) => (
-                        <div
-                            key={chip.id}
-                            className="flex items-center gap-1.5 text-[#E8E8E8] font-sans text-xs font-medium mr-1.5 mb-1 bg-[#2A2928] px-2 py-0.5 rounded-[6px] animate-chat-row-in"
-                        >
-                            <span className="text-[12.5px] leading-relaxed">{chip.label}</span>
-                            <button
-                                type="button"
-                                onClick={(e) => {
-                                    e.stopPropagation()
-                                    slash.removeChip(chip.id)
-                                }}
-                                className="relative tap-area text-[#8F8E8D] hover:text-white transition-colors ml-0.5"
-                                aria-label={`Remove ${chip.label}`}
-                            >
-                                <Icons.X className="w-3 h-3" />
-                            </button>
-                        </div>
-                    ))}
-
-                    {attachments.map((file, index) => (
-                        <div
-                            key={attachmentKey(file)}
-                            // the file the server refused shows in the error colour
-                            {...(file === refusedAttachment ? { 'data-refused': 'true' } : {})}
-                            className={`flex items-center gap-1.5 font-sans text-xs font-medium mr-1.5 mb-1 bg-[#2A2928] px-2 py-0.5 rounded-[6px] max-w-full animate-chat-row-in ${file === refusedAttachment ? 'text-[#F87171]' : 'text-[#E8E8E8]'}`}
-                        >
-                            <span className="text-[12.5px] leading-relaxed truncate max-w-[180px]">
-                                {file.name}
-                            </span>
-                            <button
-                                type="button"
-                                onClick={(e) => {
-                                    e.stopPropagation()
-                                    removeAttachment(index)
-                                }}
-                                className="relative tap-area text-[#8F8E8D] hover:text-white transition-colors ml-0.5"
-                                aria-label={`Remove ${file.name}`}
-                            >
-                                <Icons.X className="w-3 h-3" />
-                            </button>
-                        </div>
-                    ))}
-
-                    {/* beside a repo chip the text needs room for its placeholder. with less
-                        than that (phones) it takes the next line */}
-                    <div
-                        {...(textBelow ? { 'data-text-below': 'true' } : {})}
-                        className={`relative flex-1 ${textBelow ? 'basis-full' : selectedRepos.length > 0 ? 'min-w-[180px]' : 'min-w-[100px]'}`}
-                    >
-                        <textarea
-                            id="home-prompt-textarea"
-                            ref={textareaRef}
-                            value={input}
-                            onChange={(event) => {
-                                handleInputChange(event.target.value)
-                                // the caret moves with the text, so the menus see the new word at once
-                                handleSelect(event)
-                            }}
-                            onKeyDown={handleKeyDown}
-                            onPaste={handlePaste}
-                            onSelect={handleSelect}
-                            onKeyUp={handleSelect}
-                            onClick={handleSelect}
-                            onFocus={onFocus}
-                            placeholder={
-                                placeholder ||
-                                (minimized
-                                    ? 'Ask a follow-up…'
-                                    : selectedRepos.length > 0
-                                      ? REPO_PLACEHOLDER
-                                      : isPhone
-                                        ? window.innerWidth < SMALL_PHONE_WIDTH
-                                            ? HOME_PLACEHOLDER_SMALL_PHONE
-                                            : HOME_PLACEHOLDER_PHONE
-                                        : HOME_PLACEHOLDER)
-                            }
-                            // an iPhone zooms into a field with text under 16px: only there the typed
-                            // text is 16px (the supports rule). the hint is 14px on every phone
-                            className={`
-                    w-full bg-transparent text-[#D6D5D4] placeholder-[#949494] caret-white
-                    resize-none focus:outline-none z-10 font-sans text-[14px] supports-[(-webkit-touch-callout:none)]:max-md:text-[16px] placeholder:text-[14px] leading-relaxed p-0 m-0 border-none
-                    [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden
-                  `}
-                            rows={minimized ? 1 : 3}
-                        />
-                    </div>
+                    <textarea
+                        id="home-prompt-textarea"
+                        ref={textareaRef}
+                        value={input}
+                        onChange={(event) => {
+                            handleInputChange(event.target.value)
+                            // the caret moves with the text, so the menus see the new word at once
+                            handleSelect(event)
+                        }}
+                        onKeyDown={handleKeyDown}
+                        onPaste={handlePaste}
+                        onSelect={handleSelect}
+                        onKeyUp={handleSelect}
+                        onClick={handleSelect}
+                        onFocus={onFocus}
+                        placeholder={
+                            placeholder ||
+                            (minimized
+                                ? 'Ask a follow-up…'
+                                : selectedRepos.length > 0
+                                  ? REPO_PLACEHOLDER
+                                  : isPhone
+                                    ? window.innerWidth < SMALL_PHONE_WIDTH
+                                        ? HOME_PLACEHOLDER_SMALL_PHONE
+                                        : HOME_PLACEHOLDER_PHONE
+                                    : HOME_PLACEHOLDER)
+                        }
+                        // an iPhone zooms into a field with text under 16px: only there the typed
+                        // text is 16px (the supports rule). the hint is 14px on every phone
+                        className={`
+                w-full bg-transparent text-[#D6D5D4] placeholder-[#949494] caret-white
+                resize-none focus:outline-none z-10 font-sans text-[14px] supports-[(-webkit-touch-callout:none)]:max-md:text-[16px] placeholder:text-[14px] leading-relaxed p-0 m-0 border-none
+                [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden
+              `}
+                        rows={1}
+                    />
 
                     {isAuthenticated && isAtTriggered && !isReposTriggered && !forceClose && (
                         <div
@@ -308,7 +339,7 @@ export const PromptInput: React.FC<
                                 'absolute left-5 z-[100] w-[230px] max-w-[calc(100vw-32px)] animate-popover-in',
                                 dropdownPosition === 'top'
                                     ? 'bottom-[calc(100%+8px)]'
-                                    : 'top-[48px]'
+                                    : 'top-[var(--prompt-menu-top,48px)]'
                             )}
                         >
                             {filteredProviders.length > 0 ? (
@@ -347,7 +378,7 @@ export const PromptInput: React.FC<
                                 'absolute left-5 z-[100] w-[280px] max-w-[calc(100vw-32px)] max-h-[300px] animate-popover-in',
                                 dropdownPosition === 'top'
                                     ? 'bottom-[calc(100%+8px)]'
-                                    : 'top-[48px]'
+                                    : 'top-[var(--prompt-menu-top,48px)]'
                             )}
                         >
                             {!isGithubConnected && !isReposLoading ? (
@@ -461,7 +492,7 @@ export const PromptInput: React.FC<
                                 'absolute left-5 z-[100] w-[280px] max-w-[calc(100vw-32px)] max-h-[300px] animate-popover-in',
                                 dropdownPosition === 'top'
                                     ? 'bottom-[calc(100%+8px)]'
-                                    : 'top-[48px]'
+                                    : 'top-[var(--prompt-menu-top,48px)]'
                             )}
                         >
                             {isSecretsLoading ? (
@@ -557,7 +588,7 @@ export const PromptInput: React.FC<
                     onUpload={() => handleAuthCheck(() => onUpload?.())}
                     onFiles={addAttachments}
                     onSubmit={() => handleSubmit()}
-                    hasInput={!!input?.trim()}
+                    hasInput={hasInput}
                     isLoading={isLoading}
                     onVoiceTranscript={handleVoiceTranscript}
                     onVoiceStateChange={handleVoiceStateChange}
